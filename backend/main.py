@@ -11,6 +11,10 @@ from app.api.v1.api import api_router
 from app.core.config import settings
 from app.core.storage import ensure_bucket
 
+logging.basicConfig(
+    level=logging.INFO if settings.DEBUG else logging.WARNING,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
 logger = logging.getLogger("ttpu")
 
 

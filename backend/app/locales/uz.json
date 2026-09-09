@@ -1,0 +1,11 @@
+{
+  "otp.sent": "Tasdiqlash kodi yuborildi.",
+  "otp.message": "TTPU tizimiga kirish kodi: {code}. Amal qilish muddati: {minutes} daqiqa.",
+  "otp.invalid": "Kod noto'g'ri yoki muddati o'tgan.",
+  "auth.identifier_invalid": "Faqat @turin.uz korporativ pochta yoki talaba ID raqami qabul qilinadi.",
+  "auth.telegram_not_linked": "Telegram hisobi tizimга bog'lanmagan. Avval OTP orqali kiring.",
+  "auth.telegram_no_user_id": "Telegram ma'lumotlarida foydalanuvchi ID topilmadi.",
+  "auth.student_id_unknown": "Bunday talaba ID raqami tizimda yo'q. Korporativ pochtangiz orqali kiring.",
+  "user.inactive": "Foydalanuvchi hisobi faol emas.",
+  "user.not_found": "Foydalanuvchi topilmadi."
+}

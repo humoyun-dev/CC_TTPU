@@ -13,7 +13,7 @@ def shortlist_job(job_id: str, top_n: int = 10) -> dict:
     Bosqichlar:
       1. jobs dan vakansiyani o'qish.
       2. Qat'iy SQL filtr: target_department, current_gpa >= min_gpa,
-         required_language_level (talabalar bazasi bo'yicha).
+         students.language_level >= jobs.min_language_level (CEFR_RANK bo'yicha).
       3. pgvector: job_embedding <=> students.profile_embedding kosinus masofasi
          bo'yicha nomzodlarni qisqartirish.
       4. Har bir nomzod uchun get_ai_provider().score_candidate(anonim_profil, vakansiya).

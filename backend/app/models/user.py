@@ -6,7 +6,7 @@ from sqlalchemy import BigInteger, Boolean, Enum, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDMixin
-from app.models.enums import UserRole
+from app.models.enums import UserLanguage, UserRole
 
 if TYPE_CHECKING:
     from app.models.student import Student
@@ -24,6 +24,15 @@ class User(UUIDMixin, TimestampMixin, Base):
         default=UserRole.STUDENT,
         server_default=UserRole.STUDENT.value,
     )
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    language: Mapped[UserLanguage] = mapped_column(
+        Enum(UserLanguage, name="user_language", create_type=False,
+             values_callable=lambda e: [m.value for m in e]),
+        nullable=False,
+        default=UserLanguage.UZ,
+        server_default=UserLanguage.UZ.value,
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
 
     student: Mapped["Student | None"] = relationship(back_populates="user", uselist=False)

@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -16,8 +16,11 @@ class Settings(BaseSettings):
     # Umumiy
     PROJECT_NAME: str = "TTPU Talabalar Bandligi Tizimi"
     ENVIRONMENT: Literal["development", "staging", "production"] = "development"
+    DEBUG: bool = False  # True bo'lganda OTP statik test kodiga tushadi (pastga qarang)
     API_V1_PREFIX: str = "/api/v1"
-    BACKEND_CORS_ORIGINS: list[str] = Field(default_factory=list)
+    # NoDecode: pydantic-settings JSON-dekod qilmasin — vergul bilan ajratilgan
+    # qatorni quyidagi validator o'zi bo'ladi.
+    BACKEND_CORS_ORIGINS: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
     # Ma'lumotlar bazasi
     DATABASE_URL: str
@@ -33,6 +36,11 @@ class Settings(BaseSettings):
     # Telegram
     TELEGRAM_BOT_TOKEN: str
     TELEGRAM_OTP_TTL_SECONDS: int = 300
+
+    # OTP — DEBUG=True bo'lganda generatsiya o'rniga shu kod ishlatiladi (faqat dev)
+    OTP_DEV_STATIC_CODE: str = "111111"
+    # @turin.uz bo'lmagan foydalanuvchi OTP tasdiqlagach avtomatik profil ochiladimi
+    ALLOWED_EMAIL_DOMAIN: str = "turin.uz"
 
     # MinIO
     MINIO_ENDPOINT: str = "minio:9000"

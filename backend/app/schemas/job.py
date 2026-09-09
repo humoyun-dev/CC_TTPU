@@ -4,7 +4,7 @@ import uuid
 
 from pydantic import BaseModel, Field
 
-from app.models.enums import AppStatus, DepartmentType, JobStatus
+from app.models.enums import AppStatus, CEFRLevel, DepartmentType, JobStatus
 from app.schemas.common import ORMModel, TimestampedOut
 
 
@@ -13,7 +13,7 @@ class JobCreate(BaseModel):
     title: str = Field(max_length=255)
     target_department: DepartmentType
     min_gpa: float = Field(default=0.0, ge=0)
-    required_language_level: str | None = Field(default=None, max_length=50)
+    min_language_level: CEFRLevel | None = None
     required_skills: list[str] = []
     description: str
 
@@ -21,7 +21,7 @@ class JobCreate(BaseModel):
 class JobUpdate(BaseModel):
     title: str | None = None
     min_gpa: float | None = Field(default=None, ge=0)
-    required_language_level: str | None = None
+    min_language_level: CEFRLevel | None = None
     required_skills: list[str] | None = None
     description: str | None = None
     status: JobStatus | None = None
@@ -33,7 +33,7 @@ class JobOut(TimestampedOut):
     title: str
     target_department: DepartmentType
     min_gpa: float
-    required_language_level: str | None = None
+    min_language_level: CEFRLevel | None = None
     required_skills: list[str] = []
     description: str
     status: JobStatus

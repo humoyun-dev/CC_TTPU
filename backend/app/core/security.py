@@ -100,3 +100,25 @@ def require_roles(*roles: UserRole):
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+# ── Telegram bot ichki xizmati ────────────────────────────────────────────
+# Bot foydalanuvchi nomidan ish qiladi (hujjat yuklash, ariza). U alohida
+# endpoint EMAS — mavjud endpointlarга `Authorization: Bearer <TELEGRAM_BOT_TOKEN>`
+# bilan murojaat qiladi; kim ekanini `X-Telegram-Id` sarlavhasi bildiradi.
+
+async def require_bot_service(
+    creds: Annotated[HTTPAuthorizationCredentials, Depends(_bearer)],
+) -> None:
+    if not hmac.compare_digest(creds.credentials, settings.TELEGRAM_BOT_TOKEN):
+        raise HTTPException(status_code=403, detail="Bot xizmati tokeni noto'g'ri")
+
+
+async def user_from_telegram_id(db: AsyncSession, telegram_id: int) -> User:
+    """Bog'langan Telegram ID bo'yicha foydalanuvchini topadi (bot oqimi uchun)."""
+    user = (
+        await db.execute(select(User).where(User.telegram_id == telegram_id))
+    ).scalar_one_or_none()
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=404, detail="Telegram hisobi bog'lanmagan yoki faol emas")
+    return user
