@@ -1,0 +1,46 @@
+# ── TTPU Talabalar Bandligi Tizimi — Backend bog'liqliklari ──────────────────
+# Python 3.11+
+
+# Web / API
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+python-multipart==0.0.20          # fayl yuklash (multipart/form-data)
+pydantic==2.10.4
+pydantic-settings==2.7.1
+email-validator==2.2.0           # Pydantic EmailStr uchun
+
+# Ma'lumotlar bazasi (PostgreSQL 16 + pgvector)
+SQLAlchemy[asyncio]==2.0.36
+asyncpg==0.30.0
+alembic==1.14.0
+pgvector==0.3.6                   # SQLAlchemy Vector tipi
+
+# Asinxron navbat
+celery[redis]==5.4.0
+redis==5.2.1
+
+# Obyektlar ombori
+minio==7.2.13
+
+# Xavfsizlik
+PyJWT==2.10.1
+cryptography==44.0.0             # PyJWT / initData HMAC uchun
+
+# Telegram (tez rivojlanadi — pip install'dan keyin aniq versiyaga pin qiling)
+aiogram>=3.15,<4
+
+# AI qatlami — yangi birlashgan Google Gen AI SDK (google-generativeai EMAS).
+# Tez rivojlanadi; o'rnatgach `pip freeze | grep google-genai` bilan pin qiling.
+google-genai>=1.0,<2
+
+# Dosye generatsiyasi
+reportlab==4.2.5
+qrcode[pil]==8.0
+
+# HTTP klient (lokal AI provayder / tashqi so'rovlar)
+httpx==0.28.1
+
+# Dev
+ruff==0.8.4
+pytest==8.3.4
+pytest-asyncio==0.25.0

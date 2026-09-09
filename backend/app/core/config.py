@@ -1,0 +1,88 @@
+"""Ilova konfiguratsiyasi — barcha sozlamalar .env dan Pydantic Settings orqali."""
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", case_sensitive=True, extra="ignore"
+    )
+
+    # Umumiy
+    PROJECT_NAME: str = "TTPU Talabalar Bandligi Tizimi"
+    ENVIRONMENT: Literal["development", "staging", "production"] = "development"
+    API_V1_PREFIX: str = "/api/v1"
+    BACKEND_CORS_ORIGINS: list[str] = Field(default_factory=list)
+
+    # Ma'lumotlar bazasi
+    DATABASE_URL: str
+
+    # Redis / Celery
+    REDIS_URL: str = "redis://redis:6379/0"
+
+    # JWT
+    JWT_SECRET_KEY: str
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
+
+    # Telegram
+    TELEGRAM_BOT_TOKEN: str
+    TELEGRAM_OTP_TTL_SECONDS: int = 300
+
+    # MinIO
+    MINIO_ENDPOINT: str = "minio:9000"
+    MINIO_ACCESS_KEY: str = "ttpu_minio"
+    MINIO_SECRET_KEY: str = "ttpu_minio_secret"
+    MINIO_BUCKET: str = "student-documents"
+    MINIO_SECURE: bool = False
+
+    # AI qatlami
+    AI_PROVIDER: Literal["gemini", "local"] = "gemini"
+
+    GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-3.8-flash"
+    GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
+
+    LOCAL_AI_BASE_URL: str = "http://localhost:8001/v1"
+    LOCAL_AI_MODEL: str = "qwen2.5:14b-instruct"
+    LOCAL_EMBEDDING_MODEL: str = "nomic-embed-text"
+
+    # vector(N) ustun o'lchami bilan sinxron bo'lishi SHART
+    EMBEDDING_DIM: int = 768
+
+    # Hujjat verifikatsiyasi chegaralari
+    DOC_VERIFY_AUTO_THRESHOLD: float = 90.0
+    DOC_VERIFY_REVIEW_THRESHOLD: float = 70.0
+
+    # Gibrid saralash og'irliklari
+    MATCH_W_GPA: float = 0.30
+    MATCH_W_SKILLS: float = 0.30
+    MATCH_W_SEMANTIC: float = 0.25
+    MATCH_W_LANGUAGE: float = 0.15
+
+    # GPA shkalasi (TTPU uchun tasdiqlanishi kerak)
+    GPA_SCALE_MAX: float = 4.0
+
+    @field_validator("BACKEND_CORS_ORIGINS", mode="before")
+    @classmethod
+    def _split_cors(cls, v: str | list[str]) -> list[str]:
+        if isinstance(v, str):
+            return [o.strip() for o in v.split(",") if o.strip()]
+        return v
+
+    @property
+    def is_production(self) -> bool:
+        return self.ENVIRONMENT == "production"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()  # type: ignore[call-arg]
+
+
+settings = get_settings()

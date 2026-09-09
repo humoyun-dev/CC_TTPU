@@ -1,0 +1,102 @@
+"""Autentifikatsiya va avtorizatsiya: JWT, Telegram initData tekshiruvi, RBAC."""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
+from urllib.parse import parse_qsl
+
+import jwt
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
+from app.core.database import get_db
+from app.models.enums import UserRole
+from app.models.user import User
+
+# ── JWT ─────────────────────────────────────────────────────────────────────
+
+def create_access_token(subject: str, role: str, extra: dict | None = None) -> str:
+    now = datetime.now(UTC)
+    payload = {
+        "sub": subject,
+        "role": role,
+        "iat": now,
+        "exp": now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
+        **(extra or {}),
+    }
+    return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+
+
+def decode_token(token: str) -> dict:
+    try:
+        return jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+    except jwt.PyJWTError as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Token yaroqsiz yoki muddati o'tgan"
+        ) from exc
+
+
+# ── Telegram Web App initData tekshiruvi ────────────────────────────────────
+# https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
+
+def verify_telegram_init_data(init_data: str, *, max_age_seconds: int = 86400) -> dict:
+    """initData qatorini tekshiradi va `user` obyektini qaytaradi. Xato bo'lsa 401."""
+    try:
+        parsed = dict(parse_qsl(init_data, strict_parsing=True))
+    except ValueError as exc:  # noqa: BLE001
+        raise HTTPException(status_code=401, detail="initData formati buzuq") from exc
+
+    received_hash = parsed.pop("hash", None)
+    parsed.pop("signature", None)  # uchinchi-tomon Ed25519 imzosi — HMAC tekshiruviga kirmaydi
+    if not received_hash:
+        raise HTTPException(status_code=401, detail="initData: hash yo'q")
+
+    data_check_string = "\n".join(f"{k}={parsed[k]}" for k in sorted(parsed))
+    secret_key = hmac.new(b"WebAppData", settings.TELEGRAM_BOT_TOKEN.encode(), hashlib.sha256).digest()
+    calc_hash = hmac.new(secret_key, data_check_string.encode(), hashlib.sha256).hexdigest()
+
+    if not hmac.compare_digest(calc_hash, received_hash):
+        raise HTTPException(status_code=401, detail="initData imzosi noto'g'ri")
+
+    auth_date = int(parsed.get("auth_date", "0"))
+    if auth_date and (datetime.now(UTC).timestamp() - auth_date) > max_age_seconds:
+        raise HTTPException(status_code=401, detail="initData muddati o'tgan")
+
+    return json.loads(parsed.get("user", "{}"))
+
+
+# ── FastAPI dependencies (RBAC) ────────────────────────────────────────────
+
+_bearer = HTTPBearer(auto_error=True)
+
+
+async def get_current_user(
+    creds: Annotated[HTTPAuthorizationCredentials, Depends(_bearer)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> User:
+    payload = decode_token(creds.credentials)
+    user_id = payload.get("sub")
+    user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=401, detail="Foydalanuvchi topilmadi yoki faol emas")
+    return user
+
+
+def require_roles(*roles: UserRole):
+    """`Depends(require_roles(UserRole.PLACEMENT_OFFICER))` ko'rinishida ishlatiladi."""
+
+    async def _dep(user: Annotated[User, Depends(get_current_user)]) -> User:
+        if user.role not in roles:
+            raise HTTPException(status_code=403, detail="Ruxsat yetarli emas")
+        return user
+
+    return _dep
+
+
+CurrentUser = Annotated[User, Depends(get_current_user)]

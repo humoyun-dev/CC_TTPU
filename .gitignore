@@ -1,0 +1,39 @@
+# ── OS ──────────────────────────────────────────────────────────────────────
+.DS_Store
+
+# ── Python ─────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# ── Muhit ──────────────────────────────────────────────────────────────────
+.env
+.env.local
+*.env
+!*.env.example
+
+# ── IDE ────────────────────────────────────────────────────────────────────
+.idea/
+.vscode/
+
+# ── Ma'lumotlar / runtime ─────────────────────────────────────────────────
+*.log
+/data/
+*-data/
+
+# ── Frontend (keyingi bosqichlar: apps/student, apps/admin) ───────────────
+node_modules/
+dist/
+.vite/
+
+# ── Vaqtinchalik tahlil chiqishi ─────────────────────────────────────────
+repomix-output.xml
+
+# ── Spetsifikatsiya PDF'lari — SAQLANADI ─────────────────────────────────
+*.pdf
+!documents/*.pdf

@@ -1,0 +1,84 @@
+name: ttpu-placement
+
+services:
+  db:
+    # MUHIM: 'vector' kengaytmasi uchun oddiy postgres:16 EMAS, pgvector image kerak
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ttpu
+      POSTGRES_PASSWORD: ttpu_secret
+      POSTGRES_DB: ttpu_placement
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ttpu -d ttpu_placement"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ttpu_minio
+      MINIO_ROOT_PASSWORD: ttpu_minio_secret
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    env_file: .env
+    volumes:
+      - .:/app
+    ports:
+      - "8000:8000"
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      minio: { condition: service_healthy }
+
+  worker:
+    build: .
+    command: celery -A app.workers.celery_app.celery_app worker -l info -Q verification,shortlisting,default
+    env_file: .env
+    volumes:
+      - .:/app
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      minio: { condition: service_healthy }
+
+  bot:
+    build: .
+    command: python -m app.bot.bot_instance
+    env_file: .env
+    volumes:
+      - .:/app
+    depends_on:
+      api: { condition: service_started }
+      redis: { condition: service_healthy }
+
+volumes:
+  postgres-data:
+  minio-data:
