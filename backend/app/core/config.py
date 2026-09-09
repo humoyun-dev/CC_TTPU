@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     # @turin.uz bo'lmagan foydalanuvchi OTP tasdiqlagach avtomatik profil ochiladimi
     ALLOWED_EMAIL_DOMAIN: str = "turin.uz"
 
+    # Fayl yuklash — Telegram bot yuklab olish limiti bilan bir xil (kanaldan qat'i nazar)
+    MAX_UPLOAD_MB: int = 20
+
     # MinIO
     MINIO_ENDPOINT: str = "minio:9000"
     MINIO_ACCESS_KEY: str = "ttpu_minio"

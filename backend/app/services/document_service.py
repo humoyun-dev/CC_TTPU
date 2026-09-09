@@ -1,0 +1,106 @@
+"""Hujjatlar ombori — yuklash (MinIO), dedup, AI verifikatsiyaga navbat, ro'yxat.
+
+To'liq verifikatsiya oqimi (PII mask -> Gemini -> confidence -> status) M2 da
+`workers/verification_tasks.py` ichida yoziladi. Bu yerda faqat yozuvni PENDING
+holatда yaratib navbatga qo'yamiz.
+"""
+from __future__ import annotations
+
+import hashlib
+import logging
+import re
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
+
+from app.core import storage
+from app.core.config import settings
+from app.models.document import StudentDocument
+from app.models.enums import DocType
+
+logger = logging.getLogger("ttpu.document")
+
+_SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
+
+
+def _object_name(student_id, doc_type: DocType, file_hash: str, filename: str) -> str:
+    safe = _SAFE_NAME.sub("_", filename or "file")[-60:]
+    return f"{student_id}/{doc_type.value}/{file_hash[:16]}_{safe}"
+
+
+async def upload(
+    db: AsyncSession,
+    student_id,
+    *,
+    doc_type: DocType,
+    data: bytes,
+    filename: str,
+    content_type: str | None,
+) -> StudentDocument:
+    if not data:
+        raise HTTPException(status_code=400, detail="Bo'sh fayl")
+    max_bytes = settings.MAX_UPLOAD_MB * 1024 * 1024
+    if len(data) > max_bytes:
+        raise HTTPException(
+            status_code=413, detail=f"Fayl {settings.MAX_UPLOAD_MB} MB dan katta"
+        )
+
+    file_hash = hashlib.sha256(data).hexdigest()
+    dup = (
+        await db.execute(
+            select(StudentDocument).where(
+                StudentDocument.student_id == student_id,
+                StudentDocument.file_hash == file_hash,
+            )
+        )
+    ).scalar_one_or_none()
+    if dup is not None:
+        return dup  # idempotent — aynan shu fayl allaqachon yuklangan
+
+    object_name = _object_name(student_id, doc_type, file_hash, filename)
+    file_path = await run_in_threadpool(
+        storage.put_document, object_name, data, content_type or "application/octet-stream"
+    )
+
+    doc = StudentDocument(
+        student_id=student_id, doc_type=doc_type, file_path=file_path, file_hash=file_hash
+    )
+    db.add(doc)
+    await db.flush()
+    await db.refresh(doc)  # server-default: status, ai_extracted_data, vaqt maydonlari
+    _enqueue_verification(str(doc.id))
+    return doc
+
+
+def _enqueue_verification(document_id: str) -> None:
+    try:
+        from app.workers.verification_tasks import verify_document
+
+        verify_document.delay(document_id)
+    except Exception as exc:  # noqa: BLE001 — yozuv PENDING holatда saqlandi, broker vaqtinchalik
+        logger.warning("verify_document navbatga qo'yilmadi (%s): %s", document_id, exc)
+
+
+async def list_for_student(db: AsyncSession, student_id) -> list[StudentDocument]:
+    return list(
+        (
+            await db.execute(
+                select(StudentDocument)
+                .where(StudentDocument.student_id == student_id)
+                .order_by(StudentDocument.created_at.desc())
+            )
+        ).scalars()
+    )
+
+
+async def get_for_student(db: AsyncSession, student_id, document_id) -> StudentDocument:
+    doc = (
+        await db.execute(
+            select(StudentDocument).where(StudentDocument.id == document_id)
+        )
+    ).scalar_one_or_none()
+    if doc is None or doc.student_id != student_id:
+        raise HTTPException(status_code=404, detail="Hujjat topilmadi")
+    return doc

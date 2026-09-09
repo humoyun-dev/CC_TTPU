@@ -7,28 +7,32 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.database import get_db
 from app.core.security import require_roles
 from app.models.enums import UserRole
 from app.models.user import User
 from app.schemas.document import DocumentReviewIn
 from app.schemas.job import JobCreate, JobOut, JobUpdate, ShortlistRow
+from app.services import job_service
 
 router = APIRouter(
     dependencies=[Depends(require_roles(UserRole.PLACEMENT_OFFICER, UserRole.SUPER_ADMIN))]
 )
 
 Officer = Annotated[User, Depends(require_roles(UserRole.PLACEMENT_OFFICER, UserRole.SUPER_ADMIN))]
+DB = Annotated[AsyncSession, Depends(get_db)]
 
 
 @router.post("/jobs", response_model=JobOut, status_code=201)
-async def create_job(payload: JobCreate, officer: Officer):
-    raise HTTPException(status_code=501, detail="TODO: job_service.create + embed")
+async def create_job(payload: JobCreate, officer: Officer, db: DB) -> JobOut:
+    return await job_service.create(db, officer, payload)
 
 
 @router.patch("/jobs/{job_id}", response_model=JobOut)
-async def update_job(job_id: uuid.UUID, payload: JobUpdate, officer: Officer):
-    raise HTTPException(status_code=501, detail="TODO: job_service.update")
+async def update_job(job_id: uuid.UUID, payload: JobUpdate, officer: Officer, db: DB) -> JobOut:
+    return await job_service.update(db, job_id, payload)
 
 
 @router.post("/jobs/{job_id}/shortlist", response_model=list[ShortlistRow])

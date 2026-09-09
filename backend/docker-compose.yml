@@ -34,6 +34,9 @@ services:
     environment:
       MINIO_ROOT_USER: ttpu_minio
       MINIO_ROOT_PASSWORD: ttpu_minio_secret
+      # Ichki bitta-kalitli KMS — SSE-S3 (AES-256 at rest) dev'da ham ishlashi uchun.
+      # Prod: tashqi KMS (Vault/KES) bilan almashtiriladi.
+      MINIO_KMS_SECRET_KEY: "ttpu-dev-key:f9PQXljFvczOUKM+DhBRB4pX0X2TftlqOHbCukXnCpE="
     ports:
       - "9000:9000"
       - "9001:9001"

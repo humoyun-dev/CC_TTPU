@@ -47,6 +47,13 @@ class ApplicationOut(TimestampedOut):
     status: AppStatus
 
 
+class MyApplicationOut(ApplicationOut):
+    """Talabaning "arizalarim" ko'rinishi — qaysi vakansiya ekani ko'rinsin."""
+
+    job_title: str
+    company_name: str
+
+
 class ShortlistRow(ORMModel):
     student_id: uuid.UUID
     anon_token: str
