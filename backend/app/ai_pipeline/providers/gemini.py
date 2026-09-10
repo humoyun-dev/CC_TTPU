@@ -1,17 +1,23 @@
 """Google Gemini provayderi (Google Gen AI SDK — `google-genai`).
 
-Eslatma: SDK yuzasi (`client.aio.models.generate_content`, `embed_content`,
-`response.parsed`) o'rnatilgan `google-genai` versiyasiga qarab tekshirilsin —
-https://googleapis.github.io/python-genai/
+Fallback strategiyasi (`_generate`): asosiy model 503 UNAVAILABLE / 429
+RESOURCE_EXHAUSTED / 5xx / tarmoq uzilishi qaytarsa — BIR marta zaxira model
+bilan qayta uriniladi. 4xx (400 INVALID_ARGUMENT, 403) — modelni almashtirish
+befoyda, to'g'ridan-to'g'ri raise qilinadi.
+  - multimodal (verify_document, parse_resume) -> GEMINI_VISION_FALLBACK_MODEL
+  - matnli (score_candidate, chat)              -> GEMINI_FALLBACK_MODEL
 """
 from __future__ import annotations
 
 import json
+import logging
 import math
 from datetime import date
 
+import httpx
 from google import genai
 from google.genai import types
+from google.genai.errors import APIError
 from pydantic import BaseModel, Field
 
 from app.ai_pipeline.base import AIProvider
@@ -28,8 +34,12 @@ from app.ai_pipeline.schemas import (
 from app.core.config import settings
 from app.models.enums import DocType
 
+logger = logging.getLogger("ttpu.gemini")
 
-# ── Gemini tomonidan qaytariladigan strukturaviy sxemalar ──────────────────
+# Qayta urinishga arziydigan HTTP kodlari (yuklama / server / vaqtinchalik)
+_RETRYABLE = {429, 500, 502, 503, 504}
+
+
 class _GDoc(BaseModel):
     certificate_type: str
     extracted_name: str | None = None
@@ -74,11 +84,36 @@ class GeminiProvider(AIProvider):
         self._model = settings.GEMINI_MODEL
         self._embed_model = settings.GEMINI_EMBEDDING_MODEL
 
+    async def _generate(self, *, contents, config, vision: bool = False):
+        """generate_content — 503/429/5xx/tarmoq xatosida 1 marta zaxira model bilan."""
+        fallback = (
+            settings.GEMINI_VISION_FALLBACK_MODEL if vision else settings.GEMINI_FALLBACK_MODEL
+        )
+        models = [self._model] if self._model == fallback else [self._model, fallback]
+        last: Exception | None = None
+        for i, model in enumerate(models):
+            try:
+                return await self._client.aio.models.generate_content(
+                    model=model, contents=contents, config=config
+                )
+            except APIError as exc:
+                if i + 1 < len(models) and getattr(exc, "code", None) in _RETRYABLE:
+                    logger.warning("Gemini %s (%s) -> zaxira %s", model, exc.code, fallback)
+                    last = exc
+                    continue
+                raise
+            except (httpx.TransportError, httpx.TimeoutException) as exc:  # tarmoq
+                if i + 1 < len(models):
+                    logger.warning("Gemini %s tarmoq xatosi -> zaxira %s: %s", model, fallback, exc)
+                    last = exc
+                    continue
+                raise
+        raise last  # type: ignore[misc]  # (models bo'sh emas — bu yerga yetib kelmaydi)
+
     async def verify_document(
         self, *, file_bytes: bytes, mime_type: str, doc_type: DocType, language: str = "uz"
     ) -> DocumentVerificationResult:
-        resp = await self._client.aio.models.generate_content(
-            model=self._model,
+        resp = await self._generate(
             contents=[
                 types.Part.from_bytes(data=file_bytes, mime_type=mime_type),
                 verification_prompt(doc_type, language),
@@ -86,8 +121,9 @@ class GeminiProvider(AIProvider):
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
                 response_schema=_GDoc,
-                temperature=0.1,
+                temperature=settings.AI_VERIFY_TEMPERATURE,
             ),
+            vision=True,
         )
         parsed: _GDoc = resp.parsed or _GDoc(**json.loads(resp.text))
         return DocumentVerificationResult(**parsed.model_dump(), raw=json.loads(resp.text))
@@ -113,14 +149,14 @@ class GeminiProvider(AIProvider):
             f"summary maydonini {lang} tilida yozing. "
             "Faqat berilgan JSON sxema bo'yicha javob bering."
         )
-        resp = await self._client.aio.models.generate_content(
-            model=self._model,
+        resp = await self._generate(
             contents=contents,
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
                 response_schema=_GResume,
-                temperature=0.2,
+                temperature=settings.AI_PARSE_TEMPERATURE,
             ),
+            vision=True,
         )
         parsed: _GResume = resp.parsed or _GResume(**json.loads(resp.text))
         return ResumeParseResult(**parsed.model_dump(), raw=json.loads(resp.text))
@@ -138,8 +174,7 @@ class GeminiProvider(AIProvider):
     async def score_candidate(
         self, *, job_context: dict, candidate_context: dict, language: str = "uz"
     ) -> CandidateMatchResult:
-        resp = await self._client.aio.models.generate_content(
-            model=self._model,
+        resp = await self._generate(
             contents=match_user_prompt(
                 job_context=job_context, candidate_context=candidate_context, language=language
             ),
@@ -147,14 +182,19 @@ class GeminiProvider(AIProvider):
                 system_instruction=MATCH_SYSTEM,
                 response_mime_type="application/json",
                 response_schema=_GMatch,
-                temperature=0.2,
+                temperature=settings.AI_SHORTLIST_TEMPERATURE,
             ),
         )
         parsed: _GMatch = resp.parsed or _GMatch(**json.loads(resp.text))
         return CandidateMatchResult(**parsed.model_dump())
 
     async def chat(
-        self, *, messages: list[ChatMessage], system: str | None = None, language: str = "uz"
+        self,
+        *,
+        messages: list[ChatMessage],
+        system: str | None = None,
+        language: str = "uz",
+        temperature: float | None = None,
     ) -> str:
         contents = [
             types.Content(role="user" if m.role == "user" else "model",
@@ -162,9 +202,11 @@ class GeminiProvider(AIProvider):
             for m in messages
         ]
         sys_instr = f"{(system + chr(10)) if system else ''}Javobni {lang_name(language)} tilida ber."
-        resp = await self._client.aio.models.generate_content(
-            model=self._model,
+        resp = await self._generate(
             contents=contents,
-            config=types.GenerateContentConfig(system_instruction=sys_instr),
+            config=types.GenerateContentConfig(
+                system_instruction=sys_instr,
+                temperature=settings.AI_CHAT_TEMPERATURE if temperature is None else temperature,
+            ),
         )
         return resp.text or ""

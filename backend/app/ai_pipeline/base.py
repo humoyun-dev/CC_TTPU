@@ -59,7 +59,13 @@ class AIProvider(ABC):
 
     @abstractmethod
     async def chat(
-        self, *, messages: list[ChatMessage], system: str | None = None, language: str = "uz"
+        self,
+        *,
+        messages: list[ChatMessage],
+        system: str | None = None,
+        language: str = "uz",
+        temperature: float | None = None,
     ) -> str:
         """24/7 karyera maslahatchisi / mock interview uchun matnli javob.
-        `language` — javob tili (system promptga qo'shiladi)."""
+        `language` — javob tili (system promptga qo'shiladi).
+        `temperature` — None bo'lsa provayder sozlamadagi chat haroratini oladi."""
