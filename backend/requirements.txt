@@ -21,6 +21,7 @@ redis==5.2.1
 
 # Obyektlar ombori
 minio==7.2.13
+filetype==1.2.0                   # yuklangan fayl magic-byte tekshiruvi
 
 # Xavfsizlik
 PyJWT==2.10.1

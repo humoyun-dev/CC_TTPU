@@ -86,11 +86,15 @@ async def update(db: AsyncSession, job_id, payload: JobUpdate) -> Job:
     return job
 
 
-async def list_active(db: AsyncSession) -> list[Job]:
+async def list_active(db: AsyncSession, *, limit: int = 50, offset: int = 0) -> list[Job]:
     return list(
         (
             await db.execute(
-                select(Job).where(Job.status == JobStatus.ACTIVE).order_by(Job.created_at.desc())
+                select(Job)
+                .where(Job.status == JobStatus.ACTIVE)
+                .order_by(Job.created_at.desc())
+                .limit(limit)
+                .offset(offset)
             )
         ).scalars()
     )
@@ -116,7 +120,9 @@ async def apply(db: AsyncSession, student: Student, job_id) -> Application:
     return application
 
 
-async def list_candidates(db: AsyncSession, job_id) -> list[CandidateRow]:
+async def list_candidates(
+    db: AsyncSession, job_id, *, limit: int = 50, offset: int = 0
+) -> list[CandidateRow]:
     """Mas'ul xodim uchun — saralangan nomzodlar (de-anonimlashtirilgan), ball bo'yicha."""
     await get_or_404(db, job_id)
     apps = (
@@ -128,6 +134,8 @@ async def list_candidates(db: AsyncSession, job_id) -> list[CandidateRow]:
                 Application.status.in_(_SHORTLIST_STATUSES),
             )
             .order_by(Application.match_score.desc().nulls_last())
+            .limit(limit)
+            .offset(offset)
         )
     ).scalars()
     out: list[CandidateRow] = []
@@ -152,12 +160,16 @@ async def list_candidates(db: AsyncSession, job_id) -> list[CandidateRow]:
     return out
 
 
-async def pipeline(db: AsyncSession) -> list[PipelineJob]:
+async def pipeline(db: AsyncSession, *, limit: int = 50, offset: int = 0) -> list[PipelineJob]:
     """Kanban — faol vakansiyalar bo'yicha ariza holatlari soni."""
     jobs = list(
         (
             await db.execute(
-                select(Job).where(Job.status == JobStatus.ACTIVE).order_by(Job.created_at.desc())
+                select(Job)
+                .where(Job.status == JobStatus.ACTIVE)
+                .order_by(Job.created_at.desc())
+                .limit(limit)
+                .offset(offset)
             )
         ).scalars()
     )

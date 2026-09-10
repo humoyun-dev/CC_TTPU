@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import audit
 from app.core.audit import ClientIP
 from app.core.database import get_db
+from app.core.pagination import Paginate
 from app.core.security import require_roles
 from app.models.audit import AuditLog
 from app.models.enums import UserRole
@@ -78,18 +79,20 @@ async def shortlist(
 
 
 @router.get("/jobs/{job_id}/candidates", response_model=list[CandidateRow])
-async def job_candidates(job_id: uuid.UUID, officer: Officer, db: DB) -> list[CandidateRow]:
-    return await job_service.list_candidates(db, job_id)
+async def job_candidates(
+    job_id: uuid.UUID, officer: Officer, db: DB, pg: Paginate
+) -> list[CandidateRow]:
+    return await job_service.list_candidates(db, job_id, limit=pg.limit, offset=pg.offset)
 
 
 @router.get("/pipeline", response_model=list[PipelineJob])
-async def pipeline(officer: Officer, db: DB) -> list[PipelineJob]:
-    return await job_service.pipeline(db)
+async def pipeline(officer: Officer, db: DB, pg: Paginate) -> list[PipelineJob]:
+    return await job_service.pipeline(db, limit=pg.limit, offset=pg.offset)
 
 
 @router.get("/documents/review-queue", response_model=list[ReviewQueueRow])
-async def review_queue(officer: Officer, db: DB) -> list[ReviewQueueRow]:
-    return await document_service.review_queue(db)
+async def review_queue(officer: Officer, db: DB, pg: Paginate) -> list[ReviewQueueRow]:
+    return await document_service.review_queue(db, limit=pg.limit, offset=pg.offset)
 
 
 @router.post("/documents/{document_id}/review", response_model=DocumentOut)

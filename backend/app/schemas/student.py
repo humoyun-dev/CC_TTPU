@@ -29,7 +29,7 @@ class StudentOnboarding(BaseModel):
     first_name: str = Field(max_length=100)
     last_name: str = Field(max_length=100)
     department: DepartmentType
-    current_gpa: float = Field(ge=0)
+    current_gpa: float = Field(ge=0, le=5.0)  # 4.0 va 5.0 shkala; shortlist norm: GPA_SCALE_MAX
     graduation_year: int = Field(ge=2000, le=2100)
     phone_number: str | None = Field(default=None, max_length=20)
     bio: str | None = None
@@ -41,7 +41,7 @@ class StudentProfileUpdate(BaseModel):
     first_name: str | None = Field(default=None, max_length=100)
     last_name: str | None = Field(default=None, max_length=100)
     phone_number: str | None = Field(default=None, max_length=20)
-    current_gpa: float | None = Field(default=None, ge=0)
+    current_gpa: float | None = Field(default=None, ge=0, le=5.0)
     graduation_year: int | None = Field(default=None, ge=2000, le=2100)
     bio: str | None = None
 

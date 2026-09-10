@@ -10,6 +10,7 @@ import hashlib
 import logging
 import re
 
+import filetype
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,6 +28,7 @@ from app.schemas.document import DocumentReviewIn, ReviewQueueRow
 logger = logging.getLogger("ttpu.document")
 
 _SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
+_ALLOWED_MIME = {"application/pdf", "image/png", "image/jpeg"}
 
 
 def _object_name(student_id, doc_type: DocType, file_hash: str, filename: str) -> str:
@@ -50,6 +52,15 @@ async def upload(
         raise HTTPException(
             status_code=413, detail=f"Fayl {settings.MAX_UPLOAD_MB} MB dan katta"
         )
+
+    # #22: mijoz bergan content_type EMAS, haqiqiy magic-byte'ga qaraladi
+    kind = filetype.guess(data)
+    sniffed = kind.mime if kind else None
+    if sniffed not in _ALLOWED_MIME:
+        raise HTTPException(
+            status_code=415, detail="Faqat PDF, PNG yoki JPEG hujjatlar qabul qilinadi"
+        )
+    content_type = sniffed
 
     file_hash = hashlib.sha256(data).hexdigest()
     dup = (
@@ -117,13 +128,17 @@ async def get_for_student(db: AsyncSession, student_id, document_id) -> StudentD
 
 # ── Mas'ul xodim: Human-in-the-Loop ──────────────────────────────────────
 
-async def review_queue(db: AsyncSession) -> list[ReviewQueueRow]:
+async def review_queue(
+    db: AsyncSession, *, limit: int = 50, offset: int = 0
+) -> list[ReviewQueueRow]:
     docs = (
         await db.execute(
             select(StudentDocument)
             .options(selectinload(StudentDocument.student))
             .where(StudentDocument.status == DocStatus.NEEDS_REVIEW)
             .order_by(StudentDocument.created_at)
+            .limit(limit)
+            .offset(offset)
         )
     ).scalars()
     return [
