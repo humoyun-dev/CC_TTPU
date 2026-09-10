@@ -1,0 +1,22 @@
+{
+  "otp.sent": "Verification code sent.",
+  "otp.message": "Your TTPU login code: {code}. Valid for {minutes} minutes.",
+  "otp.invalid": "Invalid or expired code.",
+  "auth.identifier_invalid": "Only a @turin.uz corporate email or a student ID number is accepted.",
+  "auth.telegram_not_linked": "Telegram account is not linked. Sign in via OTP first.",
+  "auth.telegram_no_user_id": "No user id found in the Telegram data.",
+  "auth.student_id_unknown": "This student ID is not in the system. Sign in with your corporate email.",
+  "user.inactive": "User account is not active.",
+  "user.not_found": "User not found.",
+  "doctype.LANGUAGE_CERTIFICATE": "language certificate",
+  "doctype.ENGINEERING_CERTIFICATE": "engineering certificate",
+  "doctype.RESUME_CV": "resume (CV)",
+  "notify.doc_verified": "✅ Your {doc_type} has been verified.",
+  "notify.doc_review": "🕐 Your {doc_type} is under manual review. Please wait for the result.",
+  "notify.doc_rejected": "❌ Your {doc_type} was rejected. Reason: {reason}",
+  "verify.name_mismatch": "The name on the document does not match your profile.",
+  "verify.tampered": "Signs of editing (tampering) were detected in the document.",
+  "verify.low_confidence": "Low document quality or insufficient confidence level.",
+  "verify.ai_error": "AI check is temporarily unavailable — a placement officer will review it manually.",
+  "assistant.unavailable": "The AI assistant is temporarily unavailable. Please try again later."
+}

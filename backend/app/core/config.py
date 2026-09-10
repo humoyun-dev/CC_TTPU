@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -16,8 +16,11 @@ class Settings(BaseSettings):
     # Umumiy
     PROJECT_NAME: str = "TTPU Talabalar Bandligi Tizimi"
     ENVIRONMENT: Literal["development", "staging", "production"] = "development"
+    DEBUG: bool = False  # True bo'lganda OTP statik test kodiga tushadi (pastga qarang)
     API_V1_PREFIX: str = "/api/v1"
-    BACKEND_CORS_ORIGINS: list[str] = Field(default_factory=list)
+    # NoDecode: pydantic-settings JSON-dekod qilmasin — vergul bilan ajratilgan
+    # qatorni quyidagi validator o'zi bo'ladi.
+    BACKEND_CORS_ORIGINS: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
     # Ma'lumotlar bazasi
     DATABASE_URL: str
@@ -33,9 +36,22 @@ class Settings(BaseSettings):
     # Telegram
     TELEGRAM_BOT_TOKEN: str
     TELEGRAM_OTP_TTL_SECONDS: int = 300
+    # Bot jarayoni backend API'ga shu manzil orqali murojaat qiladi (compose: api xizmati)
+    BACKEND_INTERNAL_URL: str = "http://api:8000"
+
+    # OTP — DEBUG=True bo'lganda generatsiya o'rniga shu kod ishlatiladi (faqat dev)
+    OTP_DEV_STATIC_CODE: str = "111111"
+    # @turin.uz bo'lmagan foydalanuvchi OTP tasdiqlagach avtomatik profil ochiladimi
+    ALLOWED_EMAIL_DOMAIN: str = "turin.uz"
+
+    # Fayl yuklash — Telegram bot yuklab olish limiti bilan bir xil (kanaldan qat'i nazar)
+    MAX_UPLOAD_MB: int = 20
 
     # MinIO
     MINIO_ENDPOINT: str = "minio:9000"
+    # Presigned URL'lar uchun tashqi (brauzerdan ko'rinadigan) manzil.
+    # Bo'sh bo'lsa MINIO_ENDPOINT ishlatiladi. Dev: "localhost:9000".
+    MINIO_PUBLIC_ENDPOINT: str = ""
     MINIO_ACCESS_KEY: str = "ttpu_minio"
     MINIO_SECRET_KEY: str = "ttpu_minio_secret"
     MINIO_BUCKET: str = "student-documents"
@@ -59,11 +75,19 @@ class Settings(BaseSettings):
     DOC_VERIFY_AUTO_THRESHOLD: float = 90.0
     DOC_VERIFY_REVIEW_THRESHOLD: float = 70.0
 
-    # Gibrid saralash og'irliklari
+    # Gibrid saralash og'irliklari (yig'indisi = 1.0)
     MATCH_W_GPA: float = 0.30
     MATCH_W_SKILLS: float = 0.30
     MATCH_W_SEMANTIC: float = 0.25
     MATCH_W_LANGUAGE: float = 0.15
+
+    # pgvector prefiltr: LLM ball beriladigan nomzodlar = top_n * shu koeffitsient
+    SHORTLIST_PREFILTER_MULTIPLIER: int = 3
+    # Bir vaqtda ochiladigan score_candidate LLM chaqiruvlari
+    SHORTLIST_LLM_CONCURRENCY: int = 5
+
+    # Nomzodlar Dosyesi (PDF) QR-kodidagi verifikatsiya havolasi asosi
+    DOSSIER_VERIFY_BASE_URL: str = "https://ttpu.uz/verify"
 
     # GPA shkalasi (TTPU uchun tasdiqlanishi kerak)
     GPA_SCALE_MAX: float = 4.0

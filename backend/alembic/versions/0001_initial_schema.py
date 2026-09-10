@@ -28,10 +28,12 @@ CREATE EXTENSION IF NOT EXISTS "vector";      -- pgvector
 
 -- 2. ENUM turlari
 CREATE TYPE user_role AS ENUM ('STUDENT', 'PLACEMENT_OFFICER', 'SUPER_ADMIN');
+CREATE TYPE user_language AS ENUM ('UZ', 'RU', 'EN');
 CREATE TYPE department_type AS ENUM (
     'AUTOMOTIVE_ENGINEERING', 'MECHANICAL_ENGINEERING',
     'CIVIL_ENGINEERING', 'COMPUTER_ENGINEERING'
 );
+CREATE TYPE cefr_level AS ENUM ('A1', 'A2', 'B1', 'B2', 'C1', 'C2');
 CREATE TYPE doc_type_enum AS ENUM ('LANGUAGE_CERTIFICATE', 'ENGINEERING_CERTIFICATE', 'RESUME_CV');
 CREATE TYPE doc_status_enum AS ENUM ('PENDING', 'AI_VERIFIED', 'NEEDS_REVIEW', 'REJECTED');
 CREATE TYPE job_status_enum AS ENUM ('DRAFT', 'ACTIVE', 'ARCHIVED');
@@ -51,6 +53,7 @@ CREATE TABLE users (
     corporate_email VARCHAR(255) UNIQUE NOT NULL,
     telegram_id BIGINT UNIQUE,
     role user_role NOT NULL DEFAULT 'STUDENT',
+    language user_language NOT NULL DEFAULT 'UZ',
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -71,6 +74,8 @@ CREATE TABLE students (
     -- 100-ballik ham sig'adigan qilib olindi. Yuqori chegara ilova qatlamida.
     current_gpa NUMERIC(4, 2) NOT NULL CHECK (current_gpa >= 0.00),
     graduation_year INT NOT NULL,
+    -- Yagona til darajasi (sertifikat tekshiruvidan keyin to'ldiriladi)
+    language_level cefr_level,
     bio TEXT,
     profile_embedding vector(768),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -118,7 +123,7 @@ CREATE TABLE jobs (
     title VARCHAR(255) NOT NULL,
     target_department department_type NOT NULL,
     min_gpa NUMERIC(4, 2) NOT NULL DEFAULT 0.00,
-    required_language_level VARCHAR(50),
+    min_language_level cefr_level,
     required_skills TEXT[] NOT NULL DEFAULT '{}',
     description TEXT NOT NULL,
     job_embedding vector(768),
@@ -175,15 +180,72 @@ DROP TYPE IF EXISTS app_status_enum;
 DROP TYPE IF EXISTS job_status_enum;
 DROP TYPE IF EXISTS doc_status_enum;
 DROP TYPE IF EXISTS doc_type_enum;
+DROP TYPE IF EXISTS cefr_level;
 DROP TYPE IF EXISTS department_type;
+DROP TYPE IF EXISTS user_language;
 DROP TYPE IF EXISTS user_role;
 -- kengaytmalar (vector, pgcrypto, uuid-ossp) ataylab qoldiriladi
 """
 
 
+def _split_sql(sql: str) -> list[str]:
+    """DDL blokini alohida gaplarga bo'ladi — asyncpg drayveri bitta prepared
+    statement ichida bir nechta buyruqni bajara olmaydi.
+
+    Kichik skaner: `--` qator izohlari, `'...'` satrlari va `$$...$$` dollar-quote
+    ichidagi `;` gap chegarasi sifatida qabul qilinmaydi. Izohlar bajariladigan
+    SQL'dan olib tashlanadi (funksional emas).
+    """
+    stmts: list[str] = []
+    buf: list[str] = []
+
+    def flush() -> None:
+        s = "".join(buf).strip()
+        if s:
+            stmts.append(s)
+        buf.clear()
+
+    i, n, mode = 0, len(sql), None
+    while i < n:
+        ch, two = sql[i], sql[i : i + 2]
+        if mode is None:
+            if two == "--":
+                mode = "line"; i += 2
+            elif two == "$$":
+                mode = "dollar"; buf.append(two); i += 2
+            elif ch == "'":
+                mode = "squote"; buf.append(ch); i += 1
+            elif ch == ";":
+                flush(); i += 1
+            else:
+                buf.append(ch); i += 1
+        elif mode == "line":
+            if ch == "\n":
+                mode = None; buf.append(ch)
+            i += 1
+        elif mode == "squote":
+            buf.append(ch)
+            if ch == "'":
+                mode = None
+            i += 1
+        else:  # dollar
+            if two == "$$":
+                buf.append(two); mode = None; i += 2
+            else:
+                buf.append(ch); i += 1
+    flush()
+    return stmts
+
+
+def _run(sql: str) -> None:
+    bind = op.get_bind()
+    for stmt in _split_sql(sql):
+        bind.exec_driver_sql(stmt)
+
+
 def upgrade() -> None:
-    op.execute(UPGRADE_SQL)
+    _run(UPGRADE_SQL)
 
 
 def downgrade() -> None:
-    op.execute(DOWNGRADE_SQL)
+    _run(DOWNGRADE_SQL)

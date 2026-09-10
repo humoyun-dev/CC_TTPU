@@ -30,6 +30,7 @@ class Application(UUIDMixin, TimestampMixin, Base):
         Enum(AppStatus, name="app_status_enum", create_type=False,
              values_callable=lambda e: [m.value for m in e]),
         nullable=False,
+        default=AppStatus.APPLIED,
         server_default=AppStatus.APPLIED.value,
     )
 

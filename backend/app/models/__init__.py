@@ -1,5 +1,6 @@
 """Barcha ORM modellari — Base.metadata to'liq bo'lishi uchun shu yerdan import qilinadi."""
 from app.models.application import Application
+from app.models.audit import AuditLog
 from app.models.base import Base
 from app.models.document import StudentDocument
 from app.models.job import Job
@@ -14,4 +15,5 @@ __all__ = [
     "StudentDocument",
     "Job",
     "Application",
+    "AuditLog",
 ]

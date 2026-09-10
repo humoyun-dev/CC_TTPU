@@ -18,7 +18,6 @@ import hashlib
 import re
 import uuid
 
-from app.core.config import settings
 
 _EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}")
 _PHONE_RE = re.compile(r"(\+?998[\s\-]?\d{2}[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2})|(\+?\d[\d\s\-()]{8,}\d)")

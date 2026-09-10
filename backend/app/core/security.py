@@ -9,7 +9,7 @@ from typing import Annotated
 from urllib.parse import parse_qsl
 
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -76,16 +76,19 @@ def verify_telegram_init_data(init_data: str, *, max_age_seconds: int = 86400) -
 _bearer = HTTPBearer(auto_error=True)
 
 
+async def _load_active_user(db: AsyncSession, user_id: str | None) -> User:
+    user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=401, detail="Foydalanuvchi topilmadi yoki faol emas")
+    return user
+
+
 async def get_current_user(
     creds: Annotated[HTTPAuthorizationCredentials, Depends(_bearer)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> User:
     payload = decode_token(creds.credentials)
-    user_id = payload.get("sub")
-    user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
-    if user is None or not user.is_active:
-        raise HTTPException(status_code=401, detail="Foydalanuvchi topilmadi yoki faol emas")
-    return user
+    return await _load_active_user(db, payload.get("sub"))
 
 
 def require_roles(*roles: UserRole):
@@ -100,3 +103,45 @@ def require_roles(*roles: UserRole):
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+# ── Telegram bot ichki xizmati ────────────────────────────────────────────
+# Bot foydalanuvchi nomidan ish qiladi (hujjat yuklash, ariza). U alohida
+# endpoint EMAS — mavjud endpointlarга `Authorization: Bearer <TELEGRAM_BOT_TOKEN>`
+# bilan murojaat qiladi; kim ekanini `X-Telegram-Id` sarlavhasi bildiradi.
+
+async def require_bot_service(
+    creds: Annotated[HTTPAuthorizationCredentials, Depends(_bearer)],
+) -> None:
+    if not hmac.compare_digest(creds.credentials, settings.TELEGRAM_BOT_TOKEN):
+        raise HTTPException(status_code=403, detail="Bot xizmati tokeni noto'g'ri")
+
+
+async def user_from_telegram_id(db: AsyncSession, telegram_id: int) -> User:
+    """Bog'langan Telegram ID bo'yicha foydalanuvchini topadi (bot oqimi uchun)."""
+    user = (
+        await db.execute(select(User).where(User.telegram_id == telegram_id))
+    ).scalar_one_or_none()
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=404, detail="Telegram hisobi bog'lanmagan yoki faol emas")
+    return user
+
+
+async def get_acting_user(
+    creds: Annotated[HTTPAuthorizationCredentials, Depends(_bearer)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    x_telegram_id: Annotated[int | None, Header()] = None,
+) -> User:
+    """Talaba resurslariga kirish — ikki rejim (bitta endpoint):
+      - oddiy foydalanuvchi JWT (Web / TWA)
+      - `Bearer <TELEGRAM_BOT_TOKEN>` + `X-Telegram-Id: <id>` (bot foydalanuvchi nomidan)
+    """
+    if hmac.compare_digest(creds.credentials, settings.TELEGRAM_BOT_TOKEN):
+        if x_telegram_id is None:
+            raise HTTPException(status_code=400, detail="X-Telegram-Id sarlavhasi kerak")
+        return await user_from_telegram_id(db, x_telegram_id)
+    payload = decode_token(creds.credentials)
+    return await _load_active_user(db, payload.get("sub"))
+
+
+ActingUser = Annotated[User, Depends(get_acting_user)]
