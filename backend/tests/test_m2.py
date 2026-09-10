@@ -83,6 +83,10 @@ def test_parse_cefr() -> None:
     assert parse_cefr("CEFR", "Level: C1") is CEFRLevel.C1
     assert parse_cefr("AutoCAD", "Passed") is None
     assert parse_cefr("IELTS", None) is None
+    # sana bo'lagi ball deb olinmaydi; shkaladan tashqari raqam -> None
+    assert parse_cefr("IELTS", "2024-06-01 Overall Band 7.0") is CEFRLevel.C1
+    assert parse_cefr("IELTS", "Overall 15") is None
+    assert parse_cefr("TOEFL", "999") is None
 
 
 # ── Konveyer (DB + soxta provayder) ─────────────────────────────────────

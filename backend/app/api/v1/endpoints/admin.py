@@ -63,7 +63,11 @@ async def update_job(
 
 @router.post("/jobs/{job_id}/shortlist", response_model=ShortlistResult)
 async def shortlist(
-    job_id: uuid.UUID, officer: Officer, db: DB, ip: ClientIP, top_n: int = 10
+    job_id: uuid.UUID,
+    officer: Officer,
+    db: DB,
+    ip: ClientIP,
+    top_n: Annotated[int, Query(ge=1, le=50)] = 10,
 ) -> ShortlistResult:
     # ponytail: sinxron (officer Top-N ni kutadi). Sekin bo'lsa -> .delay + poll.
     res = await run_shortlist(str(job_id), top_n, officer.language.value)

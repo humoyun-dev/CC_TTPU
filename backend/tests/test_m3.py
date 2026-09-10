@@ -63,6 +63,21 @@ def test_composite_gpa_clamped_and_no_lang() -> None:
     assert s == round(100 * 0.30, 2)
 
 
+def test_composite_language_agnostic_renormalizes() -> None:
+    # vakansiya til talab qilmaydi + nomzodда til yo'q -> w4 tushiriladi, 100 ball mumkin
+    s = st.composite_score(
+        gpa=4.0, gpa_max=4.0, matched_skills=["python"], required_skills=["Python"],
+        semantic_score=100.0, cefr_rank=0, job_requires_language=False,
+    )
+    assert s == 100.0
+    # o'sha nomzod til TALAB qilinган ishда jazolаnади
+    s2 = st.composite_score(
+        gpa=4.0, gpa_max=4.0, matched_skills=["python"], required_skills=["Python"],
+        semantic_score=100.0, cefr_rank=0, job_requires_language=True,
+    )
+    assert s2 == round(100 * (0.30 + 0.30 + 0.25), 2)  # 85.0
+
+
 # ── PDF ────────────────────────────────────────────────────────────────
 
 
