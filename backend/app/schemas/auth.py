@@ -34,3 +34,7 @@ class MeOut(BaseModel):
     language: UserLanguage
     telegram_id: int | None = None
     has_student_profile: bool = False
+
+
+class MeUpdate(BaseModel):
+    language: UserLanguage

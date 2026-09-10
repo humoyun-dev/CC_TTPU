@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     # Telegram
     TELEGRAM_BOT_TOKEN: str
     TELEGRAM_OTP_TTL_SECONDS: int = 300
+    # Bot jarayoni backend API'ga shu manzil orqali murojaat qiladi (compose: api xizmati)
+    BACKEND_INTERNAL_URL: str = "http://api:8000"
 
     # OTP — DEBUG=True bo'lganda generatsiya o'rniga shu kod ishlatiladi (faqat dev)
     OTP_DEV_STATIC_CODE: str = "111111"

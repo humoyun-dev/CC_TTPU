@@ -21,11 +21,23 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.i18n import normalize_lang, t
 from app.core.identifiers import classify_identifier
-from app.core.security import CurrentUser, create_access_token, verify_telegram_init_data
+from app.core.security import (
+    ActingUser,
+    CurrentUser,
+    create_access_token,
+    verify_telegram_init_data,
+)
 from app.models.enums import UserLanguage, UserRole
 from app.models.student import Student
 from app.models.user import User
-from app.schemas.auth import MeOut, OTPRequest, OTPVerify, TelegramInitLogin, TokenOut
+from app.schemas.auth import (
+    MeOut,
+    MeUpdate,
+    OTPRequest,
+    OTPVerify,
+    TelegramInitLogin,
+    TokenOut,
+)
 
 router = APIRouter()
 logger = logging.getLogger("ttpu.auth")
@@ -114,8 +126,21 @@ async def telegram_login(
     return TokenOut(access_token=token, role=user.role)
 
 
+@router.patch("/me", response_model=MeOut)
+async def update_me(
+    payload: MeUpdate, user: ActingUser, db: Annotated[AsyncSession, Depends(get_db)]
+) -> MeOut:
+    user.language = payload.language
+    await db.flush()
+    return await _me_out(user, db)
+
+
 @router.get("/me", response_model=MeOut)
 async def me(user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]) -> MeOut:
+    return await _me_out(user, db)
+
+
+async def _me_out(user: User, db: AsyncSession) -> MeOut:
     has_profile = (
         await db.execute(select(Student.id).where(Student.user_id == user.id))
     ).scalar_one_or_none() is not None

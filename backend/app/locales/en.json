@@ -17,5 +17,6 @@
   "verify.name_mismatch": "The name on the document does not match your profile.",
   "verify.tampered": "Signs of editing (tampering) were detected in the document.",
   "verify.low_confidence": "Low document quality or insufficient confidence level.",
-  "verify.ai_error": "AI check is temporarily unavailable — a placement officer will review it manually."
+  "verify.ai_error": "AI check is temporarily unavailable — a placement officer will review it manually.",
+  "assistant.unavailable": "The AI assistant is temporarily unavailable. Please try again later."
 }

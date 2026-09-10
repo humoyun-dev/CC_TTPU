@@ -15,6 +15,7 @@ from google.genai import types
 from pydantic import BaseModel, Field
 
 from app.ai_pipeline.base import AIProvider
+from app.ai_pipeline.prompts import lang_name
 from app.ai_pipeline.prompts.shortlisting import SYSTEM as MATCH_SYSTEM
 from app.ai_pipeline.prompts.shortlisting import match_user_prompt
 from app.ai_pipeline.prompts.verification import verification_prompt
@@ -101,7 +102,7 @@ class GeminiProvider(AIProvider):
     ) -> ResumeParseResult:
         if file_bytes is None and text is None:
             raise ValueError("parse_resume: file_bytes yoki text kerak")
-        lang = {"uz": "o'zbek", "ru": "rus", "en": "ingliz"}.get(language, "o'zbek")
+        lang = lang_name(language)
         contents: list = []
         if file_bytes is not None:
             contents.append(types.Part.from_bytes(data=file_bytes, mime_type=mime_type or "application/pdf"))
@@ -152,15 +153,18 @@ class GeminiProvider(AIProvider):
         parsed: _GMatch = resp.parsed or _GMatch(**json.loads(resp.text))
         return CandidateMatchResult(**parsed.model_dump())
 
-    async def chat(self, *, messages: list[ChatMessage], system: str | None = None) -> str:
+    async def chat(
+        self, *, messages: list[ChatMessage], system: str | None = None, language: str = "uz"
+    ) -> str:
         contents = [
             types.Content(role="user" if m.role == "user" else "model",
                           parts=[types.Part.from_text(text=m.content)])
             for m in messages
         ]
+        sys_instr = f"{(system + chr(10)) if system else ''}Javobni {lang_name(language)} tilida ber."
         resp = await self._client.aio.models.generate_content(
             model=self._model,
             contents=contents,
-            config=types.GenerateContentConfig(system_instruction=system) if system else None,
+            config=types.GenerateContentConfig(system_instruction=sys_instr),
         )
         return resp.text or ""

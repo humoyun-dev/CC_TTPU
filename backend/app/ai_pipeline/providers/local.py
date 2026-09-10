@@ -12,7 +12,7 @@ from __future__ import annotations
 import httpx
 
 from app.ai_pipeline.base import AIProvider
-from app.ai_pipeline.prompts.shortlisting import SYSTEM as MATCH_SYSTEM
+from app.ai_pipeline.prompts import lang_name
 from app.ai_pipeline.schemas import (
     CandidateMatchResult,
     ChatMessage,
@@ -69,8 +69,11 @@ class LocalProvider(AIProvider):
     ) -> CandidateMatchResult:
         raise NotImplementedError(_NOT_READY)
 
-    async def chat(self, *, messages: list[ChatMessage], system: str | None = None) -> str:
-        payload_msgs = ([{"role": "system", "content": system}] if system else []) + [
+    async def chat(
+        self, *, messages: list[ChatMessage], system: str | None = None, language: str = "uz"
+    ) -> str:
+        sys_instr = f"{(system + chr(10)) if system else ''}Javobni {lang_name(language)} tilida ber."
+        payload_msgs = [{"role": "system", "content": sys_instr}] + [
             {"role": m.role, "content": m.content} for m in messages
         ]
         async with httpx.AsyncClient(base_url=self._base_url, timeout=60) as client:

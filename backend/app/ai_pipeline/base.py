@@ -58,5 +58,8 @@ class AIProvider(ABC):
         `language` — `reasoning` matni tili."""
 
     @abstractmethod
-    async def chat(self, *, messages: list[ChatMessage], system: str | None = None) -> str:
-        """24/7 karyera maslahatchisi / mock interview uchun matnli javob."""
+    async def chat(
+        self, *, messages: list[ChatMessage], system: str | None = None, language: str = "uz"
+    ) -> str:
+        """24/7 karyera maslahatchisi / mock interview uchun matnli javob.
+        `language` — javob tili (system promptga qo'shiladi)."""

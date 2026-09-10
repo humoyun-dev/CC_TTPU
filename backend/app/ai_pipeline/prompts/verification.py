@@ -1,9 +1,8 @@
 """Hujjat verifikatsiyasi uchun tizim promptlari (provayderdan mustaqil)."""
 from __future__ import annotations
 
+from app.ai_pipeline.prompts import lang_name
 from app.models.enums import DocType
-
-_LANG_NAME = {"uz": "o'zbek", "ru": "rus", "en": "ingliz"}
 
 _COMMON = """Siz Toshkent shahridagi Turin Politexnika Universiteti (TTPU) uchun \
 hujjatlar verifikatsiyasi bo'yicha ekspert tizimsiz. Sizga faqat hujjat tasviri \
@@ -36,7 +35,7 @@ _BY_TYPE = {
 
 
 def verification_prompt(doc_type: DocType, language: str = "uz") -> str:
-    lang = _LANG_NAME.get(language, _LANG_NAME["uz"])
+    lang = lang_name(language)
     return (
         f"{_COMMON}\n\nHujjat turi bo'yicha ko'rsatma:\n{_BY_TYPE[doc_type]}\n\n"
         f"anomaly_reason maydonini {lang} tilida yozing."
