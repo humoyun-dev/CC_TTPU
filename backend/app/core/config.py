@@ -61,8 +61,22 @@ class Settings(BaseSettings):
     AI_PROVIDER: Literal["gemini", "local"] = "gemini"
 
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-3.8-flash"
+    GEMINI_MODEL: str = "gemini-2.5-flash"  # asosiy — barcha vazifalar (multimodal + matn)
+    # 503 UNAVAILABLE / 429 RESOURCE_EXHAUSTED / tarmoq uzilishida 1 marta qayta urinish:
+    GEMINI_FALLBACK_MODEL: str = "gemini-2.5-flash-lite"  # matnli metodlar zaxirasi
+    GEMINI_VISION_FALLBACK_MODEL: str = "gemini-2.5-pro"  # multimodal (hujjat) — boshqa klaster
     GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
+
+    # Vazifaga qarab harorat (temperature)
+    AI_VERIFY_TEMPERATURE: float = 0.0      # hujjat verifikatsiyasi — qat'iy faktlar
+    AI_PARSE_TEMPERATURE: float = 0.2       # CV parsing
+    AI_SHORTLIST_TEMPERATURE: float = 0.1   # aniq skoring
+    AI_CHAT_TEMPERATURE: float = 0.6        # jonli muloqot
+    AI_INTERVIEW_TEMPERATURE: float = 0.4   # mock interview
+    AI_SKILLGAP_TEMPERATURE: float = 0.2    # bo'shliqlar tahlili
+
+    # Chat kontekst oynasi — oxirgi N ta dialog jufti (user+model) yuboriladi
+    CHAT_HISTORY_LIMIT: int = 8
 
     LOCAL_AI_BASE_URL: str = "http://localhost:8001/v1"
     LOCAL_AI_MODEL: str = "qwen2.5:14b-instruct"

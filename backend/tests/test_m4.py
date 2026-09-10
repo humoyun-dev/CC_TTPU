@@ -50,7 +50,7 @@ def test_mode_system_prompts() -> None:
 @pytest.mark.asyncio
 async def test_chat_returns_reply(monkeypatch) -> None:
     class _Ok:
-        async def chat(self, *, messages, system=None, language="uz"):
+        async def chat(self, *, messages, system=None, language="uz", temperature=None):
             assert language.lower() == "en"  # user tilida so'raladi (provayder normallashtiradi)
             return "Here is my advice."
 
@@ -134,7 +134,7 @@ async def test_skill_gap_missing_is_deterministic(monkeypatch) -> None:
     su_id, job_id, user_ids = await _seed()
     try:
         class _Ok:
-            async def chat(self, *, messages, system=None, language="uz"):
+            async def chat(self, *, messages, system=None, language="uz", temperature=None):
                 return "roadmap matni"
 
         monkeypatch.setattr(svc, "get_ai_provider", lambda: _Ok())

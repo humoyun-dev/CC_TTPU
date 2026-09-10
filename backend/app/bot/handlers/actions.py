@@ -13,6 +13,9 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.bot import api_client as api
 from app.bot.handlers.auth import MENU
+from app.core.config import settings
+
+_CHAT_WINDOW = settings.CHAT_HISTORY_LIMIT * 2  # user+model juftliklari
 
 router = Router(name="actions")
 
@@ -170,12 +173,12 @@ async def chat_turn(msg: Message, state: FSMContext) -> None:
     history = data.get("history", [])
     history.append({"role": "user", "content": msg.text})
     try:
-        reply = await api.assistant_chat(msg.from_user.id, history[-20:])
+        reply = await api.assistant_chat(msg.from_user.id, history[-_CHAT_WINDOW:])
     except api.BackendError as exc:
         await msg.answer(exc.detail)
         return
     history.append({"role": "assistant", "content": reply})
-    await state.update_data(history=history[-20:])
+    await state.update_data(history=history[-_CHAT_WINDOW:])
     await msg.answer(reply)
 
 

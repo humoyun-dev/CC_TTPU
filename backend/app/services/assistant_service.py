@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai_pipeline.factory import get_ai_provider
 from app.ai_pipeline.prompts.assistant import CAREER_SYSTEM, INTERVIEW_SYSTEM, skill_gap_prompt
 from app.ai_pipeline.schemas import ChatMessage
+from app.core.config import settings
 from app.core.i18n import t
 from app.models.user import User
 from app.schemas.assistant import ChatTurn, SkillGapOut
@@ -21,19 +22,27 @@ from app.services import job_service, student_service
 logger = logging.getLogger("ttpu.assistant")
 
 _SYSTEM = {"career": CAREER_SYSTEM, "interview": INTERVIEW_SYSTEM}
+_TEMPERATURE = {
+    "career": settings.AI_CHAT_TEMPERATURE,
+    "interview": settings.AI_INTERVIEW_TEMPERATURE,
+}
 
 
-async def _chat(messages: list[ChatMessage], system: str, lang: str) -> str:
+async def _chat(messages: list[ChatMessage], system: str, lang: str, temperature: float) -> str:
     try:
-        return await get_ai_provider().chat(messages=messages, system=system, language=lang)
+        return await get_ai_provider().chat(
+            messages=messages, system=system, language=lang, temperature=temperature
+        )
     except Exception as exc:  # noqa: BLE001
         logger.warning("assistant chat xatosi: %s", exc)
         raise HTTPException(status_code=503, detail=t("assistant.unavailable", lang)) from exc
 
 
 async def chat(user: User, turns: list[ChatTurn], mode: str) -> str:
-    msgs = [ChatMessage(role=x.role, content=x.content) for x in turns]
-    return await _chat(msgs, _SYSTEM[mode], user.language.value)
+    # Server tomonда kontekst oynasi cheklovi (mijozga ishonilmaydi)
+    window = settings.CHAT_HISTORY_LIMIT * 2
+    msgs = [ChatMessage(role=x.role, content=x.content) for x in turns[-window:]]
+    return await _chat(msgs, _SYSTEM[mode], user.language.value, _TEMPERATURE[mode])
 
 
 async def skill_gap(db: AsyncSession, user: User, job_id) -> SkillGapOut:
@@ -60,6 +69,7 @@ async def skill_gap(db: AsyncSession, user: User, job_id) -> SkillGapOut:
             messages=[ChatMessage(role="user", content=prompt)],
             system=CAREER_SYSTEM,
             language=user.language.value,
+            temperature=settings.AI_SKILLGAP_TEMPERATURE,
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("skill_gap roadmap xatosi: %s", exc)

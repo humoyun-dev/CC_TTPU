@@ -4,6 +4,9 @@ import { api, ApiError, type ChatTurn } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
+// backend CHAT_HISTORY_LIMIT (8) * 2 — user+model juftliklari; server ham cheklaydi
+const CHAT_WINDOW = 16;
+
 export function Assistant() {
   const { t } = useTranslation();
   const [mode, setMode] = useState<"career" | "interview">("career");
@@ -19,7 +22,7 @@ export function Assistant() {
     setText("");
     setBusy(true);
     try {
-      const r = await api.chat(next.slice(-20), mode);
+      const r = await api.chat(next.slice(-CHAT_WINDOW), mode);
       setHistory([...next, { role: "assistant", content: r.reply }]);
     } catch (e) {
       setHistory([

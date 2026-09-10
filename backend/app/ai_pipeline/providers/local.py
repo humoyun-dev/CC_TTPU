@@ -61,14 +61,16 @@ class LocalProvider(AIProvider):
         self._model = settings.LOCAL_AI_MODEL
         self._embed_model = settings.LOCAL_EMBEDDING_MODEL
 
-    async def _chat_json(self, messages: list[dict], *, timeout: float = 90) -> dict:
+    async def _chat_json(
+        self, messages: list[dict], *, timeout: float = 90, temperature: float = 0.1
+    ) -> dict:
         async with httpx.AsyncClient(base_url=self._base_url, timeout=timeout) as client:
             r = await client.post(
                 "/chat/completions",
                 json={
                     "model": self._model,
                     "messages": messages,
-                    "temperature": 0.1,
+                    "temperature": temperature,
                     "response_format": {"type": "json_object"},
                 },
             )
@@ -89,7 +91,8 @@ class LocalProvider(AIProvider):
                         {"type": "image_url", "image_url": {"url": _data_uri(file_bytes, mime_type)}},
                     ],
                 },
-            ]
+            ],
+            temperature=settings.AI_VERIFY_TEMPERATURE,
         )
         data.setdefault("confidence_score", 0.0)
         return DocumentVerificationResult(**data, raw=data)
@@ -114,7 +117,9 @@ class LocalProvider(AIProvider):
             )
         if text is not None:
             parts.append({"type": "text", "text": text})
-        data = await self._chat_json([{"role": "user", "content": parts}])
+        data = await self._chat_json(
+            [{"role": "user", "content": parts}], temperature=settings.AI_PARSE_TEMPERATURE
+        )
         return ResumeParseResult(**data, raw=data)
 
     async def embed_text(self, text: str) -> list[float]:
@@ -142,12 +147,18 @@ class LocalProvider(AIProvider):
                     + '\nFaqat JSON: {"semantic_score": 0..100, "reasoning": str, '
                     '"matched_skills": [str], "missing_skills": [str]}',
                 },
-            ]
+            ],
+            temperature=settings.AI_SHORTLIST_TEMPERATURE,
         )
         return CandidateMatchResult(**data)
 
     async def chat(
-        self, *, messages: list[ChatMessage], system: str | None = None, language: str = "uz"
+        self,
+        *,
+        messages: list[ChatMessage],
+        system: str | None = None,
+        language: str = "uz",
+        temperature: float | None = None,
     ) -> str:
         sys_instr = f"{(system + chr(10)) if system else ''}Javobni {lang_name(language)} tilida ber."
         payload_msgs = [{"role": "system", "content": sys_instr}] + [
@@ -155,7 +166,12 @@ class LocalProvider(AIProvider):
         ]
         async with httpx.AsyncClient(base_url=self._base_url, timeout=60) as client:
             r = await client.post(
-                "/chat/completions", json={"model": self._model, "messages": payload_msgs}
+                "/chat/completions",
+                json={
+                    "model": self._model,
+                    "messages": payload_msgs,
+                    "temperature": settings.AI_CHAT_TEMPERATURE if temperature is None else temperature,
+                },
             )
             r.raise_for_status()
             return r.json()["choices"][0]["message"]["content"]
