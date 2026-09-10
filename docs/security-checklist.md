@@ -64,3 +64,27 @@ Har bir band pilot (UzAuto / IT-Park) boshlanishidan oldin **PASS** bo'lishi ker
 - [ ] Fayl yuklash: polyglot / juda katta / noto'g'ri MIME.
 - [ ] SSRF: `LOCAL_AI_BASE_URL` / MinIO endpoint konfiguratsiyasi tashqi kirishга ochiq emas.
 - [ ] Prompt injection: yuklangan hujjat/CV ichidagi "ignore previous instructions" — model javobi backend qaroriga ta'sir qilmaydi (confidence + ism mosligi backend'da).
+
+## 9. Ma'lum arxitektura qarzi (pilotdan oldin hal qilinsin)
+
+### 9.1 Bot xizmati krediti — bitta uzoq-yashovchi tokenni impersonatsiya
+`TELEGRAM_BOT_TOKEN` bir vaqtning o'zida: (a) `get_acting_user` da bot-service
+auth siri, (b) `verify_telegram_init_data` da HMAC kaliti, (c) bot jarayonида,
+(d) har ichki HTTP chaqiruvида. Kim uni bilса + ixtiyoriy `X-Telegram-Id` bilan
+har qanday talaba nomidan ish qiladi.
+- [ ] `get_acting_user` uchun bot tokenидан ALOHIDA, yuqori entropiyали, aylantiriladigan ichki servis krediti.
+- [ ] Bot-auth endpointларини tarmoq siyosati / mTLS bilan internetdan yopish (faqat bot ↔ api).
+- [ ] Imkoni bo'lsa per-request HMAC: `sig = HMAC(secret, telegram_id + path + timestamp)`.
+- [ ] Token audit `meta` yoki loglarga hech qachon yozilmasin (hozir yozilmaydi — regressiyani kuzatib turing).
+
+### 9.2 MinIO yetim obyektlari
+Yuklash `storage.put_document` ni DB commitidan oldin bajaradi; keyin rollback
+bo'lса obyekt yozuvsiz qoladi.
+- [ ] `scripts/reconcile_minio.py` ni kunlik cron sifatida ulash (`--delete` bilan yoki hisobot rejimida).
+
+### 9.3 Verifikatsiyada keng `except`
+`_analyze` endi kutilgan AI xatolarини (`APIError`, `httpx.HTTPError`,
+`RuntimeError`, `ValueError`, `JSONDecodeError`, `TimeoutError`) alohida ushlaydi;
+kutilmagan kod xatolari `verify.internal_error` sababи bilan NEEDS_REVIEW ga
+tushadi va `logger.exception` bilan yoziladi.
+- [ ] Celery'ga `task_annotations` / metrika: `verify.internal_error` yozuvlari monitoring ostида bo'lsin.
