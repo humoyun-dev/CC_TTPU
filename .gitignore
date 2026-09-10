@@ -37,3 +37,7 @@ repomix-output.xml
 # ── Spetsifikatsiya PDF'lari — SAQLANADI ─────────────────────────────────
 *.pdf
 !documents/*.pdf
+
+# Editor
+*.swp
+*.swo

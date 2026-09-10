@@ -24,7 +24,6 @@ from app.core.i18n import normalize_lang, t
 from app.core.identifiers import classify_identifier
 from app.core.security import (
     ActingUser,
-    CurrentUser,
     create_access_token,
     verify_telegram_init_data,
 )
@@ -149,7 +148,9 @@ async def update_me(
 
 
 @router.get("/me", response_model=MeOut)
-async def me(user: CurrentUser, db: Annotated[AsyncSession, Depends(get_db)]) -> MeOut:
+async def me(user: ActingUser, db: Annotated[AsyncSession, Depends(get_db)]) -> MeOut:
+    # ActingUser: oddiy JWT (Web/TWA) YOKI bot-service (Bearer bot-token + X-Telegram-Id).
+    # Bot /start da "bog'langanmi?" tekshiruvi shu yo'l orqali ishlaydi.
     return await _me_out(user, db)
 
 
