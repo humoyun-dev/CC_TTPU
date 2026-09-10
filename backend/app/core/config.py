@@ -73,11 +73,19 @@ class Settings(BaseSettings):
     DOC_VERIFY_AUTO_THRESHOLD: float = 90.0
     DOC_VERIFY_REVIEW_THRESHOLD: float = 70.0
 
-    # Gibrid saralash og'irliklari
+    # Gibrid saralash og'irliklari (yig'indisi = 1.0)
     MATCH_W_GPA: float = 0.30
     MATCH_W_SKILLS: float = 0.30
     MATCH_W_SEMANTIC: float = 0.25
     MATCH_W_LANGUAGE: float = 0.15
+
+    # pgvector prefiltr: LLM ball beriladigan nomzodlar = top_n * shu koeffitsient
+    SHORTLIST_PREFILTER_MULTIPLIER: int = 3
+    # Bir vaqtda ochiladigan score_candidate LLM chaqiruvlari
+    SHORTLIST_LLM_CONCURRENCY: int = 5
+
+    # Nomzodlar Dosyesi (PDF) QR-kodidagi verifikatsiya havolasi asosi
+    DOSSIER_VERIFY_BASE_URL: str = "https://ttpu.uz/verify"
 
     # GPA shkalasi (TTPU uchun tasdiqlanishi kerak)
     GPA_SCALE_MAX: float = 4.0

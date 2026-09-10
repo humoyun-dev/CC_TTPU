@@ -8,6 +8,13 @@ from app.models.enums import AppStatus, CEFRLevel, DepartmentType, JobStatus
 from app.schemas.common import ORMModel, TimestampedOut
 
 
+class ShortlistResult(BaseModel):
+    job_id: uuid.UUID
+    scored: int
+    shortlisted: int
+    skipped_no_ai: int
+
+
 class JobCreate(BaseModel):
     company_name: str = Field(max_length=255)
     title: str = Field(max_length=255)
@@ -61,3 +68,31 @@ class ShortlistRow(ORMModel):
     ai_reasoning: str
     matched_skills: list[str] = []
     missing_skills: list[str] = []
+
+
+class CandidateRow(BaseModel):
+    """Mas'ul xodim ko'radigan nomzod qatori (de-anonimlashtirilgan)."""
+
+    application_id: uuid.UUID
+    student_id: uuid.UUID
+    student_name: str
+    student_id_number: str
+    department: DepartmentType
+    current_gpa: float
+    graduation_year: int
+    language_level: CEFRLevel | None = None
+    verified_skills: list[str] = []
+    match_score: float | None = None
+    ai_reasoning: str | None = None
+    status: AppStatus
+
+
+class PipelineJob(BaseModel):
+    """Kanban ustuni — bitta vakansiya bo'yicha ariza holatlari soni."""
+
+    job_id: uuid.UUID
+    title: str
+    company_name: str
+    status: JobStatus
+    counts: dict[str, int]  # AppStatus.value -> soni
+    total: int

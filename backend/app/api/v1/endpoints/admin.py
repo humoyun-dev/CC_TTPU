@@ -14,8 +14,16 @@ from app.core.security import require_roles
 from app.models.enums import UserRole
 from app.models.user import User
 from app.schemas.document import DocumentOut, DocumentReviewIn, ReviewQueueRow
-from app.schemas.job import JobCreate, JobOut, JobUpdate, ShortlistRow
+from app.schemas.job import (
+    CandidateRow,
+    JobCreate,
+    JobOut,
+    JobUpdate,
+    PipelineJob,
+    ShortlistResult,
+)
 from app.services import document_service, job_service
+from app.workers.shortlisting_tasks import run_shortlist
 
 router = APIRouter(
     dependencies=[Depends(require_roles(UserRole.PLACEMENT_OFFICER, UserRole.SUPER_ADMIN))]
@@ -35,10 +43,23 @@ async def update_job(job_id: uuid.UUID, payload: JobUpdate, officer: Officer, db
     return await job_service.update(db, job_id, payload)
 
 
-@router.post("/jobs/{job_id}/shortlist", response_model=list[ShortlistRow])
-async def run_shortlist(job_id: uuid.UUID, officer: Officer, top_n: int = 10):
-    # TODO (Path B): shortlisting_tasks.shortlist_job.delay(job_id, top_n) yoki sync
-    raise HTTPException(status_code=501, detail="TODO: Path B — hybrid shortlist")
+@router.post("/jobs/{job_id}/shortlist", response_model=ShortlistResult)
+async def shortlist(job_id: uuid.UUID, officer: Officer, top_n: int = 10) -> ShortlistResult:
+    # ponytail: sinxron (officer Top-N ni kutadi). Sekin bo'lsa -> .delay + poll.
+    res = await run_shortlist(str(job_id), top_n, officer.language.value)
+    if res.get("error") == "not_found":
+        raise HTTPException(status_code=404, detail="Vakansiya topilmadi")
+    return ShortlistResult(**res)
+
+
+@router.get("/jobs/{job_id}/candidates", response_model=list[CandidateRow])
+async def job_candidates(job_id: uuid.UUID, officer: Officer, db: DB) -> list[CandidateRow]:
+    return await job_service.list_candidates(db, job_id)
+
+
+@router.get("/pipeline", response_model=list[PipelineJob])
+async def pipeline(officer: Officer, db: DB) -> list[PipelineJob]:
+    return await job_service.pipeline(db)
 
 
 @router.get("/documents/review-queue", response_model=list[ReviewQueueRow])

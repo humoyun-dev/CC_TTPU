@@ -6,7 +6,7 @@ from __future__ import annotations
 import logging
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -16,7 +16,15 @@ from app.models.enums import AppStatus, JobStatus
 from app.models.job import Job
 from app.models.student import Student
 from app.models.user import User
-from app.schemas.job import JobCreate, JobUpdate, MyApplicationOut
+from app.schemas.job import (
+    CandidateRow,
+    JobCreate,
+    JobUpdate,
+    MyApplicationOut,
+    PipelineJob,
+)
+
+_SHORTLIST_STATUSES = (AppStatus.SHORTLISTED, AppStatus.RECOMMENDED, AppStatus.ACCEPTED)
 
 logger = logging.getLogger("ttpu.job")
 
@@ -99,6 +107,73 @@ async def apply(db: AsyncSession, student: Student, job_id) -> Application:
     await db.flush()
     await db.refresh(application)
     return application
+
+
+async def list_candidates(db: AsyncSession, job_id) -> list[CandidateRow]:
+    """Mas'ul xodim uchun — saralangan nomzodlar (de-anonimlashtirilgan), ball bo'yicha."""
+    await get_or_404(db, job_id)
+    apps = (
+        await db.execute(
+            select(Application)
+            .options(selectinload(Application.student).selectinload(Student.skills))
+            .where(
+                Application.job_id == job_id,
+                Application.status.in_(_SHORTLIST_STATUSES),
+            )
+            .order_by(Application.match_score.desc().nulls_last())
+        )
+    ).scalars()
+    out: list[CandidateRow] = []
+    for a in apps:
+        s = a.student
+        out.append(
+            CandidateRow(
+                application_id=a.id,
+                student_id=s.id,
+                student_name=f"{s.first_name} {s.last_name}",
+                student_id_number=s.student_id_number,
+                department=s.department,
+                current_gpa=float(s.current_gpa),
+                graduation_year=s.graduation_year,
+                language_level=s.language_level,
+                verified_skills=[sk.skill_name for sk in s.skills if sk.is_verified],
+                match_score=float(a.match_score) if a.match_score is not None else None,
+                ai_reasoning=a.ai_reasoning,
+                status=a.status,
+            )
+        )
+    return out
+
+
+async def pipeline(db: AsyncSession) -> list[PipelineJob]:
+    """Kanban — faol vakansiyalar bo'yicha ariza holatlari soni."""
+    jobs = list(
+        (
+            await db.execute(
+                select(Job).where(Job.status == JobStatus.ACTIVE).order_by(Job.created_at.desc())
+            )
+        ).scalars()
+    )
+    counts_rows = (
+        await db.execute(
+            select(Application.job_id, Application.status, func.count())
+            .group_by(Application.job_id, Application.status)
+        )
+    ).all()
+    by_job: dict = {}
+    for job_id, status, n in counts_rows:
+        by_job.setdefault(job_id, {})[status.value] = n
+    return [
+        PipelineJob(
+            job_id=j.id,
+            title=j.title,
+            company_name=j.company_name,
+            status=j.status,
+            counts=by_job.get(j.id, {}),
+            total=sum(by_job.get(j.id, {}).values()),
+        )
+        for j in jobs
+    ]
 
 
 async def list_my_applications(db: AsyncSession, student: Student) -> list[MyApplicationOut]:
