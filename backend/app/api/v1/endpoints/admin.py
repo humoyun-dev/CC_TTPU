@@ -70,13 +70,10 @@ async def shortlist(
     top_n: Annotated[int, Query(ge=1, le=50)] = 10,
 ) -> ShortlistResult:
     # ponytail: sinxron (officer Top-N ni kutadi). Sekin bo'lsa -> .delay + poll.
-    res = await run_shortlist(str(job_id), top_n, officer.language.value)
+    # audit run_shortlist ning O'Z sessiyasида, ariza ballari bilan bitta commitда.
+    res = await run_shortlist(str(job_id), top_n, officer.language.value, actor=officer, ip=ip)
     if res.get("error") == "not_found":
         raise HTTPException(status_code=404, detail="Vakansiya topilmadi")
-    audit.record(
-        db, action="shortlist.run", actor=officer, target_type="job", target_id=job_id,
-        meta=res, ip=ip,
-    )
     return ShortlistResult(**res)
 
 
@@ -99,12 +96,8 @@ async def review_queue(officer: Officer, db: DB) -> list[ReviewQueueRow]:
 async def review_document(
     document_id: uuid.UUID, payload: DocumentReviewIn, officer: Officer, db: DB, ip: ClientIP
 ) -> DocumentOut:
-    doc = await document_service.apply_review(db, officer, document_id, payload)
-    audit.record(
-        db, action="document.review", actor=officer, target_type="document",
-        target_id=document_id, meta={"status": payload.status.value}, ip=ip,
-    )
-    return doc
+    # audit apply_review ning commitи ichida — hujjat holati bilan bitta tranzaksiyada
+    return await document_service.apply_review(db, officer, document_id, payload, ip=ip)
 
 
 @router.get("/audit", response_model=list[AuditRow])

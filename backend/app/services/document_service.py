@@ -148,7 +148,7 @@ async def review_queue(db: AsyncSession) -> list[ReviewQueueRow]:
 
 
 async def apply_review(
-    db: AsyncSession, officer: User, document_id, payload: DocumentReviewIn
+    db: AsyncSession, officer: User, document_id, payload: DocumentReviewIn, *, ip: str | None = None
 ) -> StudentDocument:
     if payload.status not in (DocStatus.AI_VERIFIED, DocStatus.REJECTED, DocStatus.NEEDS_REVIEW):
         raise HTTPException(status_code=400, detail="status faqat AI_VERIFIED / REJECTED / NEEDS_REVIEW")
@@ -173,7 +173,16 @@ async def apply_review(
     # navbатининг asosий maqsади bekor bo'lади).
     if payload.status == DocStatus.AI_VERIFIED:
         _apply_verified_effects(doc)
-    await db.flush()
+
+    from app.core import audit
+
+    audit.record(
+        db, action="document.review", actor=officer, target_type="document",
+        target_id=document_id, meta={"status": payload.status.value}, ip=ip,
+    )
+    # #17: AVVAL commit (hujjat + audit bir tranzaksiyada), KEYIN bildirishnoma
+    # (run_verification kabi). get_db keyin qayta commit qiladi (no-op).
+    await db.commit()
     await db.refresh(doc)
     await notifications.notify_document_result(
         doc.student.user, doc.doc_type, doc.status, doc.review_notes

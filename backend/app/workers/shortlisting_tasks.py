@@ -142,7 +142,14 @@ async def _score_candidates(students: list[Student], job: Job, language: str):
     return await asyncio.gather(*[_one(s) for s in students])
 
 
-async def run_shortlist(job_id: str, top_n: int = 10, language: str = "uz") -> dict:
+async def run_shortlist(
+    job_id: str,
+    top_n: int = 10,
+    language: str = "uz",
+    *,
+    actor: object | None = None,  # audit uchun officer User (yoki None — celery)
+    ip: str | None = None,
+) -> dict:
     async with AsyncSessionLocal() as db:
         job = (await db.execute(select(Job).where(Job.id == job_id))).scalar_one_or_none()
         if job is None:
@@ -199,14 +206,22 @@ async def run_shortlist(job_id: str, top_n: int = 10, language: str = "uz") -> d
                 app.status = AppStatus.SHORTLISTED
                 app.match_score = score
                 app.ai_reasoning = reasoning
-        await db.commit()
 
-        return {
+        result = {
             "job_id": job_id,
             "scored": len(rows),
             "shortlisted": len(top),
             "skipped_no_ai": skipped_no_ai,
         }
+        if actor is not None:
+            from app.core import audit
+
+            audit.record(
+                db, action="shortlist.run", actor=actor, target_type="job",
+                target_id=job.id, meta=result, ip=ip,
+            )
+        await db.commit()  # ariza ballari + audit — bitta tranzaksiyada
+        return result
 
 
 @celery_app.task(name="app.workers.shortlisting_tasks.shortlist_job")
