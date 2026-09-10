@@ -18,6 +18,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import pytest  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+async def _reset_loop_bound_singletons():
+    # pytest-asyncio har test uchun yangi loop -> global async engine/redis
+    # klient pooli eski loopga bog'lanib qoladi. Har testdan keyin tozalanadi.
+    yield
+    from app.core import otp
+    from app.core.database import engine
+
+    await engine.dispose()
+    if otp._client_singleton is not None:
+        await otp._client_singleton.aclose()
+        otp._client_singleton = None
+
+
 # ── Faza 1: worker doimiy loop ─────────────────────────────────────────
 
 def test_run_async_survives_repeated_calls() -> None:
@@ -38,6 +52,48 @@ def test_run_async_survives_repeated_calls() -> None:
         assert run_async(_one()) == 1
     finally:
         run_async(engine.dispose())
+
+
+# ── Faza 6: OTP lockout + cooldown ────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_otp_cooldown_and_lockout() -> None:
+    import uuid
+
+    from app.core import otp
+    from app.core.config import settings
+
+    ident = f"m8_{uuid.uuid4().hex[:8]}@turin.uz"
+    r = otp._client()
+    try:
+        code = await otp.issue(ident)
+        assert code is not None
+        assert await otp.issue(ident) is None  # cooldown -> 2-so'rov None
+
+        # noto'g'ri kodni MAX marta -> kod bekor bo'ladi
+        for _ in range(settings.OTP_MAX_ATTEMPTS):
+            assert await otp.verify(ident, "000000") is False
+        assert await otp.verify(ident, code) is False  # to'g'ri kod ham endi ishlamaydi (bekor)
+    finally:
+        await r.delete(f"otp:code:{ident}", f"otp:cd:{ident}", f"otp:fail:{ident}")
+
+
+@pytest.mark.asyncio
+async def test_otp_verify_success_clears_state() -> None:
+    import uuid
+
+    from app.core import otp
+
+    ident = f"m8ok_{uuid.uuid4().hex[:8]}@turin.uz"
+    r = otp._client()
+    try:
+        code = await otp.issue(ident)
+        assert await otp.verify(ident, "999999") is False
+        assert await otp.verify(ident, code) is True
+        assert await otp.verify(ident, code) is False  # bir marталик
+        assert await r.get(f"otp:fail:{ident}") is None
+    finally:
+        await r.delete(f"otp:code:{ident}", f"otp:cd:{ident}", f"otp:fail:{ident}")
 
 
 if __name__ == "__main__":

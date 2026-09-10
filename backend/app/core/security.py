@@ -65,7 +65,9 @@ def verify_telegram_init_data(init_data: str, *, max_age_seconds: int = 86400) -
         raise HTTPException(status_code=401, detail="initData imzosi noto'g'ri")
 
     auth_date = int(parsed.get("auth_date", "0"))
-    if auth_date and (datetime.now(UTC).timestamp() - auth_date) > max_age_seconds:
+    if auth_date <= 0:  # #28: yo'q/0 -> muddat tekshiruvini o'tkazib yubormaymiz
+        raise HTTPException(status_code=401, detail="initData: auth_date yo'q")
+    if (datetime.now(UTC).timestamp() - auth_date) > max_age_seconds:
         raise HTTPException(status_code=401, detail="initData muddati o'tgan")
 
     return json.loads(parsed.get("user", "{}"))
