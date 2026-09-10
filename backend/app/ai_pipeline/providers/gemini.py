@@ -77,11 +77,12 @@ def _l2_normalize(vec: list[float]) -> list[float]:
 
 
 def _payload(resp: object) -> dict:
-    """Strukturaviy javob dict'i. Model SAFETY/RECITATION/MAX_TOKENS bilan
-    tugatسa `resp.parsed` va `resp.text` ikkаласi ham None bo'lади -> aniq xato."""
+    """Strukturaviy javob dict'i (JSON-xavfsiz — date -> ISO). Model SAFETY/
+    RECITATION/MAX_TOKENS bilan tugatسa `resp.parsed` va `resp.text` ikkаласi
+    ham None bo'lади -> aniq xato."""
     parsed = getattr(resp, "parsed", None)
     if parsed is not None:
-        return parsed.model_dump()
+        return parsed.model_dump(mode="json")  # date/enum -> JSONB-ga yoziladigan
     text = getattr(resp, "text", None)
     if text:
         return json.loads(text)

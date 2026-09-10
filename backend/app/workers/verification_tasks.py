@@ -187,6 +187,7 @@ async def run_verification(document_id: str) -> dict:
                     selectinload(StudentDocument.student).selectinload(Student.skills),
                 )
                 .where(StudentDocument.id == document_id)
+                .with_for_update()  # bir vaqtda ikki worker bir hujjatni ishlamasin
             )
         ).scalar_one_or_none()
         if doc is None:
