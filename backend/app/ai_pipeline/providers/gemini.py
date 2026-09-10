@@ -120,8 +120,9 @@ class GeminiProvider(AIProvider):
                     logger.warning("Gemini %s tarmoq xatosi -> zaxira %s: %s", model, fallback, exc)
                     last = exc
                     continue
-                raise
-        raise last  # type: ignore[misc]  # (models bo'sh emas — bu yerga yetib kelmaydi)
+                raise  # oxirgi model — tarmoq xatosini uzatamiz (avval `raise None` bo'lardi)
+        assert last is not None  # noqa: S101 — mantiqan bu yerga yetib kelmaydi
+        raise last
 
     async def verify_document(
         self, *, file_bytes: bytes, mime_type: str, doc_type: DocType, language: str = "uz"

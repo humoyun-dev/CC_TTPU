@@ -61,6 +61,17 @@ def _patched(monkeypatch, script) -> tuple[GeminiProvider, _Recorder]:
 
 
 @pytest.mark.asyncio
+async def test_network_error_reraised_no_fallback_model(monkeypatch) -> None:
+    import httpx
+
+    prov, rec = _patched(monkeypatch, [httpx.ConnectError("down")])
+    prov._model = settings.GEMINI_FALLBACK_MODEL  # models == [primary], zaxira yo'q
+    with pytest.raises(httpx.TransportError):  # avval `raise None` -> TypeError bo'lardi
+        await prov._generate(contents=[], config=None, vision=False)
+    assert len(rec.models) == 1
+
+
+@pytest.mark.asyncio
 async def test_text_fallback_on_503(monkeypatch) -> None:
     prov, rec = _patched(monkeypatch, [_err(ServerError, 503), "ok"])
     await prov._generate(contents=[], config=None, vision=False)

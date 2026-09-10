@@ -49,6 +49,13 @@ async def _safe_embed(text: str) -> list[float] | None:
         return None
 
 
+async def _refresh_embedding(job: Job) -> None:
+    """Xato bo'lsa eski job_embedding saqlanadi (None qilinmaydi)."""
+    vec = await _safe_embed(_job_text(job))
+    if vec is not None:
+        job.job_embedding = vec
+
+
 async def get_or_404(db: AsyncSession, job_id) -> Job:
     job = (await db.execute(select(Job).where(Job.id == job_id))).scalar_one_or_none()
     if job is None:
@@ -60,7 +67,7 @@ async def create(db: AsyncSession, officer: User, payload: JobCreate) -> Job:
     job = Job(created_by=officer.id, **payload.model_dump())
     db.add(job)
     await db.flush()
-    job.job_embedding = await _safe_embed(_job_text(job))
+    await _refresh_embedding(job)
     await db.flush()
     await db.refresh(job)  # server-default created_at/updated_at
     return job
@@ -73,7 +80,7 @@ async def update(db: AsyncSession, job_id, payload: JobUpdate) -> Job:
         setattr(job, field, value)
     await db.flush()
     if {"title", "description", "required_skills", "min_gpa", "min_language_level"} & data.keys():
-        job.job_embedding = await _safe_embed(_job_text(job))
+        await _refresh_embedding(job)
         await db.flush()
     await db.refresh(job)
     return job
