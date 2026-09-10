@@ -16,7 +16,8 @@ from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import otp
+from app.core import audit, otp
+from app.core.audit import ClientIP
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.i18n import normalize_lang, t
@@ -64,7 +65,9 @@ async def request_otp(
 
 
 @router.post("/otp/verify", response_model=TokenOut)
-async def verify_otp(payload: OTPVerify, db: Annotated[AsyncSession, Depends(get_db)]) -> TokenOut:
+async def verify_otp(
+    payload: OTPVerify, db: Annotated[AsyncSession, Depends(get_db)], ip: ClientIP
+) -> TokenOut:
     lang = payload.language or UserLanguage.UZ
     kind = classify_identifier(payload.identifier)
     if kind is None:
@@ -103,6 +106,10 @@ async def verify_otp(payload: OTPVerify, db: Annotated[AsyncSession, Depends(get
         user.language = payload.language
 
     await db.flush()  # yangi foydalanuvchi uchun user.id ni to'ldiradi
+    audit.record(
+        db, action="auth.login", actor=user, target_type="user", target_id=user.id,
+        meta={"channel": "otp", "new_user": is_new, "kind": id_kind}, ip=ip,
+    )
     token = create_access_token(str(user.id), user.role.value)
     return TokenOut(access_token=token, role=user.role, is_new_user=is_new)
 

@@ -17,7 +17,10 @@ from app.models.enums import CEFRLevel, DepartmentType, UserLanguage, UserRole
 from app.models.student import Student
 from app.models.user import User
 
-OFFICER = {"corporate_email": "admin@turin.uz", "language": UserLanguage.UZ}
+STAFF = [
+    {"corporate_email": "admin@turin.uz", "language": UserLanguage.UZ, "role": UserRole.PLACEMENT_OFFICER},
+    {"corporate_email": "super@turin.uz", "language": UserLanguage.UZ, "role": UserRole.SUPER_ADMIN},
+]
 
 STUDENTS = [
     {
@@ -68,11 +71,12 @@ async def _get_user(db, email: str) -> User | None:
 async def main() -> None:
     created, skipped = 0, 0
     async with AsyncSessionLocal() as db:
-        if await _get_user(db, OFFICER["corporate_email"]) is None:
-            db.add(User(role=UserRole.PLACEMENT_OFFICER, is_active=True, **OFFICER))
-            created += 1
-        else:
-            skipped += 1
+        for row in STAFF:
+            if await _get_user(db, row["corporate_email"]) is None:
+                db.add(User(is_active=True, **row))
+                created += 1
+            else:
+                skipped += 1
 
         for row in STUDENTS:
             if await _get_user(db, row["corporate_email"]) is not None:

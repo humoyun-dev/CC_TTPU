@@ -82,6 +82,16 @@ services:
       api: { condition: service_started }
       redis: { condition: service_healthy }
 
+  gateway:
+    image: nginx:1.27-alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+      # Prod TLS: - ./gateway/certs:/etc/nginx/certs:ro
+    depends_on:
+      api: { condition: service_started }
+
 volumes:
   postgres-data:
   minio-data:

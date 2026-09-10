@@ -11,6 +11,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core import audit
+from app.core.audit import ClientIP
 from app.core.database import get_db
 from app.core.security import require_roles
 from app.models.application import Application
@@ -35,6 +37,7 @@ async def generate_dossier(
     job_id: uuid.UUID,
     officer: Officer,
     db: DB,
+    ip: ClientIP,
     student_ids: Annotated[list[uuid.UUID] | None, Query()] = None,
 ) -> Response:
     job = (await db.execute(select(Job).where(Job.id == job_id))).scalar_one_or_none()
@@ -82,6 +85,10 @@ async def generate_dossier(
     for a in apps:
         if a.status == AppStatus.SHORTLISTED:
             a.status = AppStatus.RECOMMENDED
+    audit.record(
+        db, action="dossier.export", actor=officer, target_type="job", target_id=job_id,
+        meta={"candidates": len(apps)}, ip=ip,
+    )
     await db.flush()
 
     return Response(

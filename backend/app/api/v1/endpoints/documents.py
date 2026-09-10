@@ -10,6 +10,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, File, Form, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import audit
+from app.core.audit import ClientIP
 from app.core.database import get_db
 from app.core.security import ActingUser
 from app.models.enums import DocType
@@ -25,12 +27,13 @@ DB = Annotated[AsyncSession, Depends(get_db)]
 async def upload_document(
     user: ActingUser,
     db: DB,
+    ip: ClientIP,
     doc_type: Annotated[DocType, Form()],
     file: Annotated[UploadFile, File()],
 ) -> DocumentOut:
     student = await student_service.get_by_user(db, user.id)
     data = await file.read()
-    return await document_service.upload(
+    doc = await document_service.upload(
         db,
         student.id,
         doc_type=doc_type,
@@ -38,6 +41,11 @@ async def upload_document(
         filename=file.filename or "file",
         content_type=file.content_type,
     )
+    audit.record(
+        db, action="document.upload", actor=user, target_type="document", target_id=doc.id,
+        meta={"doc_type": doc_type.value, "bytes": len(data)}, ip=ip,
+    )
+    return doc
 
 
 @router.get("", response_model=list[DocumentOut])
