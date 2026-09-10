@@ -100,6 +100,25 @@ def test_build_pdf_bytes() -> None:
     assert len(pdf) > 1500
 
 
+def test_build_pdf_escapes_markup() -> None:
+    # '&' -> reportlab ValueError; '<img src=...>' -> SSRF — ikkаласи ham escape qilinishi kerak
+    pdf = dossier_service.build_pdf(
+        job={
+            "id": "x", "title": "R&D muhandis", "company_name": "Baker & McKenzie",
+            "target_department": "IT", "min_gpa": 3.0, "min_language_level": None,
+        },
+        candidates=[
+            {
+                "name": '<img src="http://169.254.169.254/">', "student_id_number": "A&1",
+                "department": "IT", "current_gpa": 3.5, "graduation_year": 2026,
+                "language_level": None, "verified_skills": [], "match_score": 50,
+                "ai_reasoning": "GPA > 3.0 & skills < required",
+            }
+        ],
+    )
+    assert pdf[:5] == b"%PDF-"
+
+
 # ── Konveyer (DB + soxta provayder) ────────────────────────────────────
 
 

@@ -32,7 +32,13 @@ DB = Annotated[AsyncSession, Depends(get_db)]
 _ELIGIBLE = (AppStatus.SHORTLISTED, AppStatus.RECOMMENDED, AppStatus.ACCEPTED)
 
 
-@router.get("/jobs/{job_id}/dossier.pdf")
+@router.post(
+    "/jobs/{job_id}/dossier.pdf",
+    responses={
+        200: {"content": {"application/pdf": {}}, "description": "Nomzodlar Dosyesi PDF"},
+        404: {"description": "Vakansiya yoki saralangan nomzod topilmadi"},
+    },
+)
 async def generate_dossier(
     job_id: uuid.UUID,
     officer: Officer,
@@ -40,6 +46,8 @@ async def generate_dossier(
     ip: ClientIP,
     student_ids: Annotated[list[uuid.UUID] | None, Query()] = None,
 ) -> Response:
+    # POST — GET emas: SHORTLISTED -> RECOMMENDED o'tishi + audit yozadi;
+    # brauzer prefetch / havola skaneri / ikki-klik pipeline'ni ilgari surmasin.
     job = (await db.execute(select(Job).where(Job.id == job_id))).scalar_one_or_none()
     if job is None:
         raise HTTPException(status_code=404, detail="Vakansiya topilmadi")

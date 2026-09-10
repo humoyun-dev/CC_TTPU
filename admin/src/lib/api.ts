@@ -70,7 +70,21 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ status, review_notes }),
     }),
-  dossierUrl: (id: string) => `${BASE}/export/jobs/${id}/dossier.pdf`,
+  // POST + Authorization (bare <a> URL sarlavhasiz ketardi -> 401) -> Blob -> yuklab olish
+  downloadDossier: async (id: string) => {
+    const headers = new Headers({ "Accept-Language": localStorage.getItem("ttpu_lang") ?? "uz" });
+    const t = token.get();
+    if (t) headers.set("Authorization", `Bearer ${t}`);
+    const res = await fetch(`${BASE}/export/jobs/${id}/dossier.pdf`, { method: "POST", headers });
+    if (!res.ok) {
+      const ct = res.headers.get("content-type") ?? "";
+      const d = ct.includes("json") ? (await res.json()).detail : await res.text();
+      throw new ApiError(res.status, String(d));
+    }
+    const url = URL.createObjectURL(await res.blob());
+    window.open(url, "_blank", "noopener");
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  },
 };
 
 export type Me = { id: string; role: string; language: string; corporate_email: string };
