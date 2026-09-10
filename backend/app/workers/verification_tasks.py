@@ -1,28 +1,194 @@
-"""1-oqim: hujjat verifikatsiyasi (MinIO -> PII mask -> AI -> confidence -> DB).
+"""1-oqim (Path A): hujjat verifikatsiyasi.
 
-TODO (Path A): to'liq implementatsiya — keyingi bosqichda yoziladi.
-Bu yerda faqat task imzosi va oqim skeleti bor.
+MinIO -> (RESUME_CV bo'lsa matn tozalash) -> Gemini multimodal -> ism mosligi
+backend'da -> confidence chegaralari -> student_documents yangilanadi ->
+tasdiqlangan sertifikatdan ko'nikma / til darajasi -> Telegram bildirishnoma.
+
+PII: modelга talabaning ismi AYTILMAYDI. `extracted_name` bazadagi haqiqiy
+first_name/last_name bilan shu yerda solishtiriladi.
 """
 from __future__ import annotations
 
-from app.workers.celery_app import celery_app
+import logging
+import mimetypes
+import re
+from dataclasses import dataclass, field
+
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
+from starlette.concurrency import run_in_threadpool
+
+from app.ai_pipeline.factory import get_ai_provider
+from app.core import notifications, storage
+from app.core.config import settings
+from app.core.database import AsyncSessionLocal
+from app.core.i18n import t
+from app.models.enums import CEFR_RANK, CEFRLevel, DocStatus, DocType
+from app.models.document import StudentDocument
+from app.models.student import Student, StudentSkill
+from app.services.lang_level import parse_cefr
+from app.workers.celery_app import celery_app, run_async
+
+logger = logging.getLogger("ttpu.verify")
+
+_WORD_RE = re.compile(r"[^\W\d_]+", re.UNICODE)
+
+
+def _tokens(text: str) -> set[str]:
+    return set(_WORD_RE.findall(text.lower()))
+
+
+def name_matches(extracted_name: str | None, first_name: str, last_name: str) -> bool:
+    """Hujjatdagi ism profildagi F.I.Sh. ga mos keladimi (tartibdan qat'i nazar)."""
+    if not extracted_name:
+        return False
+    want = _tokens(first_name) | _tokens(last_name)
+    return len(want) >= 2 and want.issubset(_tokens(extracted_name))
+
+
+def decide_document_status(
+    *, confidence: float | None, name_ok: bool, tampered: bool
+) -> tuple[DocStatus, str | None]:
+    """Toza qaror funksiyasi. (status, i18n_sabab_kaliti) qaytaradi."""
+    if not name_ok:
+        return DocStatus.REJECTED, "verify.name_mismatch"
+    if tampered:
+        return DocStatus.REJECTED, "verify.tampered"
+    c = confidence if confidence is not None else 0.0
+    if c >= settings.DOC_VERIFY_AUTO_THRESHOLD:
+        return DocStatus.AI_VERIFIED, None
+    if c >= settings.DOC_VERIFY_REVIEW_THRESHOLD:
+        return DocStatus.NEEDS_REVIEW, "verify.low_confidence"
+    return DocStatus.REJECTED, "verify.low_confidence"
+
+
+@dataclass
+class _Outcome:
+    status: DocStatus
+    reason: str | None
+    extracted: dict
+    confidence: float | None = None
+    anomaly: bool = False
+    new_skills: list[str] = field(default_factory=list)  # is_verified=False bilan qo'shiladi
+    verified_skill: str | None = None                    # is_verified=True
+    cefr: str | None = None                              # CEFRLevel.value
+
+
+async def _analyze(doc: StudentDocument, student: Student, lang: str) -> _Outcome:
+    key = storage.object_key(doc.file_path)
+    try:
+        data = await run_in_threadpool(storage.get_document_bytes, key)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("MinIO'dan fayl olinmadi: %s", doc.id)
+        return _Outcome(DocStatus.NEEDS_REVIEW, t("verify.ai_error", lang), {"error": f"storage: {exc}"})
+
+    mime = mimetypes.guess_type(key)[0] or "application/pdf"
+    provider = get_ai_provider()
+
+    try:
+        if doc.doc_type == DocType.RESUME_CV:
+            res = await provider.parse_resume(file_bytes=data, mime_type=mime, language=lang)
+            return _Outcome(
+                status=DocStatus.AI_VERIFIED,
+                reason=None,
+                extracted=res.model_dump(mode="json"),
+                confidence=res.ats_score,
+                new_skills=[s for s in res.skills if s.strip()][:30],
+            )
+
+        res = await provider.verify_document(
+            file_bytes=data, mime_type=mime, doc_type=doc.doc_type, language=lang
+        )
+        name_ok = name_matches(res.extracted_name, student.first_name, student.last_name)
+        status, reason_key = decide_document_status(
+            confidence=res.confidence_score, name_ok=name_ok, tampered=bool(res.is_visually_tampered)
+        )
+        if reason_key == "verify.tampered" and res.anomaly_reason:
+            reason = res.anomaly_reason
+        else:
+            reason = t(reason_key, lang) if reason_key else None
+
+        out = _Outcome(
+            status=status,
+            reason=reason,
+            extracted=res.raw or res.model_dump(mode="json"),
+            confidence=res.confidence_score,
+            anomaly=bool(res.is_visually_tampered),
+        )
+        if status == DocStatus.AI_VERIFIED:
+            if doc.doc_type == DocType.ENGINEERING_CERTIFICATE and res.certificate_type:
+                out.verified_skill = res.certificate_type.strip()[:100]
+            elif doc.doc_type == DocType.LANGUAGE_CERTIFICATE:
+                cefr = parse_cefr(res.certificate_type, res.score_or_grade)
+                out.cefr = cefr.value if cefr else None
+        return out
+    except NotImplementedError:
+        raise  # lokal provayder tayyor emas — Celery xatoni ko'rsatsin
+    except Exception as exc:  # noqa: BLE001 — AI infratuzilma xatosi -> qo'lda ko'rib chiqish
+        logger.exception("AI verifikatsiya xatosi: %s", doc.id)
+        return _Outcome(DocStatus.NEEDS_REVIEW, t("verify.ai_error", lang), {"error": str(exc)})
+
+
+def _apply_side_effects(student: Student, out: _Outcome) -> None:
+    existing = {s.skill_name.lower(): s for s in student.skills}
+    for name in out.new_skills:
+        if name.lower() not in existing:
+            skill = StudentSkill(skill_name=name[:100], proficiency_level="—", is_verified=False)
+            student.skills.append(skill)
+            existing[name.lower()] = skill
+    if out.verified_skill:
+        cur = existing.get(out.verified_skill.lower())
+        if cur is not None:
+            cur.is_verified = True
+        else:
+            student.skills.append(
+                StudentSkill(
+                    skill_name=out.verified_skill, proficiency_level="—", is_verified=True
+                )
+            )
+    if out.cefr:
+        new_level = CEFRLevel(out.cefr)
+        if student.language_level is None or CEFR_RANK[new_level] > CEFR_RANK[student.language_level]:
+            student.language_level = new_level
+
+
+async def run_verification(document_id: str) -> dict:
+    async with AsyncSessionLocal() as db:
+        doc = (
+            await db.execute(
+                select(StudentDocument)
+                .options(
+                    selectinload(StudentDocument.student).selectinload(Student.user),
+                    selectinload(StudentDocument.student).selectinload(Student.skills),
+                )
+                .where(StudentDocument.id == document_id)
+            )
+        ).scalar_one_or_none()
+        if doc is None:
+            return {"document_id": document_id, "status": "not_found"}
+        if doc.status != DocStatus.PENDING:
+            return {"document_id": document_id, "status": "skipped", "current": doc.status.value}
+
+        student = doc.student
+        user = student.user
+        out = await _analyze(doc, student, user.language.value)
+
+        doc.status = out.status
+        doc.review_notes = out.reason
+        doc.ai_extracted_data = out.extracted
+        doc.ai_confidence_score = out.confidence
+        doc.ai_anomaly_detected = out.anomaly
+        _apply_side_effects(student, out)
+        await db.commit()
+
+        await notifications.notify_document_result(user, doc.doc_type, out.status, out.reason)
+        return {
+            "document_id": document_id,
+            "status": out.status.value,
+            "confidence": out.confidence,
+        }
 
 
 @celery_app.task(name="app.workers.verification_tasks.verify_document")
 def verify_document(document_id: str) -> dict:
-    """
-    Bosqichlar:
-      1. student_documents dan yozuvni o'qish (status=PENDING).
-      2. MinIO'dan faylni olish (storage.get_document_bytes).
-      3. (RESUME_CV bo'lsa) matn qatlamini scrub_text bilan tozalash.
-      4. get_ai_provider().verify_document(...) chaqirish.
-      5. Natijadagi extracted_name ni students.first_name/last_name bilan solishtirish
-         (backend'da, modelga aytilmagan holda).
-      6. confidence_score bo'yicha status:
-           >= DOC_VERIFY_AUTO_THRESHOLD  -> AI_VERIFIED
-           >= DOC_VERIFY_REVIEW_THRESHOLD -> NEEDS_REVIEW (admin paneliga)
-           aks holda                      -> REJECTED (+ sabab)
-      7. ai_extracted_data (JSONB), ai_confidence_score, ai_anomaly_detected ni yozish.
-      8. Telegram bot orqali talabaga bildirishnoma (notification service).
-    """
-    raise NotImplementedError("Path A: verify_document hali yozilmagan")
+    return run_async(run_verification(document_id))

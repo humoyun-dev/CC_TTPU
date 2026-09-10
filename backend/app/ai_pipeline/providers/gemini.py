@@ -74,13 +74,13 @@ class GeminiProvider(AIProvider):
         self._embed_model = settings.GEMINI_EMBEDDING_MODEL
 
     async def verify_document(
-        self, *, file_bytes: bytes, mime_type: str, doc_type: DocType
+        self, *, file_bytes: bytes, mime_type: str, doc_type: DocType, language: str = "uz"
     ) -> DocumentVerificationResult:
         resp = await self._client.aio.models.generate_content(
             model=self._model,
             contents=[
                 types.Part.from_bytes(data=file_bytes, mime_type=mime_type),
-                verification_prompt(doc_type),
+                verification_prompt(doc_type, language),
             ],
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
@@ -92,10 +92,16 @@ class GeminiProvider(AIProvider):
         return DocumentVerificationResult(**parsed.model_dump(), raw=json.loads(resp.text))
 
     async def parse_resume(
-        self, *, file_bytes: bytes | None = None, text: str | None = None, mime_type: str | None = None
+        self,
+        *,
+        file_bytes: bytes | None = None,
+        text: str | None = None,
+        mime_type: str | None = None,
+        language: str = "uz",
     ) -> ResumeParseResult:
         if file_bytes is None and text is None:
             raise ValueError("parse_resume: file_bytes yoki text kerak")
+        lang = {"uz": "o'zbek", "ru": "rus", "en": "ingliz"}.get(language, "o'zbek")
         contents: list = []
         if file_bytes is not None:
             contents.append(types.Part.from_bytes(data=file_bytes, mime_type=mime_type or "application/pdf"))
@@ -103,6 +109,7 @@ class GeminiProvider(AIProvider):
             contents.append(text)
         contents.append(
             "Ushbu CV'ni strukturaga ajrating va ATS mosligini 0-100 oralig'ida baholang. "
+            f"summary maydonini {lang} tilida yozing. "
             "Faqat berilgan JSON sxema bo'yicha javob bering."
         )
         resp = await self._client.aio.models.generate_content(
@@ -128,11 +135,13 @@ class GeminiProvider(AIProvider):
         return _l2_normalize(values)
 
     async def score_candidate(
-        self, *, job_context: dict, candidate_context: dict
+        self, *, job_context: dict, candidate_context: dict, language: str = "uz"
     ) -> CandidateMatchResult:
         resp = await self._client.aio.models.generate_content(
             model=self._model,
-            contents=match_user_prompt(job_context=job_context, candidate_context=candidate_context),
+            contents=match_user_prompt(
+                job_context=job_context, candidate_context=candidate_context, language=language
+            ),
             config=types.GenerateContentConfig(
                 system_instruction=MATCH_SYSTEM,
                 response_mime_type="application/json",

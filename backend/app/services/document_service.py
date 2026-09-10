@@ -13,12 +13,16 @@ import re
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 from starlette.concurrency import run_in_threadpool
 
-from app.core import storage
+from app.core import notifications, storage
 from app.core.config import settings
 from app.models.document import StudentDocument
-from app.models.enums import DocType
+from app.models.enums import DocStatus, DocType
+from app.models.student import Student
+from app.models.user import User
+from app.schemas.document import DocumentReviewIn, ReviewQueueRow
 
 logger = logging.getLogger("ttpu.document")
 
@@ -103,4 +107,62 @@ async def get_for_student(db: AsyncSession, student_id, document_id) -> StudentD
     ).scalar_one_or_none()
     if doc is None or doc.student_id != student_id:
         raise HTTPException(status_code=404, detail="Hujjat topilmadi")
+    return doc
+
+
+# ── Mas'ul xodim: Human-in-the-Loop ──────────────────────────────────────
+
+async def review_queue(db: AsyncSession) -> list[ReviewQueueRow]:
+    docs = (
+        await db.execute(
+            select(StudentDocument)
+            .options(selectinload(StudentDocument.student))
+            .where(StudentDocument.status == DocStatus.NEEDS_REVIEW)
+            .order_by(StudentDocument.created_at)
+        )
+    ).scalars()
+    return [
+        ReviewQueueRow(
+            id=d.id,
+            student_id=d.student_id,
+            student_name=f"{d.student.first_name} {d.student.last_name}",
+            student_id_number=d.student.student_id_number,
+            doc_type=d.doc_type,
+            status=d.status,
+            ai_confidence_score=float(d.ai_confidence_score)
+            if d.ai_confidence_score is not None
+            else None,
+            ai_extracted_data=d.ai_extracted_data,
+            ai_anomaly_detected=d.ai_anomaly_detected,
+            review_notes=d.review_notes,
+            download_url=storage.presigned_get_url(storage.object_key(d.file_path)),
+            created_at=d.created_at,
+        )
+        for d in docs
+    ]
+
+
+async def apply_review(
+    db: AsyncSession, officer: User, document_id, payload: DocumentReviewIn
+) -> StudentDocument:
+    if payload.status not in (DocStatus.AI_VERIFIED, DocStatus.REJECTED, DocStatus.NEEDS_REVIEW):
+        raise HTTPException(status_code=400, detail="status faqat AI_VERIFIED / REJECTED / NEEDS_REVIEW")
+    doc = (
+        await db.execute(
+            select(StudentDocument)
+            .options(selectinload(StudentDocument.student).selectinload(Student.user))
+            .where(StudentDocument.id == document_id)
+        )
+    ).scalar_one_or_none()
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Hujjat topilmadi")
+
+    doc.status = payload.status
+    doc.review_notes = payload.review_notes
+    doc.verified_by = officer.id
+    await db.flush()
+    await db.refresh(doc)
+    await notifications.notify_document_result(
+        doc.student.user, doc.doc_type, doc.status, doc.review_notes
+    )
     return doc

@@ -7,5 +7,15 @@
   "auth.telegram_no_user_id": "Telegram ma'lumotlarida foydalanuvchi ID topilmadi.",
   "auth.student_id_unknown": "Bunday talaba ID raqami tizimda yo'q. Korporativ pochtangiz orqali kiring.",
   "user.inactive": "Foydalanuvchi hisobi faol emas.",
-  "user.not_found": "Foydalanuvchi topilmadi."
+  "user.not_found": "Foydalanuvchi topilmadi.",
+  "doctype.LANGUAGE_CERTIFICATE": "til sertifikati",
+  "doctype.ENGINEERING_CERTIFICATE": "muhandislik sertifikati",
+  "doctype.RESUME_CV": "rezyume (CV)",
+  "notify.doc_verified": "✅ {doc_type} tasdiqlandi.",
+  "notify.doc_review": "🕐 {doc_type} qo'lda ko'rib chiqilmoqda. Natijani kutib turing.",
+  "notify.doc_rejected": "❌ {doc_type} rad etildi. Sabab: {reason}",
+  "verify.name_mismatch": "Hujjatdagi ism profilingizga mos kelmadi.",
+  "verify.tampered": "Hujjatda tahrirlash (soxtalik) belgilari aniqlandi.",
+  "verify.low_confidence": "Hujjat sifati past yoki ishonch darajasi yetarli emas.",
+  "verify.ai_error": "AI tekshiruvi vaqtincha ishlamadi — mas'ul xodim qo'lda ko'rib chiqadi."
 }

@@ -22,6 +22,21 @@ _client = Minio(
     secure=settings.MINIO_SECURE,
 )
 
+# Presigned URL'lar brauzerdan ochilishi kerak — cluster ichidagi "minio:9000"
+# emas, tashqi manzil (dev: localhost:9000). `region` berilgani uchun SDK region
+# aniqlash uchun tarmoqqa chiqmaydi (imzo boshidanoq tashqi host bilan quriladi).
+_presign_client = (
+    Minio(
+        settings.MINIO_PUBLIC_ENDPOINT,
+        access_key=settings.MINIO_ACCESS_KEY,
+        secret_key=settings.MINIO_SECRET_KEY,
+        secure=settings.MINIO_SECURE,
+        region="us-east-1",
+    )
+    if settings.MINIO_PUBLIC_ENDPOINT
+    else _client
+)
+
 
 def ensure_bucket() -> None:
     """Bucket mavjudligini ta'minlaydi (startup'da chaqiriladi)."""
@@ -30,6 +45,11 @@ def ensure_bucket() -> None:
         _client.set_bucket_versioning(
             settings.MINIO_BUCKET, VersioningConfig(ENABLED)
         )
+
+
+def object_key(file_path: str) -> str:
+    """DB'dagi `bucket/key` yo'lidan MinIO obyekt kalitini ajratadi."""
+    return file_path.split("/", 1)[1] if "/" in file_path else file_path
 
 
 def put_document(object_name: str, data: bytes, content_type: str) -> str:
@@ -55,6 +75,6 @@ def get_document_bytes(object_name: str) -> bytes:
 
 
 def presigned_get_url(object_name: str, expires_minutes: int = 15) -> str:
-    return _client.presigned_get_object(
+    return _presign_client.presigned_get_object(
         settings.MINIO_BUCKET, object_name, expires=timedelta(minutes=expires_minutes)
     )

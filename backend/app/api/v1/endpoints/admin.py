@@ -13,9 +13,9 @@ from app.core.database import get_db
 from app.core.security import require_roles
 from app.models.enums import UserRole
 from app.models.user import User
-from app.schemas.document import DocumentReviewIn
+from app.schemas.document import DocumentOut, DocumentReviewIn, ReviewQueueRow
 from app.schemas.job import JobCreate, JobOut, JobUpdate, ShortlistRow
-from app.services import job_service
+from app.services import document_service, job_service
 
 router = APIRouter(
     dependencies=[Depends(require_roles(UserRole.PLACEMENT_OFFICER, UserRole.SUPER_ADMIN))]
@@ -41,12 +41,13 @@ async def run_shortlist(job_id: uuid.UUID, officer: Officer, top_n: int = 10):
     raise HTTPException(status_code=501, detail="TODO: Path B — hybrid shortlist")
 
 
-@router.get("/documents/review-queue")
-async def review_queue(officer: Officer):
-    # NEEDS_REVIEW holatidagi hujjatlar (split-screen audit uchun)
-    raise HTTPException(status_code=501, detail="TODO: document_service.review_queue")
+@router.get("/documents/review-queue", response_model=list[ReviewQueueRow])
+async def review_queue(officer: Officer, db: DB) -> list[ReviewQueueRow]:
+    return await document_service.review_queue(db)
 
 
-@router.post("/documents/{document_id}/review")
-async def review_document(document_id: uuid.UUID, payload: DocumentReviewIn, officer: Officer):
-    raise HTTPException(status_code=501, detail="TODO: document_service.apply_review")
+@router.post("/documents/{document_id}/review", response_model=DocumentOut)
+async def review_document(
+    document_id: uuid.UUID, payload: DocumentReviewIn, officer: Officer, db: DB
+) -> DocumentOut:
+    return await document_service.apply_review(db, officer, document_id, payload)

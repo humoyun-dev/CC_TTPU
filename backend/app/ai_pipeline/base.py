@@ -26,17 +26,24 @@ class AIProvider(ABC):
 
     @abstractmethod
     async def verify_document(
-        self, *, file_bytes: bytes, mime_type: str, doc_type: DocType
+        self, *, file_bytes: bytes, mime_type: str, doc_type: DocType, language: str = "uz"
     ) -> DocumentVerificationResult:
         """Sertifikat/hujjat tasvirini multimodal tahlil qilib, strukturaviy
         natija va ishonch balli qaytaradi. PII: chaqiruvchi kutilgan ismni
-        UZATMAYDI — ism mosligi backend'da solishtiriladi."""
+        UZATMAYDI — ism mosligi backend'da solishtiriladi.
+        `language` — `anomaly_reason` matni tili (uz/ru/en)."""
 
     @abstractmethod
     async def parse_resume(
-        self, *, file_bytes: bytes | None = None, text: str | None = None, mime_type: str | None = None
+        self,
+        *,
+        file_bytes: bytes | None = None,
+        text: str | None = None,
+        mime_type: str | None = None,
+        language: str = "uz",
     ) -> ResumeParseResult:
-        """CV'ni bloklarga ajratadi va ko'nikmalarni chiqaradi."""
+        """CV'ni bloklarga ajratadi va ko'nikmalarni chiqaradi.
+        `language` — `summary` matni tili."""
 
     @abstractmethod
     async def embed_text(self, text: str) -> list[float]:
@@ -44,10 +51,11 @@ class AIProvider(ABC):
 
     @abstractmethod
     async def score_candidate(
-        self, *, job_context: dict, candidate_context: dict
+        self, *, job_context: dict, candidate_context: dict, language: str = "uz"
     ) -> CandidateMatchResult:
         """Anonim nomzod profili va vakansiya talablarini semantik solishtiradi.
-        `candidate_context` ichida F.I.Sh./telefon/passport BO'LMASLIGI kerak."""
+        `candidate_context` ichida F.I.Sh./telefon/passport BO'LMASLIGI kerak.
+        `language` — `reasoning` matni tili."""
 
     @abstractmethod
     async def chat(self, *, messages: list[ChatMessage], system: str | None = None) -> str:

@@ -10,10 +10,15 @@ qanchalik mos kelishini 0-100 oralig'ida baholang va qisqa, aniq izoh bering. \
 Faqat berilgan JSON sxema bo'yicha javob qaytaring. Shaxsiy ma'lumot so'ramang."""
 
 
-def match_user_prompt(*, job_context: dict, candidate_context: dict) -> str:
+_LANG_NAME = {"uz": "o'zbek", "ru": "rus", "en": "ingliz"}
+
+
+def match_user_prompt(*, job_context: dict, candidate_context: dict, language: str = "uz") -> str:
+    lang = _LANG_NAME.get(language, _LANG_NAME["uz"])
     return (
         "VAKANSIYA:\n"
         + json.dumps(job_context, ensure_ascii=False, indent=2)
         + "\n\nNOMZOD (anonim):\n"
         + json.dumps(candidate_context, ensure_ascii=False, indent=2)
+        + f"\n\nreasoning maydonini {lang} tilida yozing."
     )

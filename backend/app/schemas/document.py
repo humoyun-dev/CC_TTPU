@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel
 
 from app.models.enums import DocStatus, DocType
-from app.schemas.common import TimestampedOut
+from app.schemas.common import ORMModel, TimestampedOut
 
 
 class DocumentOut(TimestampedOut):
@@ -26,3 +27,20 @@ class DocumentReviewIn(BaseModel):
 
     status: DocStatus  # AI_VERIFIED | NEEDS_REVIEW | REJECTED
     review_notes: str | None = None
+
+
+class ReviewQueueRow(ORMModel):
+    """Split-screen audit oynasi uchun — hujjat + talaba + AI tahlili + rasm havolasi."""
+
+    id: uuid.UUID
+    student_id: uuid.UUID
+    student_name: str
+    student_id_number: str
+    doc_type: DocType
+    status: DocStatus
+    ai_confidence_score: float | None = None
+    ai_extracted_data: dict[str, Any] = {}
+    ai_anomaly_detected: bool = False
+    review_notes: str | None = None
+    download_url: str
+    created_at: datetime

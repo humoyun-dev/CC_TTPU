@@ -47,6 +47,9 @@ class Settings(BaseSettings):
 
     # MinIO
     MINIO_ENDPOINT: str = "minio:9000"
+    # Presigned URL'lar uchun tashqi (brauzerdan ko'rinadigan) manzil.
+    # Bo'sh bo'lsa MINIO_ENDPOINT ishlatiladi. Dev: "localhost:9000".
+    MINIO_PUBLIC_ENDPOINT: str = ""
     MINIO_ACCESS_KEY: str = "ttpu_minio"
     MINIO_SECRET_KEY: str = "ttpu_minio_secret"
     MINIO_BUCKET: str = "student-documents"

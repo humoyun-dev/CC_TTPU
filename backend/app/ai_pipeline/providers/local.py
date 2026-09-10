@@ -41,12 +41,17 @@ class LocalProvider(AIProvider):
         self._embed_model = settings.LOCAL_EMBEDDING_MODEL
 
     async def verify_document(
-        self, *, file_bytes: bytes, mime_type: str, doc_type: DocType
+        self, *, file_bytes: bytes, mime_type: str, doc_type: DocType, language: str = "uz"
     ) -> DocumentVerificationResult:
         raise NotImplementedError(_NOT_READY)
 
     async def parse_resume(
-        self, *, file_bytes: bytes | None = None, text: str | None = None, mime_type: str | None = None
+        self,
+        *,
+        file_bytes: bytes | None = None,
+        text: str | None = None,
+        mime_type: str | None = None,
+        language: str = "uz",
     ) -> ResumeParseResult:
         raise NotImplementedError(_NOT_READY)
 
@@ -60,7 +65,7 @@ class LocalProvider(AIProvider):
         return _l2_normalize(values)
 
     async def score_candidate(
-        self, *, job_context: dict, candidate_context: dict
+        self, *, job_context: dict, candidate_context: dict, language: str = "uz"
     ) -> CandidateMatchResult:
         raise NotImplementedError(_NOT_READY)
 
