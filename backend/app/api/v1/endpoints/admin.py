@@ -31,9 +31,9 @@ from app.schemas.job import (
 from app.services import document_service, job_service
 from app.workers.shortlisting_tasks import run_shortlist
 
-router = APIRouter(
-    dependencies=[Depends(require_roles(UserRole.PLACEMENT_OFFICER, UserRole.SUPER_ADMIN))]
-)
+# RBAC: har handler'da Officer/SuperAdmin param dep bor -> router-darajасidagi
+# takroriy require_roles olib tashlandi (JWT 2 marta dekod qilinardi).
+router = APIRouter()
 
 Officer = Annotated[User, Depends(require_roles(UserRole.PLACEMENT_OFFICER, UserRole.SUPER_ADMIN))]
 SuperAdmin = Annotated[User, Depends(require_roles(UserRole.SUPER_ADMIN))]

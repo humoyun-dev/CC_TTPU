@@ -189,14 +189,24 @@ async def test_audit_record_persists_and_reads() -> None:
             await db.commit()
 
 
-def test_get_client_ip_prefers_forwarded() -> None:
+def test_get_client_ip_prefers_x_real_ip_not_forwarded() -> None:
     from app.core.audit import get_client_ip
 
+    class _Client:
+        host = "10.0.0.1"
+
     class _Req:
-        headers = {"x-forwarded-for": "198.51.100.7, 10.0.0.1"}
-        client = None
+        # X-Forwarded-For mijoz nazoratида -> ISHONILMAYDI; X-Real-IP (nginx) ustun
+        headers = {"x-forwarded-for": "1.2.3.4 (soxta)", "x-real-ip": "198.51.100.7"}
+        client = _Client()
 
     assert get_client_ip(_Req()) == "198.51.100.7"
+
+    class _ReqNoReal:
+        headers = {"x-forwarded-for": "1.2.3.4 (soxta)"}
+        client = _Client()
+
+    assert get_client_ip(_ReqNoReal()) == "10.0.0.1"  # XFF'ga tushib qolmaydi
 
 
 if __name__ == "__main__":

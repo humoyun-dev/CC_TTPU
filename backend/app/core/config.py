@@ -112,9 +112,12 @@ class Settings(BaseSettings):
     @field_validator("BACKEND_CORS_ORIGINS", mode="before")
     @classmethod
     def _split_cors(cls, v: str | list[str]) -> list[str]:
-        if isinstance(v, str):
-            return [o.strip() for o in v.split(",") if o.strip()]
-        return v
+        items = [o.strip() for o in v.split(",")] if isinstance(v, str) else list(v)
+        items = [o for o in items if o]
+        # #24: allow_credentials=True bilan '*' — jiddiy xato (har Origin echo)
+        if "*" in items:
+            raise ValueError("BACKEND_CORS_ORIGINS '*' bo'la olmaydi — aniq domenlar ro'yxati")
+        return items
 
     @property
     def is_production(self) -> bool:

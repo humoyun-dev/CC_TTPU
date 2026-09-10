@@ -22,9 +22,7 @@ from app.models.student import Student
 from app.models.user import User
 from app.services import dossier_service
 
-router = APIRouter(
-    dependencies=[Depends(require_roles(UserRole.PLACEMENT_OFFICER, UserRole.SUPER_ADMIN))]
-)
+router = APIRouter()  # RBAC handler param dep'ida (Officer)
 
 Officer = Annotated[User, Depends(require_roles(UserRole.PLACEMENT_OFFICER, UserRole.SUPER_ADMIN))]
 DB = Annotated[AsyncSession, Depends(get_db)]

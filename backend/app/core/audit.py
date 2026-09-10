@@ -18,9 +18,12 @@ logger = logging.getLogger("ttpu.audit")
 
 
 def get_client_ip(request: Request) -> str:
-    fwd = request.headers.get("x-forwarded-for")
-    if fwd:
-        return fwd.split(",")[0].strip()
+    # #29: X-Forwarded-For[0] to'liq mijoz nazoratида — ishonmaymiz. Nginx
+    # X-Real-IP ni $remote_addr bilan o'zi qo'yadi; aks holда to'g'ridan-to'g'ri
+    # ulanish manzili.
+    real = request.headers.get("x-real-ip")
+    if real:
+        return real.strip()
     return request.client.host if request.client else "-"
 
 
