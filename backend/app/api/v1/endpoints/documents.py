@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import audit
 from app.core.audit import ClientIP
-from app.core.database import get_db
+from app.core.database import get_db, run_after_commit
 from app.core.security import ActingUser
 from app.models.enums import DocType
 from app.schemas.document import DocumentOut
@@ -45,6 +45,9 @@ async def upload_document(
         db, action="document.upload", actor=user, target_type="document", target_id=doc.id,
         meta={"doc_type": doc_type.value, "bytes": len(data)}, ip=ip,
     )
+    # navbatga faqat COMMIT'dan keyin — worker yozuvni topolmай "not_found" qaytarmasin
+    doc_id = str(doc.id)
+    run_after_commit(db, lambda: document_service.enqueue_verification(doc_id))
     return doc
 
 

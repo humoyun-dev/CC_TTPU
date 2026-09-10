@@ -76,6 +76,19 @@ def _l2_normalize(vec: list[float]) -> list[float]:
     return [x / norm for x in vec]
 
 
+def _payload(resp: object) -> dict:
+    """Strukturaviy javob dict'i. Model SAFETY/RECITATION/MAX_TOKENS bilan
+    tugatسa `resp.parsed` va `resp.text` ikkаласi ham None bo'lади -> aniq xato."""
+    parsed = getattr(resp, "parsed", None)
+    if parsed is not None:
+        return parsed.model_dump()
+    text = getattr(resp, "text", None)
+    if text:
+        return json.loads(text)
+    fr = getattr(resp, "candidates", None)
+    raise RuntimeError(f"Gemini bo'sh javob qaytardi (finish_reason: {fr})")
+
+
 class GeminiProvider(AIProvider):
     name = "gemini"
 
@@ -125,8 +138,8 @@ class GeminiProvider(AIProvider):
             ),
             vision=True,
         )
-        parsed: _GDoc = resp.parsed or _GDoc(**json.loads(resp.text))
-        return DocumentVerificationResult(**parsed.model_dump(), raw=json.loads(resp.text))
+        data = _payload(resp)
+        return DocumentVerificationResult(**_GDoc(**data).model_dump(), raw=data)
 
     async def parse_resume(
         self,
@@ -158,8 +171,8 @@ class GeminiProvider(AIProvider):
             ),
             vision=True,
         )
-        parsed: _GResume = resp.parsed or _GResume(**json.loads(resp.text))
-        return ResumeParseResult(**parsed.model_dump(), raw=json.loads(resp.text))
+        data = _payload(resp)
+        return ResumeParseResult(**_GResume(**data).model_dump(), raw=data)
 
     async def embed_text(self, text: str) -> list[float]:
         resp = await self._client.aio.models.embed_content(
@@ -185,8 +198,7 @@ class GeminiProvider(AIProvider):
                 temperature=settings.AI_SHORTLIST_TEMPERATURE,
             ),
         )
-        parsed: _GMatch = resp.parsed or _GMatch(**json.loads(resp.text))
-        return CandidateMatchResult(**parsed.model_dump())
+        return CandidateMatchResult(**_GMatch(**_payload(resp)).model_dump())
 
     async def chat(
         self,
@@ -209,4 +221,7 @@ class GeminiProvider(AIProvider):
                 temperature=settings.AI_CHAT_TEMPERATURE if temperature is None else temperature,
             ),
         )
-        return resp.text or ""
+        if not resp.text:
+            fr = getattr(resp, "candidates", None)
+            raise RuntimeError(f"Gemini bo'sh javob qaytardi (finish_reason: {fr})")
+        return resp.text

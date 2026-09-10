@@ -69,16 +69,21 @@ async def upload(
     )
 
     doc = StudentDocument(
-        student_id=student_id, doc_type=doc_type, file_path=file_path, file_hash=file_hash
+        student_id=student_id,
+        doc_type=doc_type,
+        file_path=file_path,
+        file_hash=file_hash,
+        content_type=content_type,
     )
     db.add(doc)
     await db.flush()
     await db.refresh(doc)  # server-default: status, ai_extracted_data, vaqt maydonlari
-    _enqueue_verification(str(doc.id))
-    return doc
+    return doc  # navbatga qo'yish endpointда, tranzaksiya COMMIT bo'lgandan keyin (BackgroundTask)
 
 
-def _enqueue_verification(document_id: str) -> None:
+def enqueue_verification(document_id: str) -> None:
+    """verify_document.delay — FAQAT upload tranzaksiyasi commit bo'lgandan keyin
+    chaqirилsin (aks holda worker yozuvni topa olmай `not_found` qaytaради)."""
     try:
         from app.workers.verification_tasks import verify_document
 
@@ -150,7 +155,10 @@ async def apply_review(
     doc = (
         await db.execute(
             select(StudentDocument)
-            .options(selectinload(StudentDocument.student).selectinload(Student.user))
+            .options(
+                selectinload(StudentDocument.student).selectinload(Student.user),
+                selectinload(StudentDocument.student).selectinload(Student.skills),
+            )
             .where(StudentDocument.id == document_id)
         )
     ).scalar_one_or_none()
@@ -160,9 +168,33 @@ async def apply_review(
     doc.status = payload.status
     doc.review_notes = payload.review_notes
     doc.verified_by = officer.id
+    # Officer tasdiqласа — AI yo'lиdаgi nojo'ya ta'sирлар (CEFR daraja, verified
+    # ko'nikma, CV ko'nikmalari) shu yerда ham qo'llаnади (aks holда review
+    # navbатининг asosий maqsади bekor bo'lади).
+    if payload.status == DocStatus.AI_VERIFIED:
+        _apply_verified_effects(doc)
     await db.flush()
     await db.refresh(doc)
     await notifications.notify_document_result(
         doc.student.user, doc.doc_type, doc.status, doc.review_notes
     )
     return doc
+
+
+def _apply_verified_effects(doc: StudentDocument) -> None:
+    """`doc.ai_extracted_data` dan CEFR / verified ko'nikma / CV ko'nikmalari."""
+    from app.services.lang_level import parse_cefr
+    from app.workers.verification_tasks import _Outcome, _apply_side_effects
+
+    x = doc.ai_extracted_data or {}
+    out = _Outcome(status=doc.status, reason=None, extracted=x)
+    if doc.doc_type == DocType.ENGINEERING_CERTIFICATE and x.get("certificate_type"):
+        out.verified_skill = str(x["certificate_type"]).strip()[:100]
+    elif doc.doc_type == DocType.LANGUAGE_CERTIFICATE:
+        cefr = parse_cefr(x.get("certificate_type"), x.get("score_or_grade"))
+        out.cefr = cefr.value if cefr else None
+    elif doc.doc_type == DocType.RESUME_CV:
+        out.new_skills = [
+            s for s in (x.get("skills") or []) if isinstance(s, str) and s.strip()
+        ][:30]
+    _apply_side_effects(doc.student, out)

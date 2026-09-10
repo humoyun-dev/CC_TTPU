@@ -29,6 +29,7 @@ class StudentDocument(UUIDMixin, TimestampMixin, Base):
     )
     file_path: Mapped[str] = mapped_column(String(500), nullable=False)  # MinIO yo'li
     file_hash: Mapped[str] = mapped_column(String(64), nullable=False)   # SHA-256 hex
+    content_type: Mapped[str | None] = mapped_column(String(100))        # yuklashда aniqlangan MIME
 
     # AI audit jurnali
     ai_confidence_score: Mapped[float | None] = mapped_column(Numeric(5, 2))

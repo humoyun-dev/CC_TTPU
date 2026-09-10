@@ -32,10 +32,11 @@ from app.workers.celery_app import celery_app, run_async
 logger = logging.getLogger("ttpu.verify")
 
 _WORD_RE = re.compile(r"[^\W\d_]+", re.UNICODE)
+_APOSTROPHES = str.maketrans("", "", "'’ʼʻ`'-")  # o' g' G'ulomov -> gulomov
 
 
 def _tokens(text: str) -> set[str]:
-    return set(_WORD_RE.findall(text.lower()))
+    return set(_WORD_RE.findall(text.translate(_APOSTROPHES).lower()))
 
 
 def name_matches(extracted_name: str | None, first_name: str, last_name: str) -> bool:
@@ -49,9 +50,13 @@ def name_matches(extracted_name: str | None, first_name: str, last_name: str) ->
 def decide_document_status(
     *, confidence: float | None, name_ok: bool, tampered: bool
 ) -> tuple[DocStatus, str | None]:
-    """Toza qaror funksiyasi. (status, i18n_sabab_kaliti) qaytaradi."""
+    """Toza qaror funksiyasi. (status, i18n_sabab_kaliti) qaytaradi.
+
+    Ism mos kelmasligi -> AVTOMATIK RAD ETILMAYDI (o'zbek ismlarida translit/
+    apostrof/patronim farqlari ko'p) -> mas'ul xodim qo'lda ko'rib chiqadi.
+    """
     if not name_ok:
-        return DocStatus.REJECTED, "verify.name_mismatch"
+        return DocStatus.NEEDS_REVIEW, "verify.name_mismatch"
     if tampered:
         return DocStatus.REJECTED, "verify.tampered"
     c = confidence if confidence is not None else 0.0
@@ -82,17 +87,26 @@ async def _analyze(doc: StudentDocument, student: Student, lang: str) -> _Outcom
         logger.exception("MinIO'dan fayl olinmadi: %s", doc.id)
         return _Outcome(DocStatus.NEEDS_REVIEW, t("verify.ai_error", lang), {"error": f"storage: {exc}"})
 
-    mime = mimetypes.guess_type(key)[0] or "application/pdf"
+    mime = doc.content_type or mimetypes.guess_type(key)[0] or "application/pdf"
     provider = get_ai_provider()
 
     try:
         if doc.doc_type == DocType.RESUME_CV:
             res = await provider.parse_resume(file_bytes=data, mime_type=mime, language=lang)
+            ats = res.ats_score
+            # past sifatli / CV bo'lmagan fayl -> qo'lда ko'rib chiqish, ko'nikma import qilinmaydi
+            if ats is None or ats < settings.DOC_VERIFY_REVIEW_THRESHOLD:
+                return _Outcome(
+                    status=DocStatus.NEEDS_REVIEW,
+                    reason=t("verify.low_confidence", lang),
+                    extracted=res.model_dump(mode="json"),
+                    confidence=ats,
+                )
             return _Outcome(
                 status=DocStatus.AI_VERIFIED,
                 reason=None,
                 extracted=res.model_dump(mode="json"),
-                confidence=res.ats_score,
+                confidence=ats,
                 new_skills=[s for s in res.skills if s.strip()][:30],
             )
 
