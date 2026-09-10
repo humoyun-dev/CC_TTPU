@@ -57,10 +57,12 @@ async def request_otp(
 
     _, normalized = kind
     code = await otp.issue(normalized)
-    minutes = settings.TELEGRAM_OTP_TTL_SECONDS // 60
-    # ponytail: SMS/email gateway yo'q — dev'da kod log'ga yoziladi.
-    # M2 da bog'langan telegram_id bo'lsa bot orqali yuboriladi.
-    logger.info("OTP %s uchun: %s (%s daqiqa)", normalized, code, minutes)
+    if code is None:  # cooldown faol — mavjudlikni oshkor qilmaymiz, baribir 202
+        logger.info("OTP so'rovi rad etildi (cooldown): %s", normalized)
+    else:
+        minutes = settings.TELEGRAM_OTP_TTL_SECONDS // 60
+        # ponytail: SMS/email gateway yo'q — dev'da kod log'ga yoziladi.
+        logger.info("OTP %s uchun: %s (%s daqiqa)", normalized, code, minutes)
     return {"detail": t("otp.sent", lang)}
 
 
@@ -72,23 +74,16 @@ async def verify_otp(
     kind = classify_identifier(payload.identifier)
     if kind is None:
         raise HTTPException(status_code=400, detail=t("auth.identifier_invalid", lang))
-    if not await otp.verify(kind[1], payload.code):
-        raise HTTPException(status_code=401, detail=t("otp.invalid", lang))
-
     id_kind, value = kind
     is_new = False
 
+    # #30: student_id yo'lida foydalanuvchini AVVAL tekshirамиз — mavjud bo'lmasa
+    # 404, va bunда haqiqiy OTP iste'mol qilinmaydi.
+    user: User | None = None
     if id_kind == "email":
         user = (
             await db.execute(select(User).where(User.corporate_email == value))
         ).scalar_one_or_none()
-        if user is None:
-            # Gibrid model: @turin.uz egasi birinchi kirishда avtomatik profil
-            user = User(
-                corporate_email=value, role=UserRole.STUDENT, language=lang, is_active=True
-            )
-            db.add(user)
-            is_new = True
     else:  # student_id
         user = (
             await db.execute(
@@ -97,6 +92,17 @@ async def verify_otp(
         ).scalar_one_or_none()
         if user is None:
             raise HTTPException(status_code=404, detail=t("auth.student_id_unknown", lang))
+
+    if not await otp.verify(value, payload.code):
+        raise HTTPException(status_code=401, detail=t("otp.invalid", lang))
+
+    if id_kind == "email" and user is None:
+        # Gibrid model: @turin.uz egasi birinchi kirishда avtomatik profil
+        user = User(
+            corporate_email=value, role=UserRole.STUDENT, language=lang, is_active=True
+        )
+        db.add(user)
+        is_new = True
 
     if not user.is_active:
         raise HTTPException(status_code=403, detail=t("user.inactive", lang))

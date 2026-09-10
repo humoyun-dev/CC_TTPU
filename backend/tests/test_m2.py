@@ -57,8 +57,9 @@ def test_decide_status_paths() -> None:
         DocStatus.REJECTED,
         "verify.low_confidence",
     )
+    # ism mos kelmasa -> NEEDS_REVIEW (avtomatik rad emas — o'zbek ismlari translit/apostrof)
     assert vt.decide_document_status(confidence=99, name_ok=False, tampered=False) == (
-        DocStatus.REJECTED,
+        DocStatus.NEEDS_REVIEW,
         "verify.name_mismatch",
     )
     assert vt.decide_document_status(confidence=99, name_ok=True, tampered=True) == (
@@ -82,6 +83,10 @@ def test_parse_cefr() -> None:
     assert parse_cefr("CEFR", "Level: C1") is CEFRLevel.C1
     assert parse_cefr("AutoCAD", "Passed") is None
     assert parse_cefr("IELTS", None) is None
+    # sana bo'lagi ball deb olinmaydi; shkaladan tashqari raqam -> None
+    assert parse_cefr("IELTS", "2024-06-01 Overall Band 7.0") is CEFRLevel.C1
+    assert parse_cefr("IELTS", "Overall 15") is None
+    assert parse_cefr("TOEFL", "999") is None
 
 
 # ── Konveyer (DB + soxta provayder) ─────────────────────────────────────
@@ -207,7 +212,7 @@ async def test_pipeline_verifies_and_marks_skill(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_pipeline_name_mismatch_rejects(monkeypatch) -> None:
+async def test_pipeline_name_mismatch_goes_to_review(monkeypatch) -> None:
     user_id, _sid, doc_id = await _mk_doc(DocType.ENGINEERING_CERTIFICATE)
     try:
         fake = _FakeProvider(
@@ -219,12 +224,20 @@ async def test_pipeline_name_mismatch_rejects(monkeypatch) -> None:
         )
         monkeypatch.setattr(vt, "get_ai_provider", lambda: fake)
         out = await vt.run_verification(str(doc_id))
-        assert out["status"] == DocStatus.REJECTED.value
+        assert out["status"] == DocStatus.NEEDS_REVIEW.value
         doc = await _reload_doc(doc_id)
-        assert doc.status is DocStatus.REJECTED
+        assert doc.status is DocStatus.NEEDS_REVIEW
         assert doc.review_notes
     finally:
         await _cleanup(user_id)
+
+
+@pytest.mark.asyncio
+async def test_name_matches_uzbek_apostrophe() -> None:
+    # G'ulomov / Gulomov, o'g'li — apostrof/tire olib tashlanadi
+    assert vt.name_matches("GULOMOV ALISHER", "Alisher", "G'ulomov")
+    assert vt.name_matches("Alisher G`ulomov", "Alisher", "Gulomov")
+    assert not vt.name_matches("Alisher", "Alisher", "Karimov")  # mononim -> mos emas
 
 
 @pytest.mark.asyncio
@@ -244,6 +257,25 @@ async def test_pipeline_language_cert_sets_cefr(monkeypatch) -> None:
         doc = await _reload_doc(doc_id)
         assert doc.status is DocStatus.AI_VERIFIED
         assert doc.student.language_level is CEFRLevel.C1
+    finally:
+        await _cleanup(user_id)
+
+
+@pytest.mark.asyncio
+async def test_resume_low_ats_goes_to_review(monkeypatch) -> None:
+    from app.ai_pipeline.schemas import ResumeParseResult
+
+    user_id, _sid, doc_id = await _mk_doc(DocType.RESUME_CV)
+    try:
+        fake = _FakeProvider(
+            resume_result=ResumeParseResult(ats_score=20.0, skills=["Cooking", "Photoshop"])
+        )
+        monkeypatch.setattr(vt, "get_ai_provider", lambda: fake)
+        out = await vt.run_verification(str(doc_id))
+        assert out["status"] == DocStatus.NEEDS_REVIEW.value
+        doc = await _reload_doc(doc_id)
+        assert doc.status is DocStatus.NEEDS_REVIEW
+        assert [s.skill_name for s in doc.student.skills] == []  # past ats -> import yo'q
     finally:
         await _cleanup(user_id)
 

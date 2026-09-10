@@ -27,6 +27,16 @@ export function Candidates() {
     }
   };
 
+  const dossier = async () => {
+    setMsg("");
+    try {
+      await api.downloadDossier(jobId);
+      await reload();
+    } catch (e) {
+      setMsg(e instanceof ApiError ? e.message : t("common.error"));
+    }
+  };
+
   return (
     <div className="mx-auto max-w-4xl space-y-3 px-4 py-6">
       <div className="flex flex-wrap items-center gap-3">
@@ -34,11 +44,9 @@ export function Candidates() {
         <Button size="sm" onClick={run} disabled={busy}>
           {t("candidates.run")}
         </Button>
-        <a href={api.dossierUrl(jobId)} target="_blank" rel="noreferrer">
-          <Button size="sm" variant="outline">
-            {t("jobs.dossier")}
-          </Button>
-        </a>
+        <Button size="sm" variant="outline" onClick={dossier}>
+          {t("jobs.dossier")}
+        </Button>
       </div>
       {msg && <p className="text-xs text-slate-500">{msg}</p>}
       {loading && <p className="text-sm text-slate-500">{t("common.loading")}</p>}

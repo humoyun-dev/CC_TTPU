@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.pagination import Paginate
 from app.core.security import ActingUser
 from app.schemas.job import ApplicationOut, JobOut
 from app.services import job_service, student_service
@@ -18,8 +19,8 @@ DB = Annotated[AsyncSession, Depends(get_db)]
 
 
 @router.get("", response_model=list[JobOut])
-async def list_active_jobs(user: ActingUser, db: DB) -> list[JobOut]:
-    return await job_service.list_active(db)
+async def list_active_jobs(user: ActingUser, db: DB, pg: Paginate) -> list[JobOut]:
+    return await job_service.list_active(db, limit=pg.limit, offset=pg.offset)
 
 
 @router.post("/{job_id}/apply", response_model=ApplicationOut, status_code=status.HTTP_201_CREATED)

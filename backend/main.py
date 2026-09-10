@@ -22,15 +22,19 @@ logger = logging.getLogger("ttpu")
 async def lifespan(app: FastAPI):
     try:
         ensure_bucket()
-    except Exception as exc:  # noqa: BLE001 — MinIO bo'lmasa ham API ko'tarilsin (dev)
+    except Exception as exc:  # noqa: BLE001
+        # #33: dev'da MinIO'siz ham ko'tarilsin; staging/prod'da — tez yiqilsin
         logger.warning("MinIO bucket tekshiruvi o'tmadi: %s", exc)
+        if not settings.is_dev:
+            raise
     yield
 
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
     version="0.1.0",
-    openapi_url=f"{settings.API_V1_PREFIX}/openapi.json",
+    # #34: OpenAPI/Swagger faqat development'da
+    openapi_url=f"{settings.API_V1_PREFIX}/openapi.json" if settings.is_dev else None,
     lifespan=lifespan,
 )
 

@@ -9,6 +9,7 @@ aktivi kelganда Image bilan almashtiriladi.
 from __future__ import annotations
 
 import io
+from xml.sax.saxutils import escape as _xml_escape
 
 import qrcode
 from reportlab.lib import colors
@@ -29,6 +30,12 @@ from app.core.config import settings
 
 _UNIVERSITY = "TURIN POLYTECHNIC UNIVERSITY IN TASHKENT"
 _TITLE = "TALABALAR BANDLIGI VA KARYERA MARKAZI — NOMZODLAR DOSYESI"
+
+
+def _e(value: object) -> str:
+    """reportlab Paragraph ichkи-XML markup — kiritiladigan qiymatlar escape
+    qilinadi (aks holda '&' -> ValueError, '<img src=...>' -> SSRF)."""
+    return _xml_escape(str(value))
 
 
 def _qr_image(data: str, size_mm: float = 28) -> Image:
@@ -66,9 +73,9 @@ def build_pdf(*, job: dict, candidates: list[dict]) -> bytes:
     lang = job.get("min_language_level") or "—"
     flow.append(
         Paragraph(
-            f"<b>Vakansiya:</b> {job['title']} — {job['company_name']}<br/>"
-            f"<b>Yo'nalish:</b> {job['target_department']} &nbsp;|&nbsp; "
-            f"<b>Min GPA:</b> {job['min_gpa']} &nbsp;|&nbsp; <b>Min til:</b> {lang}<br/>"
+            f"<b>Vakansiya:</b> {_e(job['title'])} — {_e(job['company_name'])}<br/>"
+            f"<b>Yo'nalish:</b> {_e(job['target_department'])} &nbsp;|&nbsp; "
+            f"<b>Min GPA:</b> {_e(job['min_gpa'])} &nbsp;|&nbsp; <b>Min til:</b> {_e(lang)}<br/>"
             f"<b>Nomzodlar soni:</b> {len(candidates)}",
             body,
         )
@@ -81,7 +88,7 @@ def build_pdf(*, job: dict, candidates: list[dict]) -> bytes:
     for i, c in enumerate(candidates, start=1):
         skills = ", ".join(c.get("verified_skills") or []) or "—"
         score = c.get("match_score")
-        flow.append(Paragraph(f"{i}. {c['name']}  ({c['student_id_number']})", name_style))
+        flow.append(Paragraph(f"{i}. {_e(c['name'])}  ({_e(c['student_id_number'])})", name_style))
         meta = [
             ["Yo'nalish", str(c["department"])],
             ["GPA", str(c["current_gpa"])],
@@ -103,7 +110,7 @@ def build_pdf(*, job: dict, candidates: list[dict]) -> bytes:
         )
         flow.append(t)
         if c.get("ai_reasoning"):
-            flow.append(Paragraph(f"<i>AI tahlili:</i> {c['ai_reasoning']}", body))
+            flow.append(Paragraph(f"<i>AI tahlili:</i> {_e(c['ai_reasoning'])}", body))
         flow.append(Spacer(1, 4))
         flow.append(HRFlowable(width="100%", color=colors.HexColor("#dddddd")))
 

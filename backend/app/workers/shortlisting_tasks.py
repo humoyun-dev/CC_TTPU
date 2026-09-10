@@ -39,8 +39,14 @@ def composite_score(
     required_skills: list[str],
     semantic_score: float | None,
     cefr_rank: int,
+    job_requires_language: bool = True,
 ) -> float:
-    """0..100 yakuniy moslik balli (toza funksiya — alohida test qilinadi)."""
+    """0..100 yakuniy moslik balli (toza funksiya — alohida test qilinadi).
+
+    Vakansiyaда `min_language_level` bo'lmasa til hadi (w4) tushiriladi va
+    qolgan og'irliklar (GPA/skills/semantic) qayta normallashtiriladi — aks
+    holда sertifikatsiz nomzod til talab qilmagan ish uchun ham jazolanadi.
+    """
     g = min(1.0, max(0.0, gpa / gpa_max)) if gpa_max else 0.0
     if required_skills:
         req = {s.strip().lower() for s in required_skills if s.strip()}
@@ -50,12 +56,21 @@ def composite_score(
         sk = 1.0
     sem = 0.0 if semantic_score is None else min(1.0, max(0.0, semantic_score / 100.0))
     lang = min(1.0, cefr_rank / _CEFR_MAX) if cefr_rank else 0.0
-    total = (
-        settings.MATCH_W_GPA * g
-        + settings.MATCH_W_SKILLS * sk
-        + settings.MATCH_W_SEMANTIC * sem
-        + settings.MATCH_W_LANGUAGE * lang
-    )
+
+    if job_requires_language:
+        total = (
+            settings.MATCH_W_GPA * g
+            + settings.MATCH_W_SKILLS * sk
+            + settings.MATCH_W_SEMANTIC * sem
+            + settings.MATCH_W_LANGUAGE * lang
+        )
+    else:
+        denom = settings.MATCH_W_GPA + settings.MATCH_W_SKILLS + settings.MATCH_W_SEMANTIC
+        total = (
+            settings.MATCH_W_GPA * g
+            + settings.MATCH_W_SKILLS * sk
+            + settings.MATCH_W_SEMANTIC * sem
+        ) / (denom or 1.0)
     return round(100 * total, 2)
 
 
@@ -127,7 +142,14 @@ async def _score_candidates(students: list[Student], job: Job, language: str):
     return await asyncio.gather(*[_one(s) for s in students])
 
 
-async def run_shortlist(job_id: str, top_n: int = 10, language: str = "uz") -> dict:
+async def run_shortlist(
+    job_id: str,
+    top_n: int = 10,
+    language: str = "uz",
+    *,
+    actor: object | None = None,  # audit uchun officer User (yoki None — celery)
+    ip: str | None = None,
+) -> dict:
     async with AsyncSessionLocal() as db:
         job = (await db.execute(select(Job).where(Job.id == job_id))).scalar_one_or_none()
         if job is None:
@@ -153,6 +175,7 @@ async def run_shortlist(job_id: str, top_n: int = 10, language: str = "uz") -> d
                 required_skills=req_skills,
                 semantic_score=semantic,
                 cefr_rank=cefr_rank,
+                job_requires_language=job.min_language_level is not None,
             )
             rows.append((student, score, reasoning))
 
@@ -168,23 +191,37 @@ async def run_shortlist(job_id: str, top_n: int = 10, language: str = "uz") -> d
         for student, score, reasoning in top:
             app = existing.get(student.id)
             if app is None:
-                app = Application(
-                    job_id=job.id, student_id=student.id, status=AppStatus.SHORTLISTED
+                db.add(
+                    Application(
+                        job_id=job.id,
+                        student_id=student.id,
+                        status=AppStatus.SHORTLISTED,
+                        match_score=score,
+                        ai_reasoning=reasoning,
+                    )
                 )
-                db.add(app)
             elif app.status in (AppStatus.APPLIED, AppStatus.SHORTLISTED):
-                # RECOMMENDED / ACCEPTED / REJECTED ni orqaga qaytarmaymiz
+                # RECOMMENDED / ACCEPTED / REJECTED — hech narsa yozmaymiz
+                # (re-shortlist paytida 503 degradatsiyasi eski ballни buzmasin)
                 app.status = AppStatus.SHORTLISTED
-            app.match_score = score
-            app.ai_reasoning = reasoning
-        await db.commit()
+                app.match_score = score
+                app.ai_reasoning = reasoning
 
-        return {
+        result = {
             "job_id": job_id,
             "scored": len(rows),
             "shortlisted": len(top),
             "skipped_no_ai": skipped_no_ai,
         }
+        if actor is not None:
+            from app.core import audit
+
+            audit.record(
+                db, action="shortlist.run", actor=actor, target_type="job",
+                target_id=job.id, meta=result, ip=ip,
+            )
+        await db.commit()  # ariza ballari + audit — bitta tranzaksiyada
+        return result
 
 
 @celery_app.task(name="app.workers.shortlisting_tasks.shortlist_job")

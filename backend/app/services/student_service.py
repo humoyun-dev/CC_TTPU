@@ -41,6 +41,15 @@ async def _safe_embed(text: str) -> list[float] | None:
         return None
 
 
+async def _refresh_embedding(student: Student) -> None:
+    """Embedding'ni yangilaydi — XATO bo'lsa ESKI vektor saqlanadi (None qilinmaydi;
+    aks holда rate-limit paytida bio tahrirlansa talaba pgvector saralashдан tushib
+    qolardi)."""
+    vec = await _safe_embed(_profile_text(student))
+    if vec is not None:
+        student.profile_embedding = vec
+
+
 async def get_by_user(db: AsyncSession, user_id, *, required: bool = True) -> Student | None:
     student = (
         await db.execute(
@@ -69,7 +78,7 @@ async def onboard(db: AsyncSession, user: User, payload: StudentOnboarding) -> S
     student.skills = []
     db.add(student)
     await db.flush()
-    student.profile_embedding = await _safe_embed(_profile_text(student))
+    await _refresh_embedding(student)
     await db.flush()
     return await get_by_user(db, user.id)  # server-default vaqt maydonlari + skills bilan
 
@@ -81,7 +90,7 @@ async def update_profile(
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(student, field, value)
     await db.flush()
-    student.profile_embedding = await _safe_embed(_profile_text(student))
+    await _refresh_embedding(student)
     await db.flush()
     return await get_by_user(db, user.id)
 
@@ -99,6 +108,6 @@ async def add_skill(db: AsyncSession, user: User, payload: SkillIn) -> Student:
         )
     )
     await db.flush()
-    student.profile_embedding = await _safe_embed(_profile_text(student))
+    await _refresh_embedding(student)
     await db.flush()
     return await get_by_user(db, user.id)

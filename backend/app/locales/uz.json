@@ -18,5 +18,6 @@
   "verify.tampered": "Hujjatda tahrirlash (soxtalik) belgilari aniqlandi.",
   "verify.low_confidence": "Hujjat sifati past yoki ishonch darajasi yetarli emas.",
   "verify.ai_error": "AI tekshiruvi vaqtincha ishlamadi — mas'ul xodim qo'lda ko'rib chiqadi.",
-  "assistant.unavailable": "AI yordamchi vaqtincha ishlamayapti. Birozdan so'ng qayta urinib ko'ring."
+  "assistant.unavailable": "AI yordamchi vaqtincha ishlamayapti. Birozdan so'ng qayta urinib ko'ring.",
+  "verify.internal_error": "Ichki xatolik yuz berdi — mas'ul xodim qo'lda ko'rib chiqadi."
 }

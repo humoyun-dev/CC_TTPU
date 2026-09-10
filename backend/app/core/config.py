@@ -39,8 +39,11 @@ class Settings(BaseSettings):
     # Bot jarayoni backend API'ga shu manzil orqali murojaat qiladi (compose: api xizmati)
     BACKEND_INTERNAL_URL: str = "http://api:8000"
 
-    # OTP — DEBUG=True bo'lganda generatsiya o'rniga shu kod ishlatiladi (faqat dev)
+    # OTP — DEBUG=True *va* ENVIRONMENT=development bo'lganda generatsiya o'rniga
+    # shu kod ishlatiladi (staging/prod'da hech qachon)
     OTP_DEV_STATIC_CODE: str = "111111"
+    OTP_MAX_ATTEMPTS: int = 5          # noto'g'ri kod urinishlari -> kod bekor
+    OTP_REQUEST_COOLDOWN_SECONDS: int = 30  # bir identifikator uchun so'rovlar orasidagi minimal vaqt
     # @turin.uz bo'lmagan foydalanuvchi OTP tasdiqlagach avtomatik profil ochiladimi
     ALLOWED_EMAIL_DOMAIN: str = "turin.uz"
 
@@ -109,18 +112,28 @@ class Settings(BaseSettings):
     @field_validator("BACKEND_CORS_ORIGINS", mode="before")
     @classmethod
     def _split_cors(cls, v: str | list[str]) -> list[str]:
-        if isinstance(v, str):
-            return [o.strip() for o in v.split(",") if o.strip()]
-        return v
+        items = [o.strip() for o in v.split(",")] if isinstance(v, str) else list(v)
+        items = [o for o in items if o]
+        # #24: allow_credentials=True bilan '*' — jiddiy xato (har Origin echo)
+        if "*" in items:
+            raise ValueError("BACKEND_CORS_ORIGINS '*' bo'la olmaydi — aniq domenlar ro'yxati")
+        return items
 
     @property
     def is_production(self) -> bool:
         return self.ENVIRONMENT == "production"
 
+    @property
+    def is_dev(self) -> bool:
+        return self.ENVIRONMENT == "development"
+
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()  # type: ignore[call-arg]
+    s = Settings()  # type: ignore[call-arg]
+    if s.is_production and s.DEBUG:
+        raise RuntimeError("ENVIRONMENT=production bilan DEBUG=true — ruxsat etilmaydi")
+    return s
 
 
 settings = get_settings()

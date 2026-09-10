@@ -55,6 +55,8 @@ services:
     volumes:
       - .:/app
     ports:
+      # DEV faqat: prod'da OLIB TASHLANADI — API faqat `gateway` (nginx, rate-limit,
+      # body-size) orqasidan ochilsin; to'g'ridan-to'g'ri 8000 hajm cheklovlarини chetlaydi.
       - "8000:8000"
     depends_on:
       db: { condition: service_healthy }

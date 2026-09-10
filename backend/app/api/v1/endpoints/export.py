@@ -22,9 +22,7 @@ from app.models.student import Student
 from app.models.user import User
 from app.services import dossier_service
 
-router = APIRouter(
-    dependencies=[Depends(require_roles(UserRole.PLACEMENT_OFFICER, UserRole.SUPER_ADMIN))]
-)
+router = APIRouter()  # RBAC handler param dep'ida (Officer)
 
 Officer = Annotated[User, Depends(require_roles(UserRole.PLACEMENT_OFFICER, UserRole.SUPER_ADMIN))]
 DB = Annotated[AsyncSession, Depends(get_db)]
@@ -32,7 +30,13 @@ DB = Annotated[AsyncSession, Depends(get_db)]
 _ELIGIBLE = (AppStatus.SHORTLISTED, AppStatus.RECOMMENDED, AppStatus.ACCEPTED)
 
 
-@router.get("/jobs/{job_id}/dossier.pdf")
+@router.post(
+    "/jobs/{job_id}/dossier.pdf",
+    responses={
+        200: {"content": {"application/pdf": {}}, "description": "Nomzodlar Dosyesi PDF"},
+        404: {"description": "Vakansiya yoki saralangan nomzod topilmadi"},
+    },
+)
 async def generate_dossier(
     job_id: uuid.UUID,
     officer: Officer,
@@ -40,6 +44,8 @@ async def generate_dossier(
     ip: ClientIP,
     student_ids: Annotated[list[uuid.UUID] | None, Query()] = None,
 ) -> Response:
+    # POST — GET emas: SHORTLISTED -> RECOMMENDED o'tishi + audit yozadi;
+    # brauzer prefetch / havola skaneri / ikki-klik pipeline'ni ilgari surmasin.
     job = (await db.execute(select(Job).where(Job.id == job_id))).scalar_one_or_none()
     if job is None:
         raise HTTPException(status_code=404, detail="Vakansiya topilmadi")

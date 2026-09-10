@@ -1,12 +1,13 @@
+import { storage } from "./storage";
 const BASE =
   (import.meta.env.VITE_API_URL as string | undefined) ?? "http://localhost:8000/api/v1";
 
 const TOKEN_KEY = "ttpu_admin_token";
 
 export const token = {
-  get: () => localStorage.getItem(TOKEN_KEY),
-  set: (t: string) => localStorage.setItem(TOKEN_KEY, t),
-  clear: () => localStorage.removeItem(TOKEN_KEY),
+  get: () => storage.get(TOKEN_KEY),
+  set: (t: string) => storage.set(TOKEN_KEY, t),
+  clear: () => storage.remove(TOKEN_KEY),
 };
 
 export class ApiError extends Error {
@@ -24,7 +25,7 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  headers.set("Accept-Language", localStorage.getItem("ttpu_lang") ?? "uz");
+  headers.set("Accept-Language", storage.get("ttpu_lang") ?? "uz");
 
   const res = await fetch(`${BASE}${path}`, { ...init, headers });
   if (res.status === 204) return undefined as T;
@@ -70,7 +71,21 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ status, review_notes }),
     }),
-  dossierUrl: (id: string) => `${BASE}/export/jobs/${id}/dossier.pdf`,
+  // POST + Authorization (bare <a> URL sarlavhasiz ketardi -> 401) -> Blob -> yuklab olish
+  downloadDossier: async (id: string) => {
+    const headers = new Headers({ "Accept-Language": storage.get("ttpu_lang") ?? "uz" });
+    const t = token.get();
+    if (t) headers.set("Authorization", `Bearer ${t}`);
+    const res = await fetch(`${BASE}/export/jobs/${id}/dossier.pdf`, { method: "POST", headers });
+    if (!res.ok) {
+      const ct = res.headers.get("content-type") ?? "";
+      const d = ct.includes("json") ? (await res.json()).detail : await res.text();
+      throw new ApiError(res.status, String(d));
+    }
+    const url = URL.createObjectURL(await res.blob());
+    window.open(url, "_blank", "noopener");
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  },
 };
 
 export type Me = { id: string; role: string; language: string; corporate_email: string };

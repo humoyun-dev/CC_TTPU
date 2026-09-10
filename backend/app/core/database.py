@@ -1,8 +1,9 @@
 """SQLAlchemy 2.0 asinxron sessiya (asyncpg drayveri)."""
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -34,3 +35,14 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
         except Exception:
             await session.rollback()
             raise
+
+
+def run_after_commit(session: AsyncSession, callback: Callable[[], None]) -> None:
+    """`session` COMMIT bo'lganда `callback()` ni bir marta ishga tushiradi.
+    Rollback bo'lса ishga tushmaydi — "avval commit, keyin nojo'ya ta'sir"
+    (navbatga qo'yish, bildirishnoma) uchun.
+    """
+
+    @event.listens_for(session.sync_session, "after_commit", once=True)
+    def _fire(_sync_session: object) -> None:  # noqa: ANN401
+        callback()

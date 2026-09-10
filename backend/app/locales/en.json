@@ -18,5 +18,6 @@
   "verify.tampered": "Signs of editing (tampering) were detected in the document.",
   "verify.low_confidence": "Low document quality or insufficient confidence level.",
   "verify.ai_error": "AI check is temporarily unavailable — a placement officer will review it manually.",
-  "assistant.unavailable": "The AI assistant is temporarily unavailable. Please try again later."
+  "assistant.unavailable": "The AI assistant is temporarily unavailable. Please try again later.",
+  "verify.internal_error": "An internal error occurred — a placement officer will review it manually."
 }

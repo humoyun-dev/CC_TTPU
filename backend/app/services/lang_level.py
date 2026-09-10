@@ -13,14 +13,23 @@ import re
 from app.models.enums import CEFRLevel
 
 _DIRECT = {lvl.value: lvl for lvl in CEFRLevel}
+# "Overall Band 6.5", "Total Score 95", "Umumiy: 7.0" — kalit so'zdan keyingi raqam
+_KEYED = re.compile(r"(?:overall|band|score|total|umumiy|итог\w*)\D{0,12}(\d{1,3}(?:[.,]\d+)?)", re.I)
 
 
 def _band(value: str) -> float | None:
-    m = re.search(r"\d+(?:[.,]\d+)?", value)
+    """Ball raqamini ajratadi. Sana bo'laklaridan ('2024-06-01') qochish uchun
+    avval kalit so'z (overall/band/score) bo'yicha, keyin 1-3 xonali raqam."""
+    m = _KEYED.search(value)
+    if m:
+        return float(m.group(1).replace(",", "."))
+    m = re.search(r"\b\d{1,3}(?:[.,]\d+)?\b", value)  # \d{1,3}: 2024 kabilar tashlanadi
     return float(m.group().replace(",", ".")) if m else None
 
 
 def _ielts_to_cefr(band: float) -> CEFRLevel | None:
+    if not 0.0 <= band <= 9.0:  # IELTS shkalasidan tashqarida -> ishonchsiz
+        return None
     if band >= 8.5:
         return CEFRLevel.C2
     if band >= 7.0:
@@ -35,6 +44,8 @@ def _ielts_to_cefr(band: float) -> CEFRLevel | None:
 
 
 def _toefl_ibt_to_cefr(score: float) -> CEFRLevel | None:
+    if not 0.0 <= score <= 120.0:  # TOEFL iBT 0-120
+        return None
     if score >= 114:
         return CEFRLevel.C2
     if score >= 95:
@@ -49,6 +60,8 @@ def _toefl_ibt_to_cefr(score: float) -> CEFRLevel | None:
 
 
 def _duolingo_to_cefr(score: float) -> CEFRLevel | None:
+    if not 10.0 <= score <= 160.0:  # Duolingo English Test 10-160
+        return None
     if score >= 145:
         return CEFRLevel.C2
     if score >= 120:

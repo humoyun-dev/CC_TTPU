@@ -63,6 +63,21 @@ def test_composite_gpa_clamped_and_no_lang() -> None:
     assert s == round(100 * 0.30, 2)
 
 
+def test_composite_language_agnostic_renormalizes() -> None:
+    # vakansiya til talab qilmaydi + nomzodда til yo'q -> w4 tushiriladi, 100 ball mumkin
+    s = st.composite_score(
+        gpa=4.0, gpa_max=4.0, matched_skills=["python"], required_skills=["Python"],
+        semantic_score=100.0, cefr_rank=0, job_requires_language=False,
+    )
+    assert s == 100.0
+    # o'sha nomzod til TALAB qilinган ishда jazolаnади
+    s2 = st.composite_score(
+        gpa=4.0, gpa_max=4.0, matched_skills=["python"], required_skills=["Python"],
+        semantic_score=100.0, cefr_rank=0, job_requires_language=True,
+    )
+    assert s2 == round(100 * (0.30 + 0.30 + 0.25), 2)  # 85.0
+
+
 # ── PDF ────────────────────────────────────────────────────────────────
 
 
@@ -83,6 +98,25 @@ def test_build_pdf_bytes() -> None:
     )
     assert pdf[:5] == b"%PDF-"
     assert len(pdf) > 1500
+
+
+def test_build_pdf_escapes_markup() -> None:
+    # '&' -> reportlab ValueError; '<img src=...>' -> SSRF — ikkаласи ham escape qilinishi kerak
+    pdf = dossier_service.build_pdf(
+        job={
+            "id": "x", "title": "R&D muhandis", "company_name": "Baker & McKenzie",
+            "target_department": "IT", "min_gpa": 3.0, "min_language_level": None,
+        },
+        candidates=[
+            {
+                "name": '<img src="http://169.254.169.254/">', "student_id_number": "A&1",
+                "department": "IT", "current_gpa": 3.5, "graduation_year": 2026,
+                "language_level": None, "verified_skills": [], "match_score": 50,
+                "ai_reasoning": "GPA > 3.0 & skills < required",
+            }
+        ],
+    )
+    assert pdf[:5] == b"%PDF-"
 
 
 # ── Konveyer (DB + soxta provayder) ────────────────────────────────────
