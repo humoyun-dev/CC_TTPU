@@ -4,14 +4,43 @@ Faza 4 (7–8 oy) doirasidagi penetration-test va hardening checklisti.
 Har bir band pilot (UzAuto / IT-Park) boshlanishidan oldin **PASS** bo'lishi kerak.
 
 ## 1. Autentifikatsiya va sessiya
-- [ ] OTP: urinishlar soni cheklovi (Redis counter) — hozir yo'q (`core/otp.py` `ponytail:`), qo'shilsin.
-- [ ] OTP: so'rov chastotasi cheklovi (bir identifikator uchun 1/min).
-- [ ] `DEBUG=false` prod'da — statik OTP `111111` o'chadi (`config.DEBUG`).
+- [x] Parol xeshlash: Argon2id (`argon2-cffi`, `core/security.py`). Oddiy matn parol saqlanmaydi.
+- [x] Login lockout: bir identifikator uchun `LOGIN_MAX_ATTEMPTS` (10) xatodan keyin
+      `LOGIN_LOCKOUT_SECONDS` (900 s) qulf (`core/tokens.py`).
+- [x] Foydalanuvchi sanashdan himoya: noto'g'ri parol va mavjud bo'lmagan hisob BIR XIL 401
+      xabar beradi; foydalanuvchi topilmasa ham soxta xesh bilan tekshiriladi (timing).
+- [ ] `PASSWORD_MIN_LENGTH` (8) qayta ko'rib chiqilsin; keng tarqalgan parollar ro'yxati (deny-list) yo'q.
+- [ ] «Parolni unutdim» oqimi YO'Q — parolini yo'qotgan foydalanuvchini faqat administrator tiklaydi.
+- [ ] Parol almashtirilganda mavjud JWT'lar BEKOR BO'LMAYDI (server-side denylist yo'q) —
+      o'g'irlangan token `ACCESS_TOKEN_EXPIRE_MINUTES` davomida amal qiladi.
+- [ ] `SMTP_HOST` prod'da to'ldirilgan bo'lsin: bo'sh bo'lsa tasdiqlash havolasi API LOGIGA
+      yoziladi (dev qulayligi, prodda token sizishi).
 - [ ] JWT `JWT_SECRET_KEY` ≥ 32 tasodifiy bayt, secret manager'dan (env fayl emas).
 - [ ] `ACCESS_TOKEN_EXPIRE_MINUTES` qayta ko'rib chiqilsin (hozir 1440 = 24s).
 - [ ] Telegram `initData` HMAC `max_age_seconds` — 86400 emas, kamroq (masalan 3600).
 - [ ] `TELEGRAM_BOT_TOKEN` bot-service auth uchun ishlatiladi — sirlar rotatsiyasi rejasi.
 - [ ] Chiqish (logout) faqat klient tomonда token o'chiradi — kerak bo'lsa server-side denylist.
+
+### 1.1 Parol davridagi qoldiq xavflar (ma'lum, hal qilinmagan)
+
+- **Oldindan egallash oynasi.** Hali hisobi YO'Q pochta manzilini begona odam ro'yxatdan
+  o'tkazib qo'yishi mumkin. Qurbon o'zi so'ramagan tasdiqlash havolasini bossa, bosqinchining
+  paroli faollashadi. Oyna `EMAIL_VERIFY_TTL_HOURS` (24 s) bilan chegaralangan — undan keyin
+  qator qayta da'vo qilinadi. To'liq yechim: parol xeshini tokenning o'ziga solib, faqat
+  `verify-email` da yozish.
+- **Eski/import qilingan hisoblar** (`password_hash IS NULL`) o'zini o'zi faollashtira olmaydi —
+  parolni administrator qo'yadi (`scripts/seed.py`). Bu ataylab: self-service faollashtirish
+  aynan yuqoridagi egallash yo'li edi.
+- **Parol almashtirilganda mavjud JWT bekor bo'lmaydi** — o'g'irlangan token
+  `ACCESS_TOKEN_EXPIRE_MINUTES` (24 s) davomida amal qiladi. Server-side denylist kerak.
+- **Foydalanuvchi sanash (timing).** `/auth/register` va `/auth/resend-verification` har doim 202
+  qaytaradi, lekin mavjud bo'lmagan pochta uchun argon2 xeshlash bajariladi, mavjudi uchun yo'q —
+  javob vaqti farq qiladi. Login yo'lida bu yopilgan (soxta xesh), ro'yxatdan o'tishda yo'q.
+- **`/auth/resend-verification` cheklanmagan** — pochta bombasi va bir vaqtda ko'p amaldagi
+  havola. Identifikator bo'yicha cooldown kerak.
+- **argon2 parallelligi cheklanmagan** — har bir kirish so'rovi 64 MiB oladi; bitta konteynerda
+  Postgres/Redis/MinIO bilan yonma-yon ishlaydi. Semaphore yoki nginx zonasi kerak.
+- **«Parolni unutdim» oqimi yo'q.**
 
 ## 2. Avtorizatsiya (RBAC)
 - [ ] Har bir `/admin/*` yo'li `require_roles` bilan qoplangan (router-level + `/audit` = SUPER_ADMIN).
@@ -58,7 +87,13 @@ Har bir band pilot (UzAuto / IT-Park) boshlanishidan oldin **PASS** bo'lishi ker
 - [ ] Incident-response reja: kalit sizib chiqsa rotatsiya, foydalanuvchi `is_active=false`.
 
 ## 8. Penetration-test ssenariylari
-- [ ] OTP brute-force (kod maydoni 10^6) — rate limit + lockout bilan bloklanadi.
+- [ ] Parol brute-force — identifikator bo'yicha lockout + nginx rate limit bilan bloklanadi.
+- [x] Hisobni egallash: `/auth/register` MAVJUD qatorga hech qachon yozmaydi (yagona istisno —
+      muddati o'tgan tasdiqlanmagan qator). 0004 migratsiyasi barcha eski hisoblarni
+      `password_hash IS NULL` holatiga keltirgani uchun bu SHART edi; aks holda begona odam
+      `admin@turin.uz` ni ro'yxatdan o'tkazib SUPER_ADMIN ni egallardi. Regressiya testi:
+      `smoke-auth.sh` 7b-bo'limi.
+- [ ] Bir martalik tokenlar (email tasdiqlash / Telegram bog'lash) qayta ishlatilmaydi (GETDEL).
 - [ ] JWT tampering / `alg=none` — `PyJWT` `algorithms=[HS256]` bilan rad etiladi.
 - [ ] IDOR: `/documents/{id}`, `/admin/jobs/{id}/candidates` boshqa egaga.
 - [ ] Fayl yuklash: polyglot / juda katta / noto'g'ri MIME.

@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { api } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
+import { PageHeader } from "@/components/AppShell";
 import { Badge, Card, CardContent } from "@/components/ui/card";
 
 export function Applications() {
@@ -8,11 +9,13 @@ export function Applications() {
   const { data, loading } = useApi(() => api.applications(), []);
 
   return (
-    <div className="mx-auto max-w-2xl space-y-3 px-4 py-6">
-      <h2 className="text-lg font-semibold">{t("applications.title")}</h2>
-      {loading && <p className="text-sm text-slate-500">{t("common.loading")}</p>}
+    <div className="space-y-4">
+      <PageHeader title={t("applications.title")} />
+      {loading && <p className="text-sm text-muted">{t("common.loading")}</p>}
       {!loading && (data?.length ?? 0) === 0 && (
-        <p className="text-sm text-slate-400">{t("applications.empty")}</p>
+        <p className="rounded-xl border border-dashed border-line bg-surface/50 p-8 text-center text-sm text-muted">
+          {t("applications.empty")}
+        </p>
       )}
       {data?.map((a) => (
         <Card key={a.id}>

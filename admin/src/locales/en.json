@@ -5,9 +5,7 @@
   "nav.review": "Document review",
   "nav.logout": "Log out",
   "login.title": "Placement officer sign-in",
-  "login.identifier": "@turin.uz email",
-  "login.sendCode": "Send code",
-  "login.code": "Verification code",
+  "login.identifier": "Login (username)",
   "login.verify": "Sign in",
   "jobs.title": "Jobs",
   "jobs.new": "New job",
@@ -45,5 +43,7 @@
   "common.loading": "Loading...",
   "common.error": "Something went wrong",
   "common.save": "Save",
-  "common.cancel": "Cancel"
+  "common.cancel": "Cancel",
+  "login.password": "Password",
+  "login.notStaff": "This account has no access to the dashboard. The student portal is at the root."
 }

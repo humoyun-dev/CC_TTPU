@@ -1,20 +1,31 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { LangSwitcher } from "@/components/LangSwitcher";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+
+type Mode = "login" | "register" | "sent" | "verifying";
+
+// Tasdiqlash havolasi: <origin>/#/verify-email?token=...
+// Shell `me` bo'lmaganda Routes'ni umuman ko'rsatmaydi, shuning uchun hash'ni
+// shu komponentning o'zi o'qiydi (alohida marshrut qo'shishdan lazyroq).
+function tokenFromHash(): string | null {
+  const m = window.location.hash.match(/^#\/verify-email\?token=([^&]+)/);
+  return m ? decodeURIComponent(m[1]) : null;
+}
 
 export function Login() {
   const { t, i18n } = useTranslation();
   const { setToken } = useAuth();
-  const [step, setStep] = useState<"id" | "code">("id");
+  const [mode, setMode] = useState<Mode>(() => (tokenFromHash() ? "verifying" : "login"));
   const [identifier, setIdentifier] = useState("");
-  const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
 
+  // Telegram Mini App — initData bo'lsa parolsiz kirish
   useEffect(() => {
     const tg = (window as { Telegram?: { WebApp?: { initData?: string } } }).Telegram?.WebApp;
     if (tg?.initData) {
@@ -25,13 +36,33 @@ export function Login() {
     }
   }, [setToken]);
 
-  const send = async () => {
+  // Pochtadagi tasdiqlash havolasi.
+  // StrictMode dev'da effektni IKKI marta ishga tushiradi; token esa bir martalik —
+  // ikkinchi chaqiruv 400 qaytarib, MUVAFFAQIYATLI tasdiqni "havola yaroqsiz" deb
+  // ko'rsatardi. Ref bilan bir martaga qulflaymiz.
+  const verifyStarted = useRef(false);
+  useEffect(() => {
+    const token = tokenFromHash();
+    if (!token || verifyStarted.current) return;
+    verifyStarted.current = true;
+    void api
+      .verifyEmail(token)
+      .then(async (r) => {
+        window.location.hash = "#/";
+        await setToken(r.access_token);
+      })
+      .catch((e) => {
+        window.location.hash = "#/";
+        setMode("login");
+        setMsg(e instanceof ApiError ? e.message : t("common.error"));
+      });
+  }, [setToken, t]);
+
+  const run = (fn: () => Promise<void>) => async () => {
     setBusy(true);
     setMsg("");
     try {
-      await api.otpRequest(identifier.trim());
-      setStep("code");
-      setMsg(t("login.codeSent"));
+      await fn();
     } catch (e) {
       setMsg(e instanceof ApiError ? e.message : t("common.error"));
     } finally {
@@ -39,59 +70,124 @@ export function Login() {
     }
   };
 
-  const verify = async () => {
-    setBusy(true);
-    setMsg("");
-    try {
-      const r = await api.otpVerify(identifier.trim(), code.trim(), i18n.language.toUpperCase());
-      await setToken(r.access_token);
-    } catch (e) {
-      setMsg(e instanceof ApiError ? e.message : t("common.error"));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const doLogin = run(async () => {
+    const r = await api.login(identifier.trim(), password);
+    await setToken(r.access_token);
+  });
+
+  const doRegister = run(async () => {
+    await api.register(identifier.trim(), password, i18n.language.toUpperCase());
+    setMode("sent");
+  });
+
+  const doResend = run(async () => {
+    await api.resendVerification(identifier.trim(), i18n.language.toUpperCase());
+    setMsg(t("login.emailSent"));
+  });
+
+  const canSubmit = identifier.trim().length > 0 && password.length > 0;
 
   return (
-    <div className="mx-auto mt-16 max-w-sm px-4">
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("login.title")}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {step === "id" ? (
-            <>
+    <div className="relative grid min-h-dvh place-items-center overflow-hidden px-4">
+      <div className="absolute inset-x-0 top-0 h-1 bg-accent-500" />
+      <div className="pointer-events-none absolute -top-40 left-1/2 h-[32rem] w-[32rem] -translate-x-1/2 rounded-full bg-brand-200/40 blur-3xl" />
+      <div className="absolute right-4 top-4">
+        <LangSwitcher />
+      </div>
+
+      <div className="relative w-full max-w-sm">
+        <div className="mb-6 flex flex-col items-center gap-3 text-center">
+          <span className="grid h-16 w-16 place-items-center rounded-full bg-white p-2 shadow-[var(--shadow-pop)] ring-1 ring-black/5">
+            <img src="/logo.png" alt="TTPU" className="h-full w-full object-contain" />
+          </span>
+          <div>
+            <h1 className="text-lg font-semibold tracking-tight text-ink">
+              {mode === "register" ? t("login.registerTitle") : t("login.title")}
+            </h1>
+            <p className="mt-1 text-sm text-muted">TTPU · Talabalar bandligi platformasi</p>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-line bg-surface p-6 shadow-[var(--shadow-card)]">
+          {mode === "verifying" && (
+            <p className="py-4 text-center text-sm text-muted">{t("login.verifying")}</p>
+          )}
+
+          {mode === "sent" && (
+            <div className="space-y-4 text-center">
+              <p className="text-sm text-ink">{t("login.emailSent")}</p>
+              <p className="text-xs text-muted">{identifier}</p>
+              <Button variant="outline" className="w-full" onClick={doResend} disabled={busy}>
+                {t("login.resend")}
+              </Button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("login");
+                  setMsg("");
+                }}
+                className="w-full text-center text-xs text-muted hover:text-ink"
+              >
+                ← {t("login.signIn")}
+              </button>
+            </div>
+          )}
+
+          {(mode === "login" || mode === "register") && (
+            <div className="space-y-4">
               <div>
                 <Label>{t("login.identifier")}</Label>
                 <Input
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   placeholder="ism.familiya@turin.uz"
+                  autoComplete="username"
+                  autoFocus
                 />
               </div>
-              <Button className="w-full" onClick={send} disabled={busy || !identifier}>
-                {t("login.sendCode")}
-              </Button>
-            </>
-          ) : (
-            <>
               <div>
-                <Label>{t("login.code")}</Label>
+                <Label>{t("login.password")}</Label>
                 <Input
-                  value={code}
-                  onChange={(e) => setCode(e.target.value)}
-                  inputMode="numeric"
-                  placeholder="123456"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  onKeyDown={(e) =>
+                    e.key === "Enter" &&
+                    canSubmit &&
+                    (mode === "login" ? doLogin() : doRegister())
+                  }
+                  autoComplete={mode === "login" ? "current-password" : "new-password"}
                 />
+                {mode === "register" && (
+                  <p className="mt-1 text-[11px] text-muted">{t("login.passwordHint")}</p>
+                )}
               </div>
-              <Button className="w-full" onClick={verify} disabled={busy || !code}>
-                {t("login.verify")}
+
+              <Button
+                className="w-full"
+                size="lg"
+                onClick={mode === "login" ? doLogin : doRegister}
+                disabled={busy || !canSubmit}
+              >
+                {mode === "login" ? t("login.signIn") : t("login.register")}
               </Button>
-            </>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMode(mode === "login" ? "register" : "login");
+                  setMsg("");
+                }}
+                className="w-full text-center text-xs text-muted hover:text-ink"
+              >
+                {mode === "login" ? t("login.noAccount") : t("login.haveAccount")}
+              </button>
+            </div>
           )}
-          {msg && <p className="text-xs text-slate-500">{msg}</p>}
-        </CardContent>
-      </Card>
+
+          {msg && <p className="mt-3 text-center text-xs text-muted">{msg}</p>}
+        </div>
+      </div>
     </div>
   );
 }

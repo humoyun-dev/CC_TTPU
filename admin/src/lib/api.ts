@@ -42,15 +42,16 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
-  otpRequest: (identifier: string) =>
-    req<{ detail: string }>("/auth/otp/request", {
+  // Xodim username + parol bilan kiradi (talaba esa @turin.uz pochtasi bilan).
+  login: (identifier: string, password: string) =>
+    req<{ access_token: string }>("/auth/login", {
       method: "POST",
-      body: JSON.stringify({ identifier }),
+      body: JSON.stringify({ identifier, password }),
     }),
-  otpVerify: (identifier: string, code: string) =>
-    req<{ access_token: string }>("/auth/otp/verify", {
+  changePassword: (current_password: string, new_password: string) =>
+    req<void>("/auth/password", {
       method: "POST",
-      body: JSON.stringify({ identifier, code }),
+      body: JSON.stringify({ current_password, new_password }),
     }),
   me: () => req<Me>("/auth/me"),
   setLanguage: (language: string) =>
@@ -88,7 +89,14 @@ export const api = {
   },
 };
 
-export type Me = { id: string; role: string; language: string; corporate_email: string };
+export type Me = {
+  id: string;
+  role: string;
+  language: string;
+  corporate_email: string;
+  username: string | null;
+  email_verified: boolean;
+};
 export type JobBody = {
   company_name: string;
   title: string;

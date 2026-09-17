@@ -9,6 +9,10 @@ from typing import Annotated
 from urllib.parse import parse_qsl
 
 import jwt
+from argon2 import PasswordHasher
+# InvalidHashError `ValueError` dan meros oladi, `Argon2Error` dan EMAS — uni
+# alohida ushlash shart, aks holda bazadagi buzuq xesh login'ni 500 qiladi.
+from argon2.exceptions import Argon2Error, InvalidHashError
 from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
@@ -18,6 +22,31 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.models.enums import UserRole
 from app.models.user import User
+
+# ── Parollar (Argon2id) ─────────────────────────────────────────────────────
+# DIQQAT: bu funksiyalar ataylab SEKIN va CPU'ni band qiladi (~50–100 ms).
+# Asinxron handlerdan TO'G'RIDAN-TO'G'RI chaqirmang — `run_in_threadpool` bilan
+# o'rang, aks holda event loop bloklanadi.
+
+_ph = PasswordHasher()
+# Foydalanuvchi topilmaganda ham xuddi shuncha vaqt sarflash uchun (timing oracle
+# orqali hisob mavjudligini aniqlashning oldini oladi).
+_DUMMY_HASH = _ph.hash("ttpu-dummy-password-for-constant-time-login")
+
+
+def hash_password(password: str) -> str:
+    return _ph.hash(password)
+
+
+def verify_password(password: str, hashed: str | None) -> bool:
+    """Parolni tekshiradi. `hashed` None bo'lsa ham SOXTA xesh bilan bir xil
+    hisoblash bajariladi — javob vaqti hisob mavjudligini oshkor qilmaydi."""
+    try:
+        _ph.verify(hashed or _DUMMY_HASH, password)
+        return hashed is not None
+    except (Argon2Error, InvalidHashError):
+        return False
+
 
 # ── JWT ─────────────────────────────────────────────────────────────────────
 

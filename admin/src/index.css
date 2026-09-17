@@ -1,12 +1,75 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap");
 @import "tailwindcss";
 
-:root {
-  color-scheme: light;
+@theme {
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  /* Turin (TTPU) institutional blue — core = turin.uz #003576 */
+  --color-brand-50: #e7eef7;
+  --color-brand-100: #c4d7ea;
+  --color-brand-200: #93b3d5;
+  --color-brand-300: #5e8bbd;
+  --color-brand-400: #316aa6;
+  --color-brand-500: #12508f;
+  --color-brand-600: #003576;
+  --color-brand-700: #002c62;
+  --color-brand-800: #00224c;
+  --color-brand-900: #001835;
+
+  /* Turin action accent — turin.uz #ff7c11 (links, key CTAs, chrome rule) */
+  --color-accent-400: #ff9540;
+  --color-accent-500: #ff7c11;
+  --color-accent-600: #e06806;
+
+  --color-ink: #141b24;
+  --color-muted: #5b6b7f;
+  --color-line: #e3e8ef;
+  --color-surface: #ffffff;
+  --color-canvas: #f3f6fb;
+
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --shadow-card: 0 1px 2px 0 rgb(15 23 42 / 0.04), 0 1px 3px 0 rgb(15 23 42 / 0.08);
+  --shadow-pop: 0 10px 30px -12px rgb(15 23 42 / 0.25);
 }
 
-body {
-  margin: 0;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  background: #f6f7f9;
-  color: #0f172a;
+@layer base {
+  /* Tailwind v4 defaults `border`/`divide` to currentColor — restore a sane line color globally. */
+  *,
+  ::before,
+  ::after {
+    border-color: var(--color-line);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: var(--color-brand-200);
+  }
+}
+
+/* Slim, unobtrusive scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
 }

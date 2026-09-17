@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     # Umumiy
     PROJECT_NAME: str = "TTPU Talabalar Bandligi Tizimi"
     ENVIRONMENT: Literal["development", "staging", "production"] = "development"
-    DEBUG: bool = False  # True bo'lganda OTP statik test kodiga tushadi (pastga qarang)
+    DEBUG: bool = False  # batafsil log + SQL echo. production bilan birga RUXSAT ETILMAYDI
     API_V1_PREFIX: str = "/api/v1"
     # NoDecode: pydantic-settings JSON-dekod qilmasin — vergul bilan ajratilgan
     # qatorni quyidagi validator o'zi bo'ladi.
@@ -35,17 +35,38 @@ class Settings(BaseSettings):
 
     # Telegram
     TELEGRAM_BOT_TOKEN: str
-    TELEGRAM_OTP_TTL_SECONDS: int = 300
+    # Deep-link quriladigan bot username'i (@ siz). Bo'sh bo'lsa faqat token qaytadi.
+    TELEGRAM_BOT_USERNAME: str = ""
+    # Web'da olingan bir martalik bog'lash tokeni shuncha yashaydi
+    TELEGRAM_LINK_TTL_SECONDS: int = 600
     # Bot jarayoni backend API'ga shu manzil orqali murojaat qiladi (compose: api xizmati)
     BACKEND_INTERNAL_URL: str = "http://api:8000"
 
-    # OTP — DEBUG=True *va* ENVIRONMENT=development bo'lganda generatsiya o'rniga
-    # shu kod ishlatiladi (staging/prod'da hech qachon)
-    OTP_DEV_STATIC_CODE: str = "111111"
-    OTP_MAX_ATTEMPTS: int = 5          # noto'g'ri kod urinishlari -> kod bekor
-    OTP_REQUEST_COOLDOWN_SECONDS: int = 30  # bir identifikator uchun so'rovlar orasidagi minimal vaqt
-    # @turin.uz bo'lmagan foydalanuvchi OTP tasdiqlagach avtomatik profil ochiladimi
+    # Talaba self-registration faqat shu domendagi pochta bilan
     ALLOWED_EMAIL_DOMAIN: str = "turin.uz"
+
+    # ── Parol autentifikatsiyasi ────────────────────────────────────────────
+    PASSWORD_MIN_LENGTH: int = 8
+    # Parolni brute-force qilishga qarshi. Qulf kaliti (identifikator + IP):
+    # faqat identifikator bo'yicha qulflash begona odamga istalgan hisobni
+    # cheksiz bloklash imkonini berardi.
+    LOGIN_MAX_ATTEMPTS: int = 10
+    LOGIN_LOCKOUT_SECONDS: int = 900
+
+    # Email tasdiqlash havolasi amal qilish muddati
+    EMAIL_VERIFY_TTL_HOURS: int = 24
+    # Tasdiqlash/bog'lash havolalari shu manzil asosida quriladi (frontend origin'i)
+    PUBLIC_BASE_URL: str = "http://localhost:8080"
+
+    # ── SMTP (tasdiqlash xatlari) ───────────────────────────────────────────
+    # SMTP_HOST bo'sh bo'lsa xat YUBORILMAYDI. development'da havola logga yoziladi;
+    # production'da esa ilova umuman ko'tarilmaydi (get_settings tekshiradi).
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = "TTPU Karyera markazi <no-reply@turin.uz>"
+    SMTP_STARTTLS: bool = True
 
     # Fayl yuklash — Telegram bot yuklab olish limiti bilan bir xil (kanaldan qat'i nazar)
     MAX_UPLOAD_MB: int = 20
@@ -133,6 +154,10 @@ def get_settings() -> Settings:
     s = Settings()  # type: ignore[call-arg]
     if s.is_production and s.DEBUG:
         raise RuntimeError("ENVIRONMENT=production bilan DEBUG=true — ruxsat etilmaydi")
+    if s.is_production and not s.SMTP_HOST:
+        # SMTP'siz tasdiqlash havolasi hech kimga yetmaydi -> talaba ro'yxatdan
+        # o'ta olmaydi. Jim ishlagandan ko'ra tez yiqilgan yaxshi.
+        raise RuntimeError("ENVIRONMENT=production da SMTP_HOST majburiy")
     return s
 
 

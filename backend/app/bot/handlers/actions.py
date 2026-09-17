@@ -18,6 +18,7 @@ from app.core.config import settings
 _CHAT_WINDOW = settings.CHAT_HISTORY_LIMIT * 2  # user+model juftliklari
 
 router = Router(name="actions")
+router.message.filter(F.chat.type == "private")  # guruhlarda javob bermaydi
 
 _DOC_LABELS = {
     "LANGUAGE_CERTIFICATE": "Til sertifikati",

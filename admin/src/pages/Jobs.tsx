@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { api, ApiError, CEFR, DEPARTMENTS, JOB_STATUSES, type JobBody } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
+import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -48,12 +49,13 @@ export function Jobs() {
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-4 px-4 py-6">
+    <div className="space-y-4">
+      <PageHeader title={t("nav.jobs")} />
       <Card>
         <CardHeader>
           <CardTitle>{t("jobs.new")}</CardTitle>
         </CardHeader>
-        <CardContent className="grid grid-cols-2 gap-3">
+        <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <Label>{t("jobs.company")}</Label>
             <Input value={f.company_name} onChange={(e) => set({ company_name: e.target.value })} />
@@ -119,8 +121,10 @@ export function Jobs() {
         </CardContent>
       </Card>
 
-      <h2 className="text-lg font-semibold">{t("jobs.title")}</h2>
-      {loading && <p className="text-sm text-slate-500">{t("common.loading")}</p>}
+      <h2 className="pt-2 text-sm font-semibold uppercase tracking-wide text-muted">
+        {t("jobs.title")}
+      </h2>
+      {loading && <p className="text-sm text-muted">{t("common.loading")}</p>}
       {data?.map((j) => (
         <Card key={j.id}>
           <CardContent className="flex flex-wrap items-center gap-3 py-3">

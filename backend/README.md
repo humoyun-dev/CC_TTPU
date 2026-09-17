@@ -31,6 +31,20 @@ app/
 
 ## Ishga tushirish
 
+**Standart yo'l — bitta konteyner** (repo ildizidan; butun stek: PG+pgvector,
+Redis, MinIO, API, worker, bot, nginx + ikkala SPA):
+
+```bash
+cd ..
+cp .env.example .env
+docker compose up -d --build
+# Talaba:  http://localhost:8080/        Admin: http://localhost:8080/admin/
+```
+
+Tafsilot: [`docs/deployment.md`](../docs/deployment.md).
+
+**Ko'p konteynerli DEV varianti** (jonli qayta yuklash kerak bo'lganda):
+
 ```bash
 cp .env.example .env          # qiymatlarni to'ldiring (GEMINI_API_KEY, ...)
 docker compose up -d db redis minio
@@ -39,6 +53,10 @@ docker compose up api worker bot
 # API:            http://localhost:8000/api/v1/openapi.json
 # MinIO console:   http://localhost:9001
 ```
+
+> `minio/minio` Docker Hub'dan o'chirilgan va `dl.min.io` 410 qaytaradi — bu
+> compose toza mashinada `minio` xizmatida yiqiladi. Bitta konteynerli variant
+> `quay.io/minio/minio` dan pin qilingan relizni ishlatadi.
 
 Migratsiya (lokal):
 
@@ -75,4 +93,4 @@ alembic revision -m "..."     # yangi migratsiya (autogenerate uchun modellarni 
   confidence → DB → Telegram bildirishnoma.
 - **Path B** — `workers/shortlisting_tasks.py`: SQL filtr → pgvector → LLM ball →
   `applications`.
-- OTP oqimi (Redis), audit log jadvali, notification service, dossier PDF.
+- «Parolni unutdim» oqimi (tokenlar infratuzilmasi `core/tokens.py` da tayyor).

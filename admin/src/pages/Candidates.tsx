@@ -3,6 +3,7 @@ import { useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { api, ApiError } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
+import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, CardContent } from "@/components/ui/card";
 
@@ -38,20 +39,26 @@ export function Candidates() {
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-3 px-4 py-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 className="flex-1 text-lg font-semibold">{t("candidates.title")}</h2>
-        <Button size="sm" onClick={run} disabled={busy}>
-          {t("candidates.run")}
-        </Button>
-        <Button size="sm" variant="outline" onClick={dossier}>
-          {t("jobs.dossier")}
-        </Button>
-      </div>
-      {msg && <p className="text-xs text-slate-500">{msg}</p>}
-      {loading && <p className="text-sm text-slate-500">{t("common.loading")}</p>}
+    <div className="space-y-4">
+      <PageHeader
+        title={t("candidates.title")}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={run} disabled={busy}>
+              {t("candidates.run")}
+            </Button>
+            <Button size="sm" variant="outline" onClick={dossier}>
+              {t("jobs.dossier")}
+            </Button>
+          </div>
+        }
+      />
+      {msg && <p className="text-xs text-muted">{msg}</p>}
+      {loading && <p className="text-sm text-muted">{t("common.loading")}</p>}
       {!loading && (data?.length ?? 0) === 0 && (
-        <p className="text-sm text-slate-400">{t("candidates.empty")}</p>
+        <p className="rounded-xl border border-dashed border-line bg-surface/50 p-8 text-center text-sm text-muted">
+          {t("candidates.empty")}
+        </p>
       )}
       {data?.map((c, i) => (
         <Card key={c.application_id}>

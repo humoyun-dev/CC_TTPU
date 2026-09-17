@@ -1,8 +1,11 @@
 """Bot -> backend API mijozi.
 
 Bot foydalanuvchi nomidan ish qiladi: `Authorization: Bearer <TELEGRAM_BOT_TOKEN>`
-+ `X-Telegram-Id: <id>` (core.security.get_acting_user). OTP oqimi bunga
-muhtoj emas (hali bog'lanmagan).
++ `X-Telegram-Id: <id>` (core.security.get_acting_user).
+
+Bog'lash oqimi bundan farq qiladi: hisob hali bog'lanmagan, shuning uchun
+`link_telegram` faqat bot-service krediti bilan boradi (X-Telegram-Id yo'q) va
+foydalanuvchini web'da olingan bir martalik token aniqlaydi.
 """
 from __future__ import annotations
 
@@ -13,11 +16,12 @@ from app.core.config import settings
 _BASE = f"{settings.BACKEND_INTERNAL_URL.rstrip('/')}{settings.API_V1_PREFIX}"
 
 
+def _bot_headers() -> dict[str, str]:
+    return {"Authorization": f"Bearer {settings.TELEGRAM_BOT_TOKEN}"}
+
+
 def _svc_headers(telegram_id: int) -> dict[str, str]:
-    return {
-        "Authorization": f"Bearer {settings.TELEGRAM_BOT_TOKEN}",
-        "X-Telegram-Id": str(telegram_id),
-    }
+    return {**_bot_headers(), "X-Telegram-Id": str(telegram_id)}
 
 
 class BackendError(Exception):
@@ -38,17 +42,16 @@ async def _request(method: str, path: str, *, headers=None, **kw):
     return r
 
 
-# ── OTP (bog'lanmagan foydalanuvchi) ──────────────────────────────────────
+# ── Hisobni bog'lash (hali bog'lanmagan foydalanuvchi) ────────────────────
 
-async def otp_request(identifier: str) -> None:
-    await _request("POST", "/auth/otp/request", json={"identifier": identifier})
-
-
-async def otp_verify(identifier: str, code: str, telegram_id: int) -> dict:
+async def link_telegram(token: str, telegram_id: int) -> dict:
+    """Web'da olingan bir martalik tokenni ishlatib Telegram ID ni bog'laydi.
+    Parol bot orqali HECH QACHON so'ralmaydi — chat tarixida qolmasligi uchun."""
     r = await _request(
         "POST",
-        "/auth/otp/verify",
-        json={"identifier": identifier, "code": code, "telegram_id": telegram_id},
+        "/auth/telegram/link/consume",
+        headers=_bot_headers(),
+        json={"token": token, "telegram_id": telegram_id},
     )
     return r.json()
 

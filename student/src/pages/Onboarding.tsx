@@ -4,7 +4,7 @@ import { api, ApiError, DEPARTMENTS, type OnboardingBody } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 
 export function Onboarding() {
   const { t } = useTranslation();
@@ -38,12 +38,20 @@ export function Onboarding() {
   };
 
   return (
-    <div className="mx-auto max-w-lg px-4 py-6">
+    <div className="mx-auto max-w-lg px-4 py-10">
+      <div className="mb-5 flex items-center gap-3">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white p-1 shadow-sm ring-1 ring-black/5">
+          <img src="/logo-mark.png" alt="TTPU" className="h-full w-full object-contain" />
+        </span>
+        <div>
+          <h1 className="text-lg font-semibold tracking-tight text-ink">
+            {t("onboarding.title")}
+          </h1>
+          <p className="text-sm text-muted">TTPU · Talabalar bandligi</p>
+        </div>
+      </div>
       <Card>
-        <CardHeader>
-          <CardTitle>{t("onboarding.title")}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
+        <CardContent className="space-y-3 pt-5">
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label>{t("onboarding.firstName")}</Label>

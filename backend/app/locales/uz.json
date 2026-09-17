@@ -1,11 +1,6 @@
 {
-  "otp.sent": "Tasdiqlash kodi yuborildi.",
-  "otp.message": "TTPU tizimiga kirish kodi: {code}. Amal qilish muddati: {minutes} daqiqa.",
-  "otp.invalid": "Kod noto'g'ri yoki muddati o'tgan.",
-  "auth.identifier_invalid": "Faqat @turin.uz korporativ pochta yoki talaba ID raqami qabul qilinadi.",
   "auth.telegram_not_linked": "Telegram hisobi tizimга bog'lanmagan. Avval OTP orqali kiring.",
   "auth.telegram_no_user_id": "Telegram ma'lumotlarida foydalanuvchi ID topilmadi.",
-  "auth.student_id_unknown": "Bunday talaba ID raqami tizimda yo'q. Korporativ pochtangiz orqali kiring.",
   "user.inactive": "Foydalanuvchi hisobi faol emas.",
   "user.not_found": "Foydalanuvchi topilmadi.",
   "doctype.LANGUAGE_CERTIFICATE": "til sertifikati",
@@ -19,5 +14,15 @@
   "verify.low_confidence": "Hujjat sifati past yoki ishonch darajasi yetarli emas.",
   "verify.ai_error": "AI tekshiruvi vaqtincha ishlamadi — mas'ul xodim qo'lda ko'rib chiqadi.",
   "assistant.unavailable": "AI yordamchi vaqtincha ishlamayapti. Birozdan so'ng qayta urinib ko'ring.",
-  "verify.internal_error": "Ichki xatolik yuz berdi — mas'ul xodim qo'lda ko'rib chiqadi."
+  "verify.internal_error": "Ichki xatolik yuz berdi — mas'ul xodim qo'lda ko'rib chiqadi.",
+  "auth.email_domain_invalid": "Faqat @turin.uz korporativ pochtangiz qabul qilinadi.",
+  "auth.register_accepted": "Agar bu pochta tizimda ro'yxatdan o'tishga yaroqli bo'lsa, tasdiqlash havolasi yuborildi.",
+  "auth.verify_token_invalid": "Tasdiqlash havolasi yaroqsiz yoki muddati o'tgan.",
+  "auth.credentials_invalid": "Login yoki parol noto'g'ri.",
+  "auth.too_many_attempts": "Juda ko'p urinish. Birozdan so'ng qayta urinib ko'ring.",
+  "auth.email_not_verified": "Pochtangiz tasdiqlanmagan. Xatdagi havolani bosing.",
+  "auth.link_token_invalid": "Bog'lash havolasi yaroqsiz yoki muddati o'tgan.",
+  "auth.telegram_taken": "Bu Telegram hisobi boshqa profilga bog'langan.",
+  "email.verify_subject": "TTPU — pochtangizni tasdiqlang",
+  "email.verify_body": "Assalomu alaykum!\n\nTTPU Talabalar Bandligi tizimida ro'yxatdan o'tganingiz uchun rahmat.\nPochtangizni tasdiqlash uchun quyidagi havolani oching:\n\n{link}\n\nHavola {hours} soat davomida amal qiladi.\nAgar siz ro'yxatdan o'tmagan bo'lsangiz, bu xatga e'tibor bermang.\n\nTTPU Karyera markazi"
 }

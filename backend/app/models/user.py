@@ -16,6 +16,13 @@ class User(UUIDMixin, TimestampMixin, Base):
     __tablename__ = "users"
 
     corporate_email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    # Xodim/administrator login nomi (talabalarda odatda NULL — ular pochta bilan kiradi).
+    username: Mapped[str | None] = mapped_column(String(50), unique=True)
+    # Argon2id xesh. NULL = parol o'rnatilmagan -> KIRISH MUMKIN EMAS.
+    password_hash: Mapped[str | None] = mapped_column(String(255))
+    email_verified: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     telegram_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
     role: Mapped[UserRole] = mapped_column(
         Enum(UserRole, name="user_role", create_type=False,

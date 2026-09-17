@@ -1,16 +1,20 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
+import { useAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export function Profile() {
   const { t } = useTranslation();
+  const { me, refresh } = useAuth();
   const { data: p, loading, reload } = useApi(() => api.profile(), []);
   const [name, setName] = useState("");
   const [level, setLevel] = useState("");
+  const [tgLink, setTgLink] = useState("");
+  const [tgErr, setTgErr] = useState("");
 
   if (loading) return <p className="p-6 text-sm text-slate-500">{t("common.loading")}</p>;
   if (!p) return <p className="p-6 text-sm text-red-600">{t("common.error")}</p>;
@@ -23,8 +27,30 @@ export function Profile() {
     await reload();
   };
 
+  // Bir martalik deep-link. Parol Telegramga HECH QACHON yuborilmaydi —
+  // foydalanuvchi shu havolani ochadi, bot tokenni ishlatadi.
+  const linkTelegram = async () => {
+    setTgErr("");
+    try {
+      const r = await api.telegramLink();
+      // deep_link bo'sh = serverda TELEGRAM_BOT_USERNAME sozlanmagan. Jim
+      // qolsak tugma hech narsa qilmaydigandek ko'rinardi.
+      if (!r.deep_link) {
+        setTgErr(t("profile.telegramNotConfigured"));
+        return;
+      }
+      setTgLink(r.deep_link);
+      const tg = (window as { Telegram?: { WebApp?: { openTelegramLink?: (u: string) => void } } })
+        .Telegram?.WebApp;
+      if (r.deep_link && tg?.openTelegramLink) tg.openTelegramLink(r.deep_link);
+      await refresh();
+    } catch (e) {
+      setTgErr(e instanceof ApiError ? e.message : t("common.error"));
+    }
+  };
+
   return (
-    <div className="mx-auto max-w-lg space-y-4 px-4 py-6">
+    <div className="space-y-4">
       <Card>
         <CardHeader>
           <CardTitle>{t("profile.title")}</CardTitle>
@@ -43,6 +69,40 @@ export function Profile() {
             {t("profile.languageLevel")}: {p.language_level ?? "—"}
           </div>
           {p.bio && <p className="pt-1 text-slate-700">{p.bio}</p>}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("profile.telegram")}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2 text-sm">
+          {me?.telegram_id ? (
+            <p className="text-slate-600">
+              {t("profile.telegramLinked")}{" "}
+              <span className="font-medium text-ink">#{me.telegram_id}</span>
+            </p>
+          ) : (
+            <>
+              <p className="text-slate-600">{t("profile.telegramHint")}</p>
+              <Button size="sm" onClick={linkTelegram}>
+                {t("profile.linkTelegram")}
+              </Button>
+              {tgLink && (
+                <p className="break-all text-xs">
+                  <a
+                    href={tgLink}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-medium text-brand-700 hover:underline"
+                  >
+                    {tgLink}
+                  </a>
+                </p>
+              )}
+              {tgErr && <p className="text-xs text-red-600">{tgErr}</p>}
+            </>
+          )}
         </CardContent>
       </Card>
 

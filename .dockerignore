@@ -1,0 +1,28 @@
+# Build konteksti — 273 MB dan ~5 MB gacha.
+# .env FAYLLARI ATAYLAB TASHLANADI: sirlar image ichiga kirmasin (runtime'da env_file orqali).
+
+**/node_modules/
+**/dist/
+**/.vite/
+
+**/__pycache__/
+**/*.py[cod]
+**/.venv/
+**/venv/
+**/.pytest_cache/
+**/.ruff_cache/
+**/.mypy_cache/
+
+.git/
+.gitignore
+**/.env
+**/.env.local
+!**/.env.example
+
+documents/
+repomix-output.xml
+**/*.log
+.DS_Store
+.idea/
+.vscode/
+.claude/

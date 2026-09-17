@@ -1,65 +1,54 @@
-import { NavLink, Navigate, Route, HashRouter, Routes } from "react-router-dom";
+import { Navigate, Route, HashRouter, Routes } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { AuthProvider, useAuth } from "@/lib/auth";
-import { LangSwitcher } from "@/components/LangSwitcher";
-import { Button } from "@/components/ui/button";
+import { AppShell } from "@/components/AppShell";
 import { Login } from "@/pages/Login";
 import { Jobs } from "@/pages/Jobs";
 import { Pipeline } from "@/pages/Pipeline";
 import { Candidates } from "@/pages/Candidates";
 import { Review } from "@/pages/Review";
 
-function Nav() {
-  const { t } = useTranslation();
-  const { logout } = useAuth();
-  const items = [
-    ["/pipeline", t("nav.pipeline")],
-    ["/jobs", t("nav.jobs")],
-    ["/review", t("nav.review")],
-  ];
-  return (
-    <header className="sticky top-0 z-10 flex h-14 items-center gap-3 border-b bg-white px-4">
-      <span className="font-semibold">TTPU · Admin</span>
-      <nav className="flex flex-1 gap-1 text-sm">
-        {items.map(([to, label]) => (
-          <NavLink
-            key={to}
-            to={to}
-            className={({ isActive }) =>
-              "rounded px-2 py-1 " +
-              (isActive ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100")
-            }
-          >
-            {label}
-          </NavLink>
-        ))}
-      </nav>
-      <LangSwitcher />
-      <Button size="sm" variant="ghost" onClick={logout}>
-        {t("nav.logout")}
-      </Button>
-    </header>
-  );
-}
-
 function Shell() {
-  const { me, loading } = useAuth();
+  const { me, loading, logout } = useAuth();
   const { t } = useTranslation();
-  if (loading) return <p className="p-6 text-sm text-slate-500">{t("common.loading")}</p>;
+
+  if (loading)
+    return (
+      <div className="grid min-h-dvh place-items-center text-sm text-muted">
+        {t("common.loading")}
+      </div>
+    );
   if (!me) return <Login />;
+
+  // Backend har bir /admin/* yo'lini `require_roles` bilan qo'riqlaydi, lekin UI
+  // buni tekshirmasa talaba krediti bilan bo'sh "boshqaruv paneli" ochilib,
+  // hamma so'rov 403 bo'lardi — chalkash va noto'g'ri signal.
+  if (me.role !== "PLACEMENT_OFFICER" && me.role !== "SUPER_ADMIN") {
+    return (
+      <div className="grid min-h-dvh place-items-center bg-brand-900 px-4">
+        <div className="max-w-sm rounded-xl border border-line bg-surface p-6 text-center">
+          <p className="text-sm text-ink">{t("login.notStaff")}</p>
+          <button
+            onClick={logout}
+            className="mt-4 text-xs font-medium text-brand-700 hover:underline"
+          >
+            {t("nav.logout")}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <>
-      <Nav />
-      <main>
-        <Routes>
-          <Route path="/pipeline" element={<Pipeline />} />
-          <Route path="/jobs" element={<Jobs />} />
-          <Route path="/jobs/:jobId/candidates" element={<Candidates />} />
-          <Route path="/review" element={<Review />} />
-          <Route path="*" element={<Navigate to="/pipeline" replace />} />
-        </Routes>
-      </main>
-    </>
+    <AppShell>
+      <Routes>
+        <Route path="/pipeline" element={<Pipeline />} />
+        <Route path="/jobs" element={<Jobs />} />
+        <Route path="/jobs/:jobId/candidates" element={<Candidates />} />
+        <Route path="/review" element={<Review />} />
+        <Route path="*" element={<Navigate to="/pipeline" replace />} />
+      </Routes>
+    </AppShell>
   );
 }
 

@@ -19,7 +19,6 @@ os.environ.setdefault("DEBUG", "true")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app.core import otp  # noqa: E402
 from app.core.i18n import normalize_lang, t  # noqa: E402
 from app.core.identifiers import classify_identifier  # noqa: E402
 from app.models.enums import CEFR_RANK, CEFRLevel, UserLanguage  # noqa: E402
@@ -28,14 +27,20 @@ _LOCALES = Path(__file__).resolve().parent.parent / "app" / "locales"
 
 
 def test_classify_identifier() -> None:
+    # Talaba -> korporativ pochta; xodim -> username.
     assert classify_identifier("Aziz.Karimov@turin.uz") == ("email", "aziz.karimov@turin.uz")
     assert classify_identifier("  x@TURIN.UZ ") == ("email", "x@turin.uz")
-    assert classify_identifier("AUT2100101") == ("student_id", "AUT2100101")
-    assert classify_identifier("2100101") == ("student_id", "2100101")
-    assert classify_identifier("aziz@gmail.com") is None
-    assert classify_identifier("abc") is None
-    assert classify_identifier("nodigits") is None
-    assert classify_identifier("a@b@turin.uz") is None
+    assert classify_identifier("admin") == ("username", "admin")
+    assert classify_identifier("Karyera.Officer") == ("username", "karyera.officer")
+    assert classify_identifier("super_admin-1") == ("username", "super_admin-1")
+    assert classify_identifier("aziz@gmail.com") is None       # boshqa domen
+    assert classify_identifier("a@b@turin.uz") is None          # ikkita @
+    assert classify_identifier("@turin.uz") is None             # lokal qism yo'q
+    assert classify_identifier("a") is None                     # juda qisqa
+    assert classify_identifier(".admin") is None
+    assert classify_identifier("admin.") is None
+    assert classify_identifier("ad min") is None
+    assert classify_identifier("x" * 51) is None
     assert classify_identifier("") is None
 
 
@@ -48,9 +53,9 @@ def test_i18n_lang_normalize() -> None:
 
 
 def test_i18n_lookup_and_fallback() -> None:
-    assert t("otp.sent", "en") == "Verification code sent."
-    assert t("otp.sent", "ru") == "Код подтверждения отправлен."
-    assert t("otp.message", "uz", code="123456", minutes=5).endswith("5 daqiqa.")
+    assert t("auth.credentials_invalid", "en") == "Invalid login or password."
+    assert t("auth.credentials_invalid", "ru") == "Неверный логин или пароль."
+    assert "https://x/verify" in t("email.verify_body", "uz", link="https://x/verify", hours=24)
     assert t("no.such.key", "en") == "no.such.key"  # jim tushmaydi
 
 
@@ -63,9 +68,17 @@ def test_locale_files_have_identical_keys() -> None:
     assert catalogs["uz"] == catalogs["ru"] == catalogs["en"], "tarjima kalitlari mos emas"
 
 
-def test_otp_code_debug_static() -> None:
-    # DEBUG=true (yuqorida o'rnatildi) → statik kod
-    assert otp.generate_code() == "111111"
+def test_password_hash_roundtrip() -> None:
+    from app.core.security import hash_password, verify_password
+
+    h = hash_password("to'g'ri-parol-123")
+    assert h != "to'g'ri-parol-123" and h.startswith("$argon2")
+    assert verify_password("to'g'ri-parol-123", h) is True
+    assert verify_password("boshqa-parol", h) is False
+    # Parolsiz hisob kira olmaydi — lekin soxta xesh bilan baribir hisoblash bajariladi
+    # (javob vaqti hisob mavjudligini oshkor qilmasin).
+    assert verify_password("nimadir", None) is False
+    assert verify_password("nimadir", "buzuq-xesh") is False
 
 
 def test_cefr_rank_monotonic() -> None:

@@ -5,9 +5,7 @@
   "nav.review": "Hujjat auditi",
   "nav.logout": "Chiqish",
   "login.title": "Mas'ul xodim kirishi",
-  "login.identifier": "@turin.uz pochta",
-  "login.sendCode": "Kod yuborish",
-  "login.code": "Tasdiqlash kodi",
+  "login.identifier": "Login (username)",
   "login.verify": "Kirish",
   "jobs.title": "Vakansiyalar",
   "jobs.new": "Yangi vakansiya",
@@ -45,5 +43,7 @@
   "common.loading": "Yuklanmoqda...",
   "common.error": "Xatolik yuz berdi",
   "common.save": "Saqlash",
-  "common.cancel": "Bekor qilish"
+  "common.cancel": "Bekor qilish",
+  "login.password": "Parol",
+  "login.notStaff": "Bu hisobda boshqaruv paneliga ruxsat yo'q. Talaba portali — asosiy sahifada."
 }

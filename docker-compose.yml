@@ -1,0 +1,40 @@
+# TTPU — butun tizim BITTA konteynerda (loyihaning standart ishga tushirish yo'li).
+#
+#   cp .env.example .env     # sirlarni to'ldiring
+#   docker compose up -d --build
+#
+#   Talaba portali : http://localhost:8080/
+#   Admin panel    : http://localhost:8080/admin/
+#   API            : http://localhost:8080/api/v1/openapi.json
+#
+# Ko'p konteynerli DEV varianti hamon `backend/docker-compose.yml` da turibdi
+# (alohida db/redis/minio/api/worker/bot/gateway — jonli qayta yuklash uchun).
+
+name: ttpu
+
+services:
+  ttpu:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ttpu-allinone:latest
+    container_name: ttpu
+    env_file: .env
+    ports:
+      # Yagona ochiq port. Postgres/Redis/MinIO faqat konteyner ichida.
+      - "8080:80"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+    restart: unless-stopped
+    stop_grace_period: 45s
+
+volumes:
+  pg-data:
+  minio-data:

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, ApiError, type ChatTurn } from "@/lib/api";
+import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -35,29 +36,33 @@ export function Assistant() {
   };
 
   return (
-    <div className="mx-auto flex h-[calc(100vh-3.5rem)] max-w-2xl flex-col px-4 py-4">
-      <div className="mb-3 flex items-center gap-2">
-        <h2 className="flex-1 text-lg font-semibold">{t("assistant.title")}</h2>
-        {(["career", "interview"] as const).map((m) => (
-          <Button
-            key={m}
-            size="sm"
-            variant={mode === m ? "default" : "outline"}
-            onClick={() => setMode(m)}
-          >
-            {t(`assistant.${m}`)}
-          </Button>
-        ))}
-      </div>
-      <div className="flex-1 space-y-2 overflow-y-auto rounded-lg border bg-white p-3">
+    <div className="flex h-[calc(100dvh-9rem)] min-h-[26rem] flex-col md:h-[calc(100dvh-8rem)]">
+      <PageHeader
+        title={t("assistant.title")}
+        actions={
+          <div className="flex gap-1.5">
+            {(["career", "interview"] as const).map((m) => (
+              <Button
+                key={m}
+                size="sm"
+                variant={mode === m ? "default" : "outline"}
+                onClick={() => setMode(m)}
+              >
+                {t(`assistant.${m}`)}
+              </Button>
+            ))}
+          </div>
+        }
+      />
+      <div className="flex-1 space-y-2 overflow-y-auto rounded-xl border border-line bg-surface p-4 shadow-[var(--shadow-card)]">
         {history.map((m, i) => (
           <div
             key={i}
             className={
-              "max-w-[85%] rounded-lg px-3 py-2 text-sm " +
+              "max-w-[85%] whitespace-pre-wrap rounded-2xl px-3.5 py-2 text-sm " +
               (m.role === "user"
-                ? "ml-auto bg-slate-900 text-white"
-                : "bg-slate-100 text-slate-800")
+                ? "ml-auto rounded-br-sm bg-brand-600 text-white"
+                : "rounded-bl-sm bg-slate-100 text-slate-800")
             }
           >
             {m.content}

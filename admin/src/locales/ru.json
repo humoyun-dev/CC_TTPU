@@ -5,9 +5,7 @@
   "nav.review": "Аудит документов",
   "nav.logout": "Выход",
   "login.title": "Вход для ответственного сотрудника",
-  "login.identifier": "Почта @turin.uz",
-  "login.sendCode": "Отправить код",
-  "login.code": "Код подтверждения",
+  "login.identifier": "Логин (username)",
   "login.verify": "Войти",
   "jobs.title": "Вакансии",
   "jobs.new": "Новая вакансия",
@@ -45,5 +43,7 @@
   "common.loading": "Загрузка...",
   "common.error": "Произошла ошибка",
   "common.save": "Сохранить",
-  "common.cancel": "Отмена"
+  "common.cancel": "Отмена",
+  "login.password": "Пароль",
+  "login.notStaff": "У этого аккаунта нет доступа к панели. Портал студента — на главной."
 }

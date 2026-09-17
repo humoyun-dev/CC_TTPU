@@ -23,13 +23,13 @@ async def _reset_loop_bound_singletons():
     # pytest-asyncio har test uchun yangi loop -> global async engine/redis
     # klient pooli eski loopga bog'lanib qoladi. Har testdan keyin tozalanadi.
     yield
-    from app.core import otp
+    from app.core import tokens
     from app.core.database import engine
 
     await engine.dispose()
-    if otp._client_singleton is not None:
-        await otp._client_singleton.aclose()
-        otp._client_singleton = None
+    if tokens._client_singleton is not None:
+        await tokens._client_singleton.aclose()
+        tokens._client_singleton = None
 
 
 # ── Faza 1: worker doimiy loop ─────────────────────────────────────────
@@ -54,46 +54,58 @@ def test_run_async_survives_repeated_calls() -> None:
         run_async(engine.dispose())
 
 
-# ── Faza 6: OTP lockout + cooldown ────────────────────────────────────
+# ── Parol autentifikatsiyasi: bir martalik tokenlar + lockout ─────────
 
 @pytest.mark.asyncio
-async def test_otp_cooldown_and_lockout() -> None:
+async def test_one_time_token_is_consumed_exactly_once() -> None:
+    """Email tasdiqlash / Telegram bog'lash havolasi qayta ishlatilmasligi kerak."""
     import uuid
 
-    from app.core import otp
+    from app.core import tokens
+
+    subject = str(uuid.uuid4())
+    token = await tokens.issue(tokens.PURPOSE_EMAIL_VERIFY, subject, ttl_seconds=60)
+    assert await tokens.consume(tokens.PURPOSE_EMAIL_VERIFY, token) == subject
+    # GETDEL atomar — ikkinchi marta yo'q
+    assert await tokens.consume(tokens.PURPOSE_EMAIL_VERIFY, token) is None
+    assert await tokens.consume(tokens.PURPOSE_EMAIL_VERIFY, "yo'q-token") is None
+    assert await tokens.consume(tokens.PURPOSE_EMAIL_VERIFY, "") is None
+
+
+@pytest.mark.asyncio
+async def test_token_purposes_are_isolated() -> None:
+    """Bog'lash tokeni pochta tasdiqlash sifatida O'TMASLIGI kerak."""
+    import uuid
+
+    from app.core import tokens
+
+    subject = str(uuid.uuid4())
+    token = await tokens.issue(tokens.PURPOSE_TELEGRAM_LINK, subject, ttl_seconds=60)
+    assert await tokens.consume(tokens.PURPOSE_EMAIL_VERIFY, token) is None
+    assert await tokens.consume(tokens.PURPOSE_TELEGRAM_LINK, token) == subject
+
+
+@pytest.mark.asyncio
+async def test_login_lockout_after_max_attempts() -> None:
+    import uuid
+
+    from app.core import tokens
     from app.core.config import settings
 
     ident = f"m8_{uuid.uuid4().hex[:8]}@turin.uz"
-    r = otp._client()
+    r = tokens._client()
     try:
-        code = await otp.issue(ident)
-        assert code is not None
-        assert await otp.issue(ident) is None  # cooldown -> 2-so'rov None
-
-        # noto'g'ri kodni MAX marta -> kod bekor bo'ladi
-        for _ in range(settings.OTP_MAX_ATTEMPTS):
-            assert await otp.verify(ident, "000000") is False
-        assert await otp.verify(ident, code) is False  # to'g'ri kod ham endi ishlamaydi (bekor)
+        assert await tokens.is_locked(ident) is False
+        for _ in range(settings.LOGIN_MAX_ATTEMPTS - 1):
+            await tokens.record_failure(ident)
+        assert await tokens.is_locked(ident) is False
+        await tokens.record_failure(ident)
+        assert await tokens.is_locked(ident) is True
+        # Muvaffaqiyatli kirish hisoblagichni tozalaydi
+        await tokens.clear_failures(ident)
+        assert await tokens.is_locked(ident) is False
     finally:
-        await r.delete(f"otp:code:{ident}", f"otp:cd:{ident}", f"otp:fail:{ident}")
-
-
-@pytest.mark.asyncio
-async def test_otp_verify_success_clears_state() -> None:
-    import uuid
-
-    from app.core import otp
-
-    ident = f"m8ok_{uuid.uuid4().hex[:8]}@turin.uz"
-    r = otp._client()
-    try:
-        code = await otp.issue(ident)
-        assert await otp.verify(ident, "999999") is False
-        assert await otp.verify(ident, code) is True
-        assert await otp.verify(ident, code) is False  # bir marталик
-        assert await r.get(f"otp:fail:{ident}") is None
-    finally:
-        await r.delete(f"otp:code:{ident}", f"otp:cd:{ident}", f"otp:fail:{ident}")
+        await r.delete(f"login:fail:{ident}")
 
 
 if __name__ == "__main__":

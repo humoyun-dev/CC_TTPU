@@ -43,20 +43,39 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   // auth
-  otpRequest: (identifier: string) =>
-    req<{ detail: string }>("/auth/otp/request", {
+  register: (email: string, password: string, language?: string) =>
+    req<{ detail: string }>("/auth/register", {
       method: "POST",
-      body: JSON.stringify({ identifier }),
+      body: JSON.stringify({ email, password, language }),
     }),
-  otpVerify: (identifier: string, code: string, language?: string) =>
-    req<{ access_token: string; is_new_user: boolean }>("/auth/otp/verify", {
+  resendVerification: (email: string, language?: string) =>
+    req<{ detail: string }>("/auth/resend-verification", {
       method: "POST",
-      body: JSON.stringify({ identifier, code, language }),
+      body: JSON.stringify({ email, language }),
+    }),
+  verifyEmail: (token: string) =>
+    req<{ access_token: string; is_new_user: boolean }>("/auth/verify-email", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
+  login: (identifier: string, password: string) =>
+    req<{ access_token: string; is_new_user: boolean }>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ identifier, password }),
+    }),
+  changePassword: (current_password: string, new_password: string) =>
+    req<void>("/auth/password", {
+      method: "POST",
+      body: JSON.stringify({ current_password, new_password }),
     }),
   telegramLogin: (init_data: string) =>
     req<{ access_token: string }>("/auth/telegram", {
       method: "POST",
       body: JSON.stringify({ init_data }),
+    }),
+  telegramLink: () =>
+    req<{ token: string; deep_link: string; expires_in: number }>("/auth/telegram/link", {
+      method: "POST",
     }),
   me: () => req<Me>("/auth/me"),
   setLanguage: (language: string) =>
@@ -105,8 +124,10 @@ export const api = {
 export type Me = {
   id: string;
   corporate_email: string;
+  username: string | null;
   role: string;
   language: string;
+  email_verified: boolean;
   telegram_id: number | null;
   has_student_profile: boolean;
 };

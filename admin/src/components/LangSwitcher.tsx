@@ -9,14 +9,16 @@ export function LangSwitcher() {
     if (token.get()) void api.setLanguage(lng.toUpperCase()).catch(() => {});
   };
   return (
-    <div className="flex gap-1 text-xs">
+    <div className="inline-flex gap-0.5 rounded-lg bg-slate-100 p-0.5 text-xs">
       {["uz", "ru", "en"].map((l) => (
         <button
           key={l}
           onClick={() => change(l)}
           className={
-            "rounded px-2 py-1 uppercase " +
-            (i18n.language === l ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600")
+            "rounded-md px-2 py-1 font-medium uppercase transition-colors " +
+            (i18n.language === l
+              ? "bg-surface text-brand-700 shadow-sm"
+              : "text-slate-500 hover:text-ink")
           }
         >
           {l}

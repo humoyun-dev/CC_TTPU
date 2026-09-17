@@ -35,7 +35,7 @@ export function Documents() {
   };
 
   return (
-    <div className="mx-auto max-w-lg space-y-4 px-4 py-6">
+    <div className="space-y-4">
       <Card>
         <CardHeader>
           <CardTitle>{t("documents.upload")}</CardTitle>
@@ -56,7 +56,7 @@ export function Documents() {
             type="file"
             accept="image/*,application/pdf"
             capture="environment"
-            className="block w-full text-sm"
+            className="block w-full rounded-lg border border-dashed border-line bg-canvas p-3 text-sm text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-brand-600 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-white hover:file:bg-brand-700"
           />
           {err && <p className="text-xs text-red-600">{err}</p>}
           <Button size="sm" onClick={upload} disabled={busy}>

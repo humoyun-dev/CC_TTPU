@@ -1,25 +1,75 @@
-"""Dev/test uchun boshlang'ich ma'lumot: 1 Placement Officer + 3 muhandis talaba.
+"""Dev/test uchun boshlang'ich ma'lumot: 2 xodim + 3 muhandis talaba.
 
 Ishga tushirish (backend/ ichida, migratsiyadan keyin):
     python -m scripts.seed
 
-Idempotent — mavjud yozuvlar corporate_email / student_id_number bo'yicha
-o'tkazib yuboriladi.
+Idempotent:
+  - mavjud yozuvlar corporate_email bo'yicha o'tkazib yuboriladi;
+  - lekin PAROLI YO'Q mavjud hisobga parol qo'yiladi (OTP -> parol migratsiyasidan
+    keyin eski hisoblar kirolmay qolmasin).
+
+Parollar muhitdan olinadi. Standart qiymat FAQAT dev uchun — prodda
+SEED_STAFF_PASSWORD / SEED_STUDENT_PASSWORD berilishi shart.
 """
 from __future__ import annotations
 
 import asyncio
+import os
 
 from sqlalchemy import select
 
+from app.core.config import settings
 from app.core.database import AsyncSessionLocal
+from app.core.security import hash_password
 from app.models.enums import CEFRLevel, DepartmentType, UserLanguage, UserRole
 from app.models.student import Student
 from app.models.user import User
 
+_DEV_DEFAULT = "ttpu-dev-parol"
+
+
+def _password(env_name: str) -> str:
+    """Seed paroli. Ikki tuzoq yopilgan:
+
+    1. `os.getenv(name, default)` YETARLI EMAS — `.env` da `SEED_STAFF_PASSWORD=`
+       ko'rinishida BO'SH qiymat berilgan bo'lsa u bo'sh satr qaytaradi va bo'sh
+       parol xeshlanadi (hisob umuman kira olmaydi).
+    2. Dev standartiga JIM tushish — o'lik xavfli. `admin`/`super` hisoblari
+       SUPER_ADMIN va PLACEMENT_OFFICER; repoda e'lon qilingan parol bilan
+       ular istalgan odamga ochiq bo'lardi. Shuning uchun development'dan
+       tashqarida qiymat MAJBURIY.
+    """
+    value = (os.getenv(env_name) or "").strip()
+    if not value:
+        if not settings.is_dev:
+            raise SystemExit(
+                f"{env_name} majburiy (ENVIRONMENT={settings.ENVIRONMENT}). "
+                "Dev standart paroli faqat development'da ishlatiladi."
+            )
+        value = _DEV_DEFAULT
+    if len(value) < settings.PASSWORD_MIN_LENGTH:
+        raise SystemExit(
+            f"{env_name}: parol kamida {settings.PASSWORD_MIN_LENGTH} belgi bo'lishi kerak"
+        )
+    return value
+
+
+STAFF_PASSWORD = _password("SEED_STAFF_PASSWORD")
+STUDENT_PASSWORD = _password("SEED_STUDENT_PASSWORD")
+
 STAFF = [
-    {"corporate_email": "admin@turin.uz", "language": UserLanguage.UZ, "role": UserRole.PLACEMENT_OFFICER},
-    {"corporate_email": "super@turin.uz", "language": UserLanguage.UZ, "role": UserRole.SUPER_ADMIN},
+    {
+        "corporate_email": "admin@turin.uz",
+        "username": "admin",
+        "language": UserLanguage.UZ,
+        "role": UserRole.PLACEMENT_OFFICER,
+    },
+    {
+        "corporate_email": "super@turin.uz",
+        "username": "super",
+        "language": UserLanguage.UZ,
+        "role": UserRole.SUPER_ADMIN,
+    },
 ]
 
 STUDENTS = [
@@ -69,24 +119,53 @@ async def _get_user(db, email: str) -> User | None:
 
 
 async def main() -> None:
-    created, skipped = 0, 0
+    created, skipped, repaired = 0, 0, 0
+    staff_hash = hash_password(STAFF_PASSWORD)
+    student_hash = hash_password(STUDENT_PASSWORD)
+
     async with AsyncSessionLocal() as db:
         for row in STAFF:
-            if await _get_user(db, row["corporate_email"]) is None:
-                db.add(User(is_active=True, **row))
+            user = await _get_user(db, row["corporate_email"])
+            if user is None:
+                db.add(
+                    User(is_active=True, email_verified=True, password_hash=staff_hash, **row)
+                )
                 created += 1
-            else:
-                skipped += 1
+                continue
+            # Eski (OTP davridagi) hisob — yetishmayotgan maydonlarni to'ldiramiz.
+            changed = False
+            if not user.password_hash:
+                user.password_hash = staff_hash
+                changed = True
+            if not user.username:
+                user.username = row["username"]
+                changed = True
+            if not user.email_verified:
+                user.email_verified = True
+                changed = True
+            repaired += changed
+            skipped += not changed
 
         for row in STUDENTS:
-            if await _get_user(db, row["corporate_email"]) is not None:
-                skipped += 1
+            user = await _get_user(db, row["corporate_email"])
+            if user is not None:
+                changed = False
+                if not user.password_hash:
+                    user.password_hash = student_hash
+                    changed = True
+                if not user.email_verified:
+                    user.email_verified = True
+                    changed = True
+                repaired += changed
+                skipped += not changed
                 continue
             user = User(
                 corporate_email=row["corporate_email"],
                 role=UserRole.STUDENT,
                 language=row["language"],
                 is_active=True,
+                email_verified=True,   # seed hisoblari tasdiqlangan deb hisoblanadi
+                password_hash=student_hash,
             )
             db.add(user)
             await db.flush()  # user.id
@@ -106,7 +185,14 @@ async def main() -> None:
             created += 1
 
         await db.commit()
-    print(f"seed: {created} ta yaratildi, {skipped} ta o'tkazib yuborildi")
+
+    print(f"seed: {created} ta yaratildi, {repaired} ta to'ldirildi, {skipped} ta o'tkazib yuborildi")
+    if STAFF_PASSWORD == _DEV_DEFAULT or STUDENT_PASSWORD == _DEV_DEFAULT:
+        print(
+            f"  DIQQAT: standart dev paroli ishlatildi ('{_DEV_DEFAULT}').\n"
+            "  Prodda SEED_STAFF_PASSWORD / SEED_STUDENT_PASSWORD bering."
+        )
+    print("  xodim: admin / super (username)   talaba: <pochta>@turin.uz")
 
 
 if __name__ == "__main__":

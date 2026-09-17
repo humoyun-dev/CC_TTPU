@@ -1,11 +1,6 @@
 {
-  "otp.sent": "Verification code sent.",
-  "otp.message": "Your TTPU login code: {code}. Valid for {minutes} minutes.",
-  "otp.invalid": "Invalid or expired code.",
-  "auth.identifier_invalid": "Only a @turin.uz corporate email or a student ID number is accepted.",
   "auth.telegram_not_linked": "Telegram account is not linked. Sign in via OTP first.",
   "auth.telegram_no_user_id": "No user id found in the Telegram data.",
-  "auth.student_id_unknown": "This student ID is not in the system. Sign in with your corporate email.",
   "user.inactive": "User account is not active.",
   "user.not_found": "User not found.",
   "doctype.LANGUAGE_CERTIFICATE": "language certificate",
@@ -19,5 +14,15 @@
   "verify.low_confidence": "Low document quality or insufficient confidence level.",
   "verify.ai_error": "AI check is temporarily unavailable — a placement officer will review it manually.",
   "assistant.unavailable": "The AI assistant is temporarily unavailable. Please try again later.",
-  "verify.internal_error": "An internal error occurred — a placement officer will review it manually."
+  "verify.internal_error": "An internal error occurred — a placement officer will review it manually.",
+  "auth.email_domain_invalid": "Only your @turin.uz corporate email is accepted.",
+  "auth.register_accepted": "If this address is eligible, a verification link has been sent.",
+  "auth.verify_token_invalid": "The verification link is invalid or has expired.",
+  "auth.credentials_invalid": "Invalid login or password.",
+  "auth.too_many_attempts": "Too many attempts. Please try again later.",
+  "auth.email_not_verified": "Your email is not verified. Open the link we sent you.",
+  "auth.link_token_invalid": "The linking link is invalid or has expired.",
+  "auth.telegram_taken": "This Telegram account is already linked to another profile.",
+  "email.verify_subject": "TTPU — verify your email",
+  "email.verify_body": "Hello,\n\nThanks for registering with the TTPU Student Employment System.\nOpen the link below to verify your email address:\n\n{link}\n\nThe link is valid for {hours} hours.\nIf you did not register, you can ignore this message.\n\nTTPU Career Centre"
 }

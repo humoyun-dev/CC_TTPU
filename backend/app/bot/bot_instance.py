@@ -11,6 +11,8 @@ import asyncio
 import logging
 
 from aiogram import Bot, Dispatcher
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
 
 from app.bot.handlers import actions, auth
 from app.core.config import settings
@@ -26,7 +28,12 @@ def build_dispatcher() -> Dispatcher:
 
 
 async def main() -> None:
-    bot = Bot(token=settings.TELEGRAM_BOT_TOKEN)
+    # parse_mode SHART: handlerlar <b>…</b> yuboradi, aiogram 3.7+ da standart
+    # parse_mode YO'Q — teglar foydalanuvchiga xom matn bo'lib ko'rinardi.
+    bot = Bot(
+        token=settings.TELEGRAM_BOT_TOKEN,
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+    )
     dp = build_dispatcher()
     await dp.start_polling(bot)
 
