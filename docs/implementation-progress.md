@@ -2609,6 +2609,43 @@ Tekshiruvda ikkita narsa aniqlandi:
    fayl MinIO'da qolib ketadi. Bu saqlash muddati siyosatining teshigi —
    `scripts/prune.py` faqat DB'ni tozalaydi. YOPILMAGAN.
 
+**2026-09-21, ikkinchi mashq: SHIFRLASH KALITI tekshiruvi qo'shildi.**
+
+Birinchi mashqda faqat QATORLAR sanalgan edi — bu YETARLI EMAS.
+Obyektlar `MINIO_KMS_SECRET_KEY` bilan shifrlanadi: kalit o'zgargan
+bo'lsa bucket joyida turadi, yozish ham ishlaydi, lekin ESKI
+hujjatlarning hech biri o'qilmaydi. Ya'ni "tiklandi" degan xulosa
+noto'g'ri bo'lishi mumkin edi.
+
+Dev muhitida aynan shu holat topildi: `list_objects` chaqiruvi
+`kms:InvalidCiphertextException` berdi.
+
+Uch joyda yopildi:
+
+1. `backup.sh` manifestga kalitning BARMOQ IZINI yozadi (kalitning
+   O'ZINI emas — zaxira bilan birga saqlansa, uni qo'lga kiritgan odam
+   hujjatlarni ham o'qiy olardi);
+2. `restore.sh` tiklashdan keyin barmoq izini SOLISHTIRADI va mos
+   kelmasa XATO bilan to'xtaydi;
+3. `storage.ensure_bucket()` ishga tushishda omborni O'QIB ko'radi:
+   staging/prod'da tez yiqiladi, dev'da ogohlantiradi. Busiz bu faqat
+   korxona havoladan hujjat ochmoqchi bo'lganda bilinardi — eng yomon
+   payt, eng tashqi yuzada.
+
+**Kalitni zaxira bilan BIRGA, lekin ALOHIDA joyda saqlang.** Kalitsiz
+volume arxivi foydasiz.
+
+**Yetim fayllar** endi tozalanadi:
+
+```bash
+docker compose exec -T api python -m scripts.prune --orphan-objects          # quruq ish
+docker compose exec -T api python -m scripts.prune --orphan-objects --apply  # o'chirish
+```
+
+Yo'nalish BIR TOMONLAMA: faqat omborda bor, DB'da yo'q fayllar
+o'chiriladi. Teskarisi (DB'da bor, omborda yo'q) — OGOHLANTIRISH, chunki
+u zaxiradan faqat DB tiklanganini bildirishi mumkin.
+
 Quyidagi qo'lda buyruqlar ma'lumot uchun qoldirildi:
 
 

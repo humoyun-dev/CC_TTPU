@@ -80,6 +80,57 @@ async def _run(table: str, desc: str, sql: str, days: int, apply: bool) -> None:
         print(f"{'':24} O'CHIRILDI: {res.rowcount} qator")
 
 
+async def _orphan_objects(apply: bool) -> None:
+    """Omborda bor, lekin DB'da YO'Q fayllar.
+
+    MUAMMO: hujjat qatori o'chganda (retention, talaba o'chirilishi,
+    sinov ma'lumotlarini tozalash) fayl MinIO'da QOLIB KETADI. Tekshiruvda
+    topildi: DB'da 2 ta qator, omborda 22 ta fayl.
+
+    Bu saqlash muddati siyosatining teshigi: "ma'lumot o'chirildi" deb
+    aytilgan talabaning CV'si omborda turaverardi.
+
+    YO'NALISH BIR TOMONLAMA: faqat omborda bor, DB'da yo'q fayllar
+    o'chiriladi. Teskarisi (DB'da bor, omborda yo'q) — BOSHQA muammo va
+    u yerda o'chirish EMAS, ogohlantirish kerak, chunki qator zaxiradan
+    noto'g'ri tiklanganini bildirishi mumkin.
+    """
+    from app.core import storage
+    from app.models.document import StudentDocument
+    from sqlalchemy import select
+
+    print("obyektlar ombori       yetim fayllar (DB'da qatori yo'q)")
+    try:
+        keys = set(storage.iter_object_keys())
+    except Exception as exc:  # noqa: BLE001 — ombor yo'q bo'lishi mumkin
+        print(f"{'':24} OMBOR O'QILMADI: {exc}")
+        return
+
+    async with AsyncSessionLocal() as db:
+        rows = (await db.execute(select(StudentDocument.file_path))).scalars()
+        known = {storage.object_key(p) for p in rows}
+
+    orphans = sorted(keys - known)
+    missing = len(known - keys)
+    print(f"{'':24} omborda {len(keys)}, DB'da {len(known)}, yetim {len(orphans)}")
+    if missing:
+        # O'CHIRMAYMIZ va OGOHLANTIRAMIZ: bu zaxiradan noto'g'ri tiklash
+        # belgisi bo'lishi mumkin (faqat DB tiklangan, obyektlar emas).
+        print(f"{'':24} DIQQAT: {missing} ta qator uchun FAYL YO'Q")
+    if not orphans:
+        return
+    if not apply:
+        print(f"{'':24} QURUQ ISH — o'chirilmadi (--apply bering)")
+        for k in orphans[:5]:
+            print(f"{'':24}   {k}")
+        if len(orphans) > 5:
+            print(f"{'':24}   ... yana {len(orphans) - 5} ta")
+        return
+    for k in orphans:
+        storage.remove_document(k)
+    print(f"{'':24} O'CHIRILDI: {len(orphans)} fayl")
+
+
 async def main(args: argparse.Namespace) -> None:
     did = False
     if args.outbox_days is not None:
@@ -90,6 +141,9 @@ async def main(args: argparse.Namespace) -> None:
         did = True
     if args.audit_days is not None:
         await _run(*_AUDIT, args.audit_days, args.apply)
+        did = True
+    if args.orphan_objects:
+        await _orphan_objects(args.apply)
         did = True
 
     if not did:
@@ -112,6 +166,11 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--outbox-days", type=int, default=None)
     p.add_argument("--access-logs-days", type=int, default=None)
+    p.add_argument(
+        "--orphan-objects",
+        action="store_true",
+        help="omborda bor, lekin DB'da qatori yo'q fayllarni o'chirish",
+    )
     p.add_argument(
         "--audit-days",
         type=int,

@@ -53,6 +53,27 @@ echo "  zaxirada: $WAS"
 echo "  tiklandi: $NOW"
 [ "$WAS" = "$NOW" ] || { echo "XATO: qatorlar soni MOS KELMADI" >&2; exit 1; }
 
+# ── Shifrlash kaliti MOS KELADIMI ───────────────────────────────────────
+# Qatorlar tiklandi degani hujjatlar O'QILADI degani EMAS: obyektlar
+# `MINIO_KMS_SECRET_KEY` bilan shifrlangan va kalit o'zgargan bo'lsa
+# bucket joyida turadi, lekin hech bir fayl ochilmaydi.
+#
+# Bu birinchi mashqda O'TKAZIB YUBORILGAN edi — faqat qatorlar sanalgan.
+if [ -f "$SRC/kms.txt" ] && [ -n "${MINIO_KMS_SECRET_KEY:-}" ]; then
+  WAS_KMS="$(cut -d= -f2 "$SRC/kms.txt")"
+  NOW_KMS="$(printf '%s' "$MINIO_KMS_SECRET_KEY" | shasum -a 256 | cut -c1-16)"
+  if [ "$WAS_KMS" = "$NOW_KMS" ]; then
+    echo "  shifrlash kaliti: MOS"
+  else
+    echo "  XATO: shifrlash kaliti BOSHQA ($WAS_KMS -> $NOW_KMS)." >&2
+    echo "        Hujjatlar O'QILMAYDI. Zaxira olingandagi kalitni tiklang." >&2
+    exit 1
+  fi
+elif [ -f "$SRC/kms.txt" ]; then
+  echo "  OGOHLANTIRISH: MINIO_KMS_SECRET_KEY o'rnatilmagan — kalit" >&2
+  echo "                 mosligini tekshirib bo'lmadi" >&2
+fi
+
 if [ "$DRY" = "--dry-run" ]; then
   $COMPOSE exec -T "$DB_SERVICE" psql -U "$DB_USER" -d postgres -c \
     "DROP DATABASE IF EXISTS \"$TARGET\" WITH (FORCE);" >/dev/null

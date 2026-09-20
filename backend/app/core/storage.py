@@ -5,6 +5,8 @@ hash saqlanadi.
 """
 from __future__ import annotations
 
+import logging
+
 import io
 from datetime import timedelta
 
@@ -14,6 +16,8 @@ from minio.sse import SseS3
 from minio.versioningconfig import VersioningConfig
 
 from app.core.config import settings
+
+logger = logging.getLogger("ttpu.storage")
 
 _client = Minio(
     settings.MINIO_ENDPOINT,
@@ -39,17 +43,68 @@ _presign_client = (
 
 
 def ensure_bucket() -> None:
-    """Bucket mavjudligini ta'minlaydi (startup'da chaqiriladi)."""
+    """Bucket mavjudligini ta'minlaydi VA o'qilishini TEKSHIRADI.
+
+    Tekshiruv nega kerak: obyektlar KMS kaliti bilan shifrlanadi
+    (`MINIO_KMS_SECRET_KEY`). Kalit o'zgarsa yoki yo'qolsa, bucket
+    JOYIDA turadi va yozish ham ishlaydi — lekin ESKI hujjatlarning
+    HECH BIRI o'qilmaydi.
+
+    Busiz bu faqat korxona havoladan hujjat ochmoqchi bo'lganda
+    bilinardi: eng yomon payt, eng tashqi yuzada. Dev muhitida aynan
+    shunday holat yuz berdi va faqat tasodifan topildi.
+
+    Dev'da OGOHLANTIRISH, staging/prod'da esa TEZ YIQILISH: ishlab
+    turgan tizimda hujjatlar o'qilmasligi — jimgina davom etish mumkin
+    bo'lgan holat emas.
+    """
     if not _client.bucket_exists(settings.MINIO_BUCKET):
         _client.make_bucket(settings.MINIO_BUCKET)
         _client.set_bucket_versioning(
             settings.MINIO_BUCKET, VersioningConfig(ENABLED)
         )
+    try:
+        # Bitta obyektni ro'yxatlash yetarli: KMS kaliti yaroqsiz bo'lsa
+        # MinIO shu yerda `kms:InvalidCiphertextException` beradi.
+        next(iter(_client.list_objects(settings.MINIO_BUCKET, recursive=True)), None)
+    except Exception as exc:  # noqa: BLE001
+        msg = (
+            f"ombor O'QILMADI ({settings.MINIO_BUCKET}): {exc}. "
+            "MINIO_KMS_SECRET_KEY obyektlar shifrlangan kalit bilan MOS "
+            "kelmasligi mumkin — kalitni zaxira bilan BIRGA saqlang."
+        )
+        if settings.is_dev:
+            logger.warning(msg)
+        else:
+            raise RuntimeError(msg) from exc
 
 
 def object_key(file_path: str) -> str:
     """DB'dagi `bucket/key` yo'lidan MinIO obyekt kalitini ajratadi."""
     return file_path.split("/", 1)[1] if "/" in file_path else file_path
+
+
+def iter_object_keys() -> "list[str]":
+    """Ombordagi BARCHA obyekt kalitlari.
+
+    `scripts/prune.py` yetim fayllarni topish uchun ishlatadi: DB qatori
+    o'chgan bo'lsa ham fayl omborda qolib ketadi.
+    """
+    return [
+        obj.object_name
+        for obj in _client.list_objects(settings.MINIO_BUCKET, recursive=True)
+    ]
+
+
+def remove_document(object_name: str) -> None:
+    """Obyektni o'chiradi.
+
+    DIQQAT: bucket'da VERSIONING yoqilgan (`ensure_bucket`), ya'ni bu
+    "o'chirish belgisi" qo'yadi va eski versiya saqlanib qoladi. To'liq
+    yo'q qilish uchun bucket siyosati (lifecycle) kerak — bu ATAYLAB
+    shunday: tasodifan o'chirilgan hujjatni qaytarib bo'ladi.
+    """
+    _client.remove_object(settings.MINIO_BUCKET, object_name)
 
 
 def put_document(object_name: str, data: bytes, content_type: str) -> str:
