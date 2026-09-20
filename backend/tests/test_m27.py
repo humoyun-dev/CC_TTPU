@@ -595,3 +595,139 @@ async def test_staff_request_detail_lists_student_documents() -> None:
             assert row["documents"] == [], "navbatda hujjatlar keraksiz yuklandi"
     finally:
         await _purge_docs(tag)
+
+
+# ── Bot: rozilik hujjat tanlovidan KEYIN yoziladi ────────────────────────
+
+class _FakeMsg:
+    def __init__(self):
+        self.answers: list[str] = []
+        self.markup_edits = 0
+        self.last_markup = None
+
+    async def answer(self, text, reply_markup=None):
+        self.answers.append(text)
+        self.last_markup = reply_markup
+
+    async def edit_reply_markup(self, reply_markup=None):
+        self.markup_edits += 1
+        self.last_markup = reply_markup
+
+
+class _FakeCb:
+    def __init__(self, data: str):
+        self.data = data
+        self.message = _FakeMsg()
+        self.from_user = type("U", (), {"id": 123456})()
+        self.answered = False
+
+    async def answer(self, text=None, show_alert=False):
+        self.answered = True
+
+
+class _FakeState:
+    def __init__(self):
+        self._d: dict = {}
+
+    async def get_data(self):
+        return dict(self._d)
+
+    async def update_data(self, **kw):
+        self._d.update(kw)
+        return dict(self._d)
+
+
+@pytest.mark.asyncio
+async def test_bot_consent_waits_for_document_choice(monkeypatch) -> None:
+    """"Roziman" bosilganda rozilik DARHOL yozilmaydi.
+
+    Avval hujjat tanlovi ko'rsatiladi va rozilik faqat "Tasdiqlash" dan
+    keyin yoziladi — tanlangan hujjatlar BILAN. Ilgari rozilik tugma
+    bosilishi bilan yozilar va hujjat ro'yxati hamisha bo'sh qolardi.
+    """
+    from app.bot import api_client
+    from app.bot.handlers import actions
+
+    calls: list[dict] = []
+
+    async def fake_docs(tg):
+        return [
+            {"id": "d1", "doc_type": "RESUME_CV", "is_shareable": True},
+            # Ulashib bo'lmaydigan hujjat tanlovda KO'RINMASLIGI kerak.
+            {"id": "d2", "doc_type": "LANGUAGE_CERTIFICATE", "is_shareable": False},
+        ]
+
+    async def fake_respond(tg, candidacy_id, accept, document_ids=None):
+        calls.append(
+            {"candidacy": candidacy_id, "accept": accept, "docs": document_ids}
+        )
+        return {}
+
+    monkeypatch.setattr(api_client, "get_documents", fake_docs)
+    monkeypatch.setattr(api_client, "respond_consent", fake_respond)
+
+    state = _FakeState()
+    cb = _FakeCb("cons:y:CAND1")
+    await actions.consent_answer(cb, state)
+    assert calls == [], "rozilik hujjat tanlovidan OLDIN yozildi"
+    # Tanlovda faqat ulashsa bo'ladigan hujjat bor.
+    buttons = [
+        b.callback_data
+        for row in cb.message.last_markup.inline_keyboard
+        for b in row
+    ]
+    assert "cdoc:CAND1:d1" in buttons
+    assert "cdoc:CAND1:d2" not in buttons, "ulashib bo'lmaydigan hujjat tanlovda"
+    assert "cdok:CAND1" in buttons, "tasdiqlash tugmasi yo'q"
+
+    # Hujjatni belgilaymiz va tasdiqlaymiz.
+    await actions.consent_doc_toggle(_FakeCb("cdoc:CAND1:d1"), state)
+    await actions.consent_doc_confirm(_FakeCb("cdok:CAND1"), state)
+    assert calls == [{"candidacy": "CAND1", "accept": True, "docs": ["d1"]}]
+
+
+@pytest.mark.asyncio
+async def test_bot_consent_skips_picker_without_documents(monkeypatch) -> None:
+    """Ulashishga yaroqli hujjati yo'q talabaga qo'shimcha qadam YO'Q.
+
+    Aks holda u bosadigan tugmasi bo'lmagan ekranni ko'rardi.
+    """
+    from app.bot import api_client
+    from app.bot.handlers import actions
+
+    calls: list[dict] = []
+
+    async def fake_docs(tg):
+        return [{"id": "d2", "doc_type": "RESUME_CV", "is_shareable": False}]
+
+    async def fake_respond(tg, candidacy_id, accept, document_ids=None):
+        calls.append({"accept": accept, "docs": document_ids})
+        return {}
+
+    monkeypatch.setattr(api_client, "get_documents", fake_docs)
+    monkeypatch.setattr(api_client, "respond_consent", fake_respond)
+
+    await actions.consent_answer(_FakeCb("cons:y:CAND2"), _FakeState())
+    assert calls == [{"accept": True, "docs": None}]
+
+
+@pytest.mark.asyncio
+async def test_bot_decline_never_asks_for_documents(monkeypatch) -> None:
+    """Rad etishda hujjat so'ralmaydi — mantiqsiz va vaqt oladi."""
+    from app.bot import api_client
+    from app.bot.handlers import actions
+
+    calls: list[dict] = []
+
+    async def boom(tg):
+        raise AssertionError("rad etishda hujjat ro'yxati so'raldi")
+
+    async def fake_respond(tg, candidacy_id, accept, document_ids=None):
+        calls.append({"accept": accept})
+        return {}
+
+    monkeypatch.setattr(api_client, "get_documents", boom)
+    monkeypatch.setattr(api_client, "respond_consent", fake_respond)
+
+    await actions.consent_answer(_FakeCb("cons:n:CAND3"), _FakeState())
+    assert calls == [{"accept": False}]
