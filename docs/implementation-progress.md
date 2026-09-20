@@ -2027,7 +2027,7 @@ u ham AYNI SHU filtrdan foydalanishi shart.
 | 1. Branch/PR, backend, admin UI, talaba UI, bot oqimlari | ✅ `main` ga PR #1–#6 orqali qo'shildi (auto-merge, CI majburiy) |
 | 2. Alembic migratsiyalari + backfill ko'rsatmalari | ✅ 0005–0012, har birida NEGA va backfill izohi |
 | 3. API, permission matrix, status o'tishlari hujjati | ✅ spec §4 (qarorlar A–CL), §7, §8 |
-| 4. Testlar + bajarilgan buyruqlar va HAQIQIY natijalar | ✅ 287 test + `scripts/pilot.py` (33 qadamli uchdan-uchga oqim), har bosqich hisobotida chiqish bilan |
+| 4. Testlar + bajarilgan buyruqlar va HAQIQIY natijalar | ✅ 312 test + `scripts/pilot.py` (41 qadamli uchdan-uchga oqim), har bosqich hisobotida chiqish bilan |
 | 5. `.env.example`, ishga tushirish, worker/scheduler, rollback | ✅ pastdagi bo'limlarda |
 
 ### Kanal publish uchun operatsion qadam
@@ -2316,11 +2316,25 @@ integratsion test va pilot.
 | `.xlsx` / hisobot PDF | ⏸️ CSV (UTF-8 BOM) qoladi — qaror BB. Excel uni to'g'ri ochadi; ko'p varaqli kitob kerak bo'lganda openpyxl o'sha paytda qo'shiladi |
 | Progress hujjati eskirgan edi | ✅ "push qilinmagan" bandi olib tashlandi, sonlar yangilandi |
 
+### Ikkinchi aylanma (tashqi tekshiruv, `d313e32`)
+
+| # | Topilma | Tuzatish |
+|---|---|---|
+| 1 | **Bloklovchi:** bot hujjat tugmasi 78 bayt — Telegram chegarasi 64 | Tugma indeks olib yuradi (`cdoc:0`, 6 bayt); ro'yxat FSM holatida. Holat yo'qolsa "qayta oching" deyiladi (qarorlar FQ, FR) |
+| 2 | Qoralamada bo'shatilgan maydon saqlanmasdi | Web faqat o'zgarganini yuboradi (bo'shatilganini ham); submitda `model_fields_set` orqali ataylab yuborilgan bo'sh qiymat qoralamadan ustun (qarorlar FT, FU) |
+| 3 | 429 javobida `Retry-After` yo'qolardi | HTML xato sahifasi va `@kalit` tarjimasi asl sarlavhalarni ko'chiradi (qaror FV) |
+
+Bloklovchi nuqson mening mock testlarimdan **o'tib ketgan edi**: ular qisqa
+soxta ID ishlatardi ("CAND1", "d1"). Endi `tests/test_m28.py` haqiqiy UUID
+va token uzunliklari bilan tekshiradi hamda manbani skanerlab, ro'yxatga
+kiritilmagan yangi dinamik prefiksni topadi (qaror FS).
+
 ### Tekshiruv
 
-- 291 test (tuzatishlarning har biri qaytarilganda YIQILISHI alohida
-  tasdiqlandi), ruff, ikkala frontend build, locale pariteti;
-- `scripts/pilot.py` — 38 qadamli uchdan-uchga oqim, hammasi o'tdi;
+- **312 test** — har bir tuzatish uchun regressiya testi yozildi va
+  tuzatish QAYTARILGANDA testning yiqilishi alohida tasdiqlandi;
+- ruff, ikkala frontend build, uchala locale to'plamining pariteti;
+- `scripts/pilot.py` — **41 qadam**, bo'shatish oqimi ham ichida;
 - nginx maskalashi ishlab turgan nginx ustida jonli tekshirildi.
 
 ## Pilot tekshiruv — uchdan-uchga oqim
@@ -2348,7 +2362,7 @@ Muhim jihatlar:
 - Yaratgan ma'lumotini O'ZI TOZALAYDI (`--keep` bersangiz qoldiradi).
 - `production` muhitida ishga tushmaydi.
 
-Oxirgi natija (2026-09-20): **33 qadam, hammasi muvaffaqiyatli**.
+Oxirgi natija (2026-09-20): **41 qadam, hammasi muvaffaqiyatli**.
 Yagona istisno — `5.3 vakansiya e'lon qilindi` dev muhitda 503 qaytaradi:
 Telegram kanali sozlanmagan (muhit cheklovi, nuqson emas).
 

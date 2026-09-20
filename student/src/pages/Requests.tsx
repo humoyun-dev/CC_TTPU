@@ -56,6 +56,9 @@ export function Requests() {
   // Serverdagi qoralamaning id'si (bo'lsa). Saqlashda qator YO'Q bo'lsa
   // avval ochiladi, keyin yoziladi.
   const draftIdRef = useRef<string | null>(null);
+  // Serverdan kelgan qoralama qiymatlari. Saqlashda faqat SHUNDAN
+  // FARQ QILADIGANI yuboriladi — pastdagi izohga qarang.
+  const loadedRef = useRef<Record<string, string>>({});
 
   // Tur o'zgarganda serverdagi qoralamani OLIB KELAMIZ — botda boshlangan
   // ariza shu yerda davom etadi.
@@ -67,6 +70,7 @@ export function Requests() {
     setFromDraft(false);
     setSaved(false);
     draftIdRef.current = null;
+    loadedRef.current = {};
     void api
       .peekDraft(type)
       .then((d) => {
@@ -85,6 +89,7 @@ export function Requests() {
         // `null` = bu tur bo'yicha qoralama YO'Q -> forma bo'sh.
         setFromDraft(d != null);
         draftIdRef.current = d?.request_id ?? null;
+        loadedRef.current = (d?.draft_data ?? {}) as Record<string, string>;
         const saved = (d?.draft_data ?? {}) as Record<string, string | undefined>;
         setForm({
           interests: saved.interests ?? "",
@@ -135,13 +140,29 @@ export function Requests() {
         const opened = await api.openDraft(type);
         draftIdRef.current = opened.request_id;
       }
-      // Bo'sh maydonlar YUBORILMAYDI: server `patch` ni mavjud qoralama
-      // bilan QO'SHADI, ya'ni bo'sh qiymat botda berilgan javobni
-      // o'chirib yuborardi.
+      // FAQAT O'ZGARGAN maydonlar yuboriladi — BO'SHATILGANI HAM.
+      //
+      // Ilgari shart `v !== ""` edi, ya'ni bo'sh maydon so'rovdan tushib
+      // qolardi. Server esa `patch` ni mavjud qoralama bilan QO'SHADI,
+      // demak talaba izohni o'chirib "Saqlash" bossa eski izoh bazada
+      // qolar va sahifa qayta ochilganda yana chiqardi — o'chirib
+      // bo'lmasdi (tashqi tekshiruv topilmasi).
+      //
+      // Hamma maydonni shartsiz yuborish ham to'g'ri emas: talaba
+      // orada BOTDA javob bergan bo'lsa, sahifadagi eskirgan bo'sh
+      // qiymat uni bosib ketardi. Shuning uchun taqqoslash — serverdan
+      // KELGAN qiymat bilan. Teginilmagan bo'sh maydon yuborilmaydi
+      // (aks holda u "so'raldi va o'tkazib yuborildi" deb belgilanib,
+      // bot uni boshqa so'ramay qo'yardi).
       const patch = Object.fromEntries(
-        Object.entries(form).filter(([, v]) => v !== ""),
+        Object.entries(form).filter(([k, v]) => (loadedRef.current[k] ?? "") !== v),
       ) as Record<string, string>;
-      await api.saveDraft(draftIdRef.current, patch);
+      if (Object.keys(patch).length > 0) {
+        await api.saveDraft(draftIdRef.current, patch);
+        // Saqlangandan keyin "kelgan qiymat" ham yangilanadi, aks holda
+        // ikkinchi bosishda o'sha patch qayta yuborilardi.
+        loadedRef.current = { ...loadedRef.current, ...patch };
+      }
       setSaved(true);
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : t("common.error"));
@@ -168,6 +189,7 @@ export function Requests() {
       // Yuborilgan ariza endi qoralama EMAS: eski id bilan saqlashga
       // urinish serverda 409 berardi ("tahrirlab bo'lmaydi").
       draftIdRef.current = null;
+      loadedRef.current = {};
       setForm({
         interests: "",
         preferred_region_id: "",

@@ -172,12 +172,35 @@ async def main():
         step("3.3 web: botda boshlangan qoralama ko'rindi", r, 200)
         assert r.json()["draft_data"]["interests"] == "Mexatronika, CAD"
 
+        # Qoralamadagi qiymatni BO'SHATIB saqlash — web formasi shunday
+        # qiladi. Ilgari bo'sh maydon so'rovdan tushib qolar va server
+        # patchni qo'shgani uchun eski qiymat bazada qolardi.
+        r = await c.patch(
+            f"/requests/me/draft/{draft_id}",
+            headers=tg_h,
+            json={"patch": {"note": "keyin o'chiriladi"}},
+        )
+        step("3.4 web: izoh yozildi", r, 200)
+        r = await c.patch(
+            f"/requests/me/draft/{draft_id}",
+            headers=tg_h,
+            json={"patch": {"note": ""}},
+        )
+        step("3.5 web: izoh BO'SHATILDI", r, 200)
+        r = await c.get("/requests/me/draft/INTERNSHIP", headers=tg_h)
+        step("3.6 web: bo'shatish saqlanib qoldi", r, 200)
+        assert r.json()["draft_data"]["note"] == "", (
+            f"o'chirilgan izoh qaytdi: {r.json()['draft_data']['note']!r}"
+        )
+
         r = await c.post(
             "/requests/me",
             headers=tg_h,
-            json={"type": "INTERNSHIP", "interests": "Mexatronika, CAD"},
+            # `note: null` ATAYLAB yuborilgan — qoralamadan tiklanmasligi kerak.
+            json={"type": "INTERNSHIP", "interests": "Mexatronika, CAD", "note": None},
         )
-        step("3.4 bot: ariza yuborildi", r, 201)
+        step("3.7 bot: ariza yuborildi", r, 201)
+        assert r.json()["note"] is None, "o'chirilgan izoh arizada paydo bo'ldi"
         request_id = r.json()["id"]
 
         # ── 4. XODIM: ko'rib chiqish ────────────────────────────────────
