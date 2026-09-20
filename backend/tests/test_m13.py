@@ -139,11 +139,15 @@ def _assert_content_survived(blob: str) -> None:
 
 @pytest.mark.asyncio
 async def test_job_embedding_text_carries_no_company(monkeypatch) -> None:
-    """`job_service.create()` -> `embed_text` ga ketgan matn tekshiriladi.
+    """`embed_text` ga ketadigan matn korxona nomini OLIB CHIQMAYDI.
 
-    Matn quruvchini alohida chaqirmaymiz: haqiqiy yo'l bo'ylab o'tkazish
-    ulanish uzilib qolsa ham tutadi (`_job_text` tuzatilgan, lekin
-    `_refresh_embedding` boshqa matn yuborsa).
+    Vakansiya HAQIQIY yo'l bo'ylab yaratiladi, so'ng vektor WORKER
+    chaqiradigan funksiya bilan quriladi (`build_embedding`) — matn
+    quruvchini alohida chaqirmaymiz, ya'ni ular orasidagi uzilish ham
+    tutiladi.
+
+    Vektor yaratishda HISOBLANMAYDI: AI chaqiruvi so'rov yo'lidan
+    chiqarilgan (migratsiya 0013) va pastdagi test buni qulflaydi.
     """
     tag = uuid.uuid4().hex[:8]
     rec = _Recorder()
@@ -156,7 +160,7 @@ async def test_job_embedding_text_carries_no_company(monkeypatch) -> None:
             )
             db.add(officer)
             await db.flush()
-            await job_service.create(
+            job = await job_service.create(
                 db, officer,
                 JobCreate(
                     company_name=COMPANY, title=f"Muhandis {tag}",
@@ -166,10 +170,49 @@ async def test_job_embedding_text_carries_no_company(monkeypatch) -> None:
                 ),
             )
             await db.commit()
+            await job_service.build_embedding(db, job)
 
         assert rec.sent, "embed_text umuman chaqirilmadi"
         _assert_no_attribution(rec.blob)
         _assert_content_survived(rec.blob)
+    finally:
+        await _purge(tag)
+
+
+@pytest.mark.asyncio
+async def test_create_does_not_call_ai_in_the_request(monkeypatch) -> None:
+    """Vakansiya yaratish TASHQI AI XIZMATIGA chiqmaydi.
+
+    Embedding tashqi xizmatga tarmoq chaqiruvi (odatda 200-800 ms). U
+    yozish yo'lida qolsa: eng tez saqlash ham AI qancha javob bersa
+    shuncha kutadi, kutayotgan so'rov worker'ni va DB ulanishini band
+    qiladi, va AI rate-limit bersa buni FOYDALANUVCHI ko'radi — garchi
+    vektor uning ishiga aloqador bo'lmasa ham.
+
+    Endi yozish faqat BELGI qo'yadi, vektorni worker hisoblaydi.
+    """
+    tag = uuid.uuid4().hex[:8]
+    rec = _Recorder()
+    monkeypatch.setattr(job_service, "get_ai_provider", lambda: rec)
+    try:
+        async with AsyncSessionLocal() as db:
+            officer = User(
+                corporate_email=f"m13.o.{tag}@turin.uz", email_verified=True,
+                role=UserRole.PLACEMENT_OFFICER,
+            )
+            db.add(officer)
+            await db.flush()
+            job = await job_service.create(
+                db, officer,
+                JobCreate(
+                    company_name=COMPANY, title=f"Muhandis {tag}",
+                    target_program_id=await program_id(db), description=DESCRIPTION,
+                    visibility=Visibility.PRIVATE,
+                ),
+            )
+            await db.commit()
+            assert rec.sent == [], "yaratish paytida AI chaqirildi"
+            assert job.embedding_stale_at is not None, "navbatga belgi qo'yilmadi"
     finally:
         await _purge(tag)
 

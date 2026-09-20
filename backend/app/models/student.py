@@ -106,6 +106,10 @@ class Student(UUIDMixin, TimestampMixin, Base):
 
     # Semantik qidiruv uchun profil embeddingi (o'lcham = settings.EMBEDDING_DIM)
     profile_embedding: Mapped[list[float] | None] = mapped_column(Vector(settings.EMBEDDING_DIM))
+    # Vektor QAYTA HISOBLANISHI kerakmi (migratsiya 0013). Yozish
+    # tranzaksiyasida belgilanadi, `embedding_tasks` worker'i tozalaydi —
+    # AI chaqiruvi HTTP so'rovi ichida bo'lmasligi uchun.
+    embedding_stale_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # `foreign_keys` MAJBURIY: `students` dan `users` ga ikki yo'l bor
     # (`user_id` — egasi, `verified_by` — tasdiqlagan xodim).

@@ -6,6 +6,7 @@ import logging
 import re
 from contextlib import asynccontextmanager
 
+import anyio
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
@@ -62,6 +63,14 @@ logging.getLogger("uvicorn.access").addFilter(_MaskEmployerToken())
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Bloklovchi ishlar uchun thread havzasi. Starlette standarti 40 ta va
+    # uni UCHTA turdagi ish bo'lishadi: hujjat yuklash (MinIO), parol
+    # xeshlash (CPU) va SMTP. Sekin pochta serveri barcha slotlarni band
+    # qilsa, hujjat yuklash ham to'xtab qolardi — garchi ular bir-biriga
+    # aloqasiz bo'lsa ham.
+    anyio.to_thread.current_default_thread_limiter().total_tokens = (
+        settings.THREADPOOL_SIZE
+    )
     try:
         ensure_bucket()
     except Exception as exc:  # noqa: BLE001

@@ -30,7 +30,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.models.enums import OutboxStatus
 from app.models.event import NotificationOutbox
+from app.models.job import Job
 from app.models.placement import FollowUpTask
+from app.models.student import Student
 
 logger = logging.getLogger("ttpu.ops")
 
@@ -38,6 +40,49 @@ logger = logging.getLogger("ttpu.ops")
 # Drenaj har `OUTBOX_DRAIN_SECONDS` da ishlaydi va eng uzun backoff ~16
 # daqiqa, shuning uchun bir soat — aniq anomaliya.
 STUCK_AFTER = timedelta(hours=1)
+
+
+# Embedding navbati shuncha vaqt turib qolsa — e'tibor talab qiladi.
+# Worker har `EMBEDDING_TICK_SECONDS` (standart 60 s) da 50 qator oladi,
+# ya'ni 15 daqiqa = taxminan 750 qator. Undan ko'pi AI xizmati javob
+# bermayotganini bildiradi.
+EMBEDDING_STUCK_AFTER = timedelta(minutes=15)
+
+
+async def embedding_health(db: AsyncSession) -> dict:
+    """Embedding navbati holati.
+
+    NEGA PANELDA: vektor endi SO'ROVDAN TASHQARIDA hisoblanadi
+    (migratsiya 0013), ya'ni AI xizmati o'lsa FOYDALANUVCHI buni
+    KO'RMAYDI — bu yaxshi. Lekin kimdir ko'rishi kerak: aks holda
+    saralash jimgina eskirgan vektorlar bilan ishlayverardi.
+    """
+    now = datetime.now(UTC)
+    out = {}
+    stuck = 0
+    for name, model in (("students", Student), ("jobs", Job)):
+        pending = (
+            await db.execute(
+                select(func.count())
+                .select_from(model)
+                .where(model.embedding_stale_at.is_not(None))
+            )
+        ).scalar_one()
+        old = (
+            await db.execute(
+                select(func.count())
+                .select_from(model)
+                .where(
+                    model.embedding_stale_at.is_not(None),
+                    model.embedding_stale_at < now - EMBEDDING_STUCK_AFTER,
+                )
+            )
+        ).scalar_one()
+        out[name] = {"pending": pending, "stuck": old}
+        stuck += old
+    out["stuck_after_minutes"] = int(EMBEDDING_STUCK_AFTER.total_seconds() // 60)
+    out["needs_attention"] = stuck
+    return out
 
 
 async def outbox_health(db: AsyncSession, *, error_limit: int = 20) -> dict:

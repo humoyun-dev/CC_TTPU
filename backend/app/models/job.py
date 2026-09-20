@@ -70,6 +70,8 @@ class Job(UUIDMixin, TimestampMixin, Base):
     )
     description: Mapped[str] = mapped_column(Text, nullable=False)
     job_embedding: Mapped[list[float] | None] = mapped_column(Vector(settings.EMBEDDING_DIM))
+    # `students.embedding_stale_at` bilan bir xil maqsad (migratsiya 0013).
+    embedding_stale_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     status: Mapped[JobStatus] = mapped_column(
         Enum(JobStatus, name="job_status_enum", create_type=False,
              values_callable=lambda e: [m.value for m in e]),

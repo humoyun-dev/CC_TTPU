@@ -92,12 +92,21 @@ async def _safe_embed(text: str) -> list[float] | None:
         return None
 
 
-async def _refresh_embedding(db: AsyncSession, job: Job) -> None:
-    """Xato bo'lsa eski job_embedding saqlanadi (None qilinmaydi)."""
+async def build_embedding(db: AsyncSession, job: Job) -> list[float] | None:
+    """Vektorni HISOBLAYDI — faqat WORKER chaqiradi (`embedding_tasks`)."""
     name = await _program_name(db, job.target_program_id)
-    vec = await _safe_embed(_job_text(job, name))
-    if vec is not None:
-        job.job_embedding = vec
+    return await _safe_embed(_job_text(job, name))
+
+
+def _refresh_embedding(job: Job) -> None:
+    """Vektorni ESKIRGAN deb belgilaydi. AI chaqiruvi YO'Q.
+
+    Sabablari `student_service._refresh_embedding` da batafsil: AI
+    chaqiruvi yozish yo'lida qolsa tezlikni, sig'imni va ishonchlilikni
+    birdan buzadi. Eski vektor o'chirilmaydi — yangisi hisoblanguncha
+    vakansiya pgvector saralashida qoladi.
+    """
+    job.embedding_stale_at = datetime.now(UTC)
 
 
 # Vakansiya topilmaganda VA yopiq vakansiyaga ruxsat bo'lmaganda BIR XIL matn.
@@ -205,7 +214,7 @@ async def create(db: AsyncSession, officer: User, payload: JobCreate) -> Job:
     job = Job(created_by=officer.id, **data)
     db.add(job)
     await db.flush()
-    await _refresh_embedding(db, job)
+    _refresh_embedding(job)
     await db.flush()
     # `target_program` ni ham yuklaymiz: JobOut uni ichki joylashgan holda
     # kutadi va yuklanmagan munosabatga murojaat MissingGreenlet berardi.
@@ -267,7 +276,7 @@ async def update(db: AsyncSession, viewer: User, job_id, payload: JobUpdate) -> 
         "title", "description", "required_skills", "min_gpa",
         "min_language_level", "target_program_id",
     } & data.keys():
-        await _refresh_embedding(db, job)
+        _refresh_embedding(job)
         await db.flush()
     await db.refresh(job, ["updated_at", "target_program"])
     return job

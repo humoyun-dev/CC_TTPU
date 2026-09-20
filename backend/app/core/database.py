@@ -14,7 +14,16 @@ from app.core.config import settings
 
 engine = create_async_engine(
     settings.DATABASE_URL,
+    # `pool_pre_ping` — har olishda bitta arzon so'rov. Jim uzilgan
+    # ulanish (proksi/NAT timeout, DB restarti) foydalanuvchiga xato
+    # bo'lib chiqmasin: bu ISHONCHLILIK uchun to'lanadigan narx.
     pool_pre_ping=True,
+    pool_size=settings.DB_POOL_SIZE,
+    max_overflow=settings.DB_MAX_OVERFLOW,
+    # Cheksiz kutish YO'Q: havza to'lsa so'rov tez xato beradi va mijoz
+    # qayta urinadi. Osilib qolgan so'rov esa ishchini abadiy band qiladi.
+    pool_timeout=settings.DB_POOL_TIMEOUT,
+    pool_recycle=settings.DB_POOL_RECYCLE,
     echo=settings.ENVIRONMENT == "development",
 )
 

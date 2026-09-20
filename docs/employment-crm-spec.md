@@ -561,6 +561,19 @@ qolib ketardi.
 | **FX** | Nomzodlik SESSIYADAN olinadi, tugmadan emas | "Qaysi hujjatlar" va "qaysi taklif" bitta klaviatura chizilganda BIRGA yoziladi, ya'ni ajralib ketolmaydi. Tugma identifikatsiyasi `sid` orqali baribir tekshiriladi |
 | **FY** | Sessiya mos kelmasa rozilik YOZILMAYDI | Ilgari bo'sh holatda ham rozilik ketaverardi (hujjatsiz): talaba tasdiqlaganini o'ylab, aslida hech qaysi hujjat ulashilmasdi va buni bilmasdi ham |
 | **FZ** | Saqlash tugmasi O'ZGARISHGA qaraydi, formadagi qiymatga emas | Talaba hamma maydonni o'chirsa tugma o'chib qolar va eski qoralama serverda qolaverardi — qoralamani butunlay bo'shatib bo'lmasdi |
+| **GA** | Embedding SO'ROV ICHIDA emas, NAVBATDA hisoblanadi (migratsiya 0013) | AI chaqiruvi tashqi tarmoq so'rovi (200-800 ms). Yozish yo'lida qolsa: eng tez saqlash ham AI qancha javob bersa shuncha kutadi, kutayotgan so'rov ishchini va DB ulanishini band qiladi, AI rate-limit bersa buni FOYDALANUVCHI ko'radi. O'lchov: 219 ms -> 12 ms |
+| **GB** | Navbat DB'da (`embedding_stale_at`), redisda emas | Belgi ma'lumot bilan BIR tranzaksiyada yoziladi — navbat o'chsa yoki worker qayta ishga tushsa ham vazifa yo'qolmaydi. `notification_outbox` bilan bir xil dizayn |
+| **GC** | Xato bo'lsa belgi TOZALANMAYDI, `now()` ga SURILADI | Tozalansa vektor abadiy yo'q bo'lardi; joyida qolsa zaharli qator har tikda birinchi bo'lib olinib, qolganlari navbatga kelmasdi (starvation) |
+| **GD** | Eski vektor yangilanish muvaffaqiyatsiz bo'lsa SAQLANADI | Aks holda bio tahrirlagan talaba AI uzilishi paytida pgvector saralashidan butunlay tushib qolardi |
+| **GE** | Saralash vazifasi eskirgan vektorni O'ZI tayyorlaydi | Xodim vakansiyani yaratib darhol saralashni bosishi mumkin; vektorsiz prefiltr GPA'ga tushib, sifat JIMGINA pasayardi. Saralash allaqachon fon vazifasi — AI chaqiruvi hech kimni kuttirmaydi |
+| **GF** | Uvicorn KO'P ISHCHI bilan ishlaydi (`UVICORN_WORKERS`, standart 4) | Standart holda uvicorn bitta jarayon: serverda nechta yadro bo'lsa ham bittasi band bo'ladi (GIL). JSON serializatsiya va parol xeshlash o'sha yadroga tiqilardi |
+| **GG** | DB havzasi ANIQ o'lchanadi (10 + 5, timeout 10 s, recycle 30 min) | SQLAlchemy standarti 5 + 10: 15 ta bir vaqtdagi so'rovdan keyin qolganlari havzada navbatga turadi va foydalanuvchi buni "sayt sekin" deb ko'radi, garchi DB bo'sh bo'lsa ham. Umumiy ulanish `max_connections` ichida: 4 × 15 = 60 |
+| **GH** | Nginx upstream bilan KEEPALIVE ishlatadi | Har so'rov uchun yangi TCP ulanish — uchta paket va yangi port; yuqori yuklamada TIME_WAIT portlari tugaydi (ephemeral port exhaustion) |
+| **GI** | `proxy_next_upstream` da `non_idempotent` YO'Q | POST qayta yuborilsa ikki marta bajarilishi mumkin (ariza, rozilik) — takroriy rozilik yozilishi xavfli |
+| **GJ** | TLS — ishlaydigan konfiguratsiya, izohdagi namuna emas | Namunani yoqish uchun `location` bloklarini qo'lda nusxalash kerak edi va ikki nusxa vaqt o'tib bir-biridan uzoqlashardi. Endi umumiy qism `snippets/app.conf` da, TLS serveri esa `tls/*.conf` include'ida — fayl bo'lmasa ishga tushirish buzilmaydi |
+| **GK** | HSTS'da `preload` YO'Q | Qaytarib bo'lmaydigan qadam: domen brauzer ro'yxatiga tushgach TLS buzilsa sayt butunlay ochilmay qoladi. Avval bir necha oy shu holda ishlatiladi |
+| **GL** | TLSv1.2 QOLDIRILGAN | Faqat 1.3 talab qilinsa eski Android va ba'zi korporativ proksilar UMUMAN ulana olmaydi — korxona xodimi havolani ocholmasdi |
+| **GM** | Thread havzasi 40 dan 64 ga (`THREADPOOL_SIZE`) | Havzani hujjat yuklash, parol xeshlash va SMTP bo'lishadi: sekin pochta serveri barcha slotlarni band qilsa hujjat yuklash ham to'xtardi |
 
 ---
 

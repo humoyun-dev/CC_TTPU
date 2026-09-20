@@ -1,0 +1,61 @@
+# TLS serveri — ishlatish uchun `ttpu.conf` deb nusxalang va `server_name`
+# ni yozing. Sertifikatlar `/etc/nginx/certs` ga ulanadi (compose volume).
+#
+# Bu fayl `nginx.conf` dagi `include /etc/nginx/tls/*.conf;` orqali qo'shiladi.
+# `.example` kengaytmasi glob'ga TUSHMAYDI, ya'ni sertifikatsiz ishga
+# tushirish buzilmaydi.
+
+# HTTP -> HTTPS. Alohida server bloki: asosiy :80 serveri sertifikatsiz
+# muhitda ham ishlashi kerak, shuning uchun redirect FAQAT shu yerda.
+server {
+    listen 80;
+    server_name ttpu.example.uz;
+
+    # ACME (Let's Encrypt) tekshiruvi redirectdan OLDIN turishi shart,
+    # aks holda sertifikatni yangilab bo'lmaydi.
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ttpu.example.uz;
+
+    ssl_certificate     /etc/nginx/certs/fullchain.pem;
+    ssl_certificate_key /etc/nginx/certs/privkey.pem;
+
+    # TLSv1.2 ham QOLDIRILGAN: 1.3 talab qilinsa eski Android (7 va undan
+    # past) va ba'zi korporativ proksilar UMUMAN ulana olmaydi — korxona
+    # xodimi havolani ocholmasdi.
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;   # TLS 1.3 da mijoz tanlovi afzal
+    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+
+    # Sessiya keshi — QAYTA ulanish uchun to'liq TLS qo'l siqish qayta
+    # bajarilmaydi. Mobil tarmoqda ulanish tez-tez uzilib turadi, ya'ni bu
+    # aynan sekin tarmoqda eng ko'p yordam beradi.
+    ssl_session_cache shared:TLS:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;         # forward secrecy uchun
+
+    # OCSP stapling: brauzer sertifikat bekor qilinganini TEKSHIRISH uchun
+    # alohida so'rov yubormaydi — birinchi ulanish shuncha tez bo'ladi.
+    ssl_stapling on;
+    ssl_stapling_verify on;
+    resolver 1.1.1.1 8.8.8.8 valid=300s;
+    resolver_timeout 5s;
+
+    # HSTS — brauzer keyingi safar HTTP'ga umuman urinmaydi.
+    # DIQQAT: `preload` QO'SHILMAGAN. U qaytarib bo'lmaydigan qadam:
+    # domen brauzer ro'yxatiga tushgach, TLS buzilsa sayt butunlay
+    # ochilmay qoladi. Avval bir necha oy shu holda ishlating.
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+
+    include /etc/nginx/snippets/app.conf;
+}

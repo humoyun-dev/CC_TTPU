@@ -34,8 +34,16 @@ async def ops_health(reader: OpsReader, db: DB) -> dict:
     """
     outbox = await ops_service.outbox_health(db)
     followups = await ops_service.followup_health(db)
+    # Embedding navbati: AI xizmati o'lsa foydalanuvchi ko'rmaydi (vektor
+    # so'rovdan tashqarida hisoblanadi), lekin KIMDIR ko'rishi kerak.
+    embeddings = await ops_service.embedding_health(db)
     return {
         "outbox": outbox,
         "followups": followups,
-        "needs_attention": outbox["needs_attention"] + followups["needs_attention"],
+        "embeddings": embeddings,
+        "needs_attention": (
+            outbox["needs_attention"]
+            + followups["needs_attention"]
+            + embeddings["needs_attention"]
+        ),
     }

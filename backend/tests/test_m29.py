@@ -1,0 +1,275 @@
+"""Sig'im: og'ir ish SO'ROVDAN TASHQARIDA bajariladi.
+
+    docker compose run --rm api pytest -q tests/test_m29.py
+
+Reja: "bitta yaratish buyrug'i — tizim hammasini bajaradi, lekin O'SHA
+PAYTDA emas". Yozish yo'li tez va tashqi xizmatga bog'liq bo'lmasligi
+kerak, aks holda ommaviy kunda navbat o'sha yerda to'planadi.
+"""
+from __future__ import annotations
+
+import os
+import sys
+import uuid
+from pathlib import Path
+
+os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://ttpu:ttpu_secret@db:5432/ttpu_placement")
+os.environ.setdefault("JWT_SECRET_KEY", "test-secret-test-secret-test-secret-32")
+os.environ.setdefault("TELEGRAM_BOT_TOKEN", "test:token")
+os.environ.setdefault("GEMINI_API_KEY", "test")
+os.environ["ENVIRONMENT"] = "staging"
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import pytest  # noqa: E402
+from sqlalchemy import text  # noqa: E402
+
+from _helpers import program_id  # noqa: E402
+from app.core import tokens  # noqa: E402
+from app.core.database import AsyncSessionLocal  # noqa: E402
+from app.models.enums import EmploymentStatus  # noqa: E402
+from app.models.student import Student  # noqa: E402
+from app.models.user import User  # noqa: E402
+from app.schemas.student import StudentOnboarding  # noqa: E402
+from app.services import student_service  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+async def _dispose():
+    yield
+    from app.core.database import engine
+
+    await engine.dispose()
+    if tokens._client_singleton is not None:
+        await tokens._client_singleton.aclose()
+        tokens._client_singleton = None
+
+
+async def _purge(tag: str) -> None:
+    async with AsyncSessionLocal() as db:
+        for q in (
+            "DELETE FROM employment_surveys WHERE student_id IN (SELECT id FROM"
+            " students WHERE user_id IN (SELECT id FROM users WHERE"
+            " corporate_email LIKE :u))",
+            "DELETE FROM students WHERE user_id IN (SELECT id FROM users WHERE"
+            " corporate_email LIKE :u)",
+            "DELETE FROM users WHERE corporate_email LIKE :u",
+        ):
+            await db.execute(text(q), {"u": f"%{tag}@turin.uz"})
+        await db.commit()
+
+
+async def _onboard(tag: str) -> uuid.UUID:
+    async with AsyncSessionLocal() as db:
+        u = User(corporate_email=f"m29.{tag}@turin.uz", email_verified=True)
+        db.add(u)
+        await db.flush()
+        st = await student_service.onboard(
+            db, u,
+            StudentOnboarding(
+                student_id_number=f"M29{tag}", first_name="A", last_name="B",
+                program_id=await program_id(db), current_gpa=3.4,
+                graduation_year=2027, employment_status=EmploymentStatus.SEEKING,
+            ),
+        )
+        await db.commit()
+        return st.id
+
+
+@pytest.mark.asyncio
+async def test_onboarding_defers_the_ai_call(monkeypatch) -> None:
+    """Anketa saqlashda AI chaqirilmaydi — faqat NAVBATGA belgi qo'yiladi.
+
+    Talaba anketani saqlaganda tashqi AI xizmati qancha javob bersa
+    shuncha kutardi va o'sha vaqt davomida worker ham, DB ulanishi ham
+    band turardi.
+    """
+    calls: list[str] = []
+
+    class _Boom:
+        async def embed_text(self, text_: str):
+            calls.append(text_)
+            raise AssertionError("so'rov ichida AI chaqirildi")
+
+    monkeypatch.setattr(student_service, "get_ai_provider", lambda: _Boom())
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        sid = await _onboard(tag)
+        async with AsyncSessionLocal() as db:
+            st = await db.get(Student, sid)
+            assert st.embedding_stale_at is not None, "navbatga belgi qo'yilmadi"
+            assert st.profile_embedding is None
+        assert calls == []
+    finally:
+        await _purge(tag)
+
+
+@pytest.mark.asyncio
+async def test_worker_fills_the_queue(monkeypatch) -> None:
+    """Worker navbatni bo'shatadi va belgini TOZALAYDI."""
+    from app.workers import embedding_tasks
+
+    vec = [0.01] * 768
+
+    class _Fake:
+        async def embed_text(self, text_: str):
+            return list(vec)
+
+    monkeypatch.setattr(student_service, "get_ai_provider", lambda: _Fake())
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        sid = await _onboard(tag)
+        await embedding_tasks._tick_once()
+        async with AsyncSessionLocal() as db:
+            st = await db.get(Student, sid)
+            assert st.embedding_stale_at is None, "belgi tozalanmadi"
+            assert st.profile_embedding is not None, "vektor yozilmadi"
+    finally:
+        await _purge(tag)
+
+
+@pytest.mark.asyncio
+async def test_failed_row_goes_to_the_back_of_the_queue(monkeypatch) -> None:
+    """AI javob bermasa qator NAVBAT OXIRIGA suriladi, yo'qolmaydi.
+
+    Belgi tozalansa vektor abadiy yo'q bo'lardi; belgi joyida qolsa
+    zaharli qator har tikda birinchi bo'lib olinib, qolganlari hech
+    qachon navbatga kelmasdi (starvation). Shuning uchun `now()` ga
+    suriladi.
+    """
+    from app.workers import embedding_tasks
+
+    class _Down:
+        async def embed_text(self, text_: str):
+            raise RuntimeError("AI xizmati javob bermadi")
+
+    monkeypatch.setattr(student_service, "get_ai_provider", lambda: _Down())
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        sid = await _onboard(tag)
+        async with AsyncSessionLocal() as db:
+            before = (await db.get(Student, sid)).embedding_stale_at
+
+        done = await embedding_tasks._tick_once()
+        assert done["failed"] >= 1
+
+        async with AsyncSessionLocal() as db:
+            st = await db.get(Student, sid)
+            assert st.embedding_stale_at is not None, "navbatdan tushib qoldi"
+            assert st.embedding_stale_at > before, "navbat oxiriga surilmadi"
+    finally:
+        await _purge(tag)
+
+
+@pytest.mark.asyncio
+async def test_old_vector_survives_a_failed_refresh(monkeypatch) -> None:
+    """Yangilash muvaffaqiyatsiz bo'lsa ESKI vektor saqlanadi.
+
+    Aks holda bio tahrirlangan talaba AI uzilishi paytida pgvector
+    saralashidan butunlay tushib qolardi.
+    """
+    from app.workers import embedding_tasks
+
+    ok_vec = [0.02] * 768
+
+    class _Fake:
+        async def embed_text(self, text_: str):
+            return list(ok_vec)
+
+    class _Down:
+        async def embed_text(self, text_: str):
+            raise RuntimeError("uzilish")
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        monkeypatch.setattr(student_service, "get_ai_provider", lambda: _Fake())
+        sid = await _onboard(tag)
+        await embedding_tasks._tick_once()
+
+        # Profil tahrirlanadi -> qayta navbatga; AI esa o'chgan.
+        async with AsyncSessionLocal() as db:
+            st = await db.get(Student, sid)
+            student_service._refresh_embedding(st)
+            await db.commit()
+        monkeypatch.setattr(student_service, "get_ai_provider", lambda: _Down())
+        await embedding_tasks._tick_once()
+
+        async with AsyncSessionLocal() as db:
+            st = await db.get(Student, sid)
+            assert st.profile_embedding is not None, "eski vektor o'chirildi"
+    finally:
+        await _purge(tag)
+
+
+@pytest.mark.asyncio
+async def test_shortlist_builds_a_stale_vector_itself(monkeypatch) -> None:
+    """Saralash vazifasi ESKIRGAN vektorni o'zi tayyorlaydi.
+
+    Xodim vakansiyani yaratib DARHOL saralashni bosishi mumkin — o'sha
+    payt worker hali yetib bormagan bo'ladi. Vektorsiz prefiltr GPA'ga
+    tushadi, ya'ni saralash sifati JIMGINA pasayardi.
+
+    Bu yer allaqachon FON vazifasi: AI chaqiruvi hech kimni kuttirmaydi.
+    """
+    from app.models.company import Company
+    from app.models.enums import UserRole, Visibility
+    from app.models.job import Job
+    from app.schemas.job import JobCreate
+    from app.services import job_service
+    from app.workers import shortlisting_tasks
+
+    built: list[str] = []
+
+    class _Fake:
+        async def embed_text(self, text_: str):
+            built.append(text_)
+            return [0.03] * 768
+
+    monkeypatch.setattr(job_service, "get_ai_provider", lambda: _Fake())
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        async with AsyncSessionLocal() as db:
+            officer = User(
+                corporate_email=f"m29.o.{tag}@turin.uz", email_verified=True,
+                role=UserRole.PLACEMENT_OFFICER,
+            )
+            db.add(officer)
+            await db.flush()
+            co = Company(name=f"M29 korxona {tag}", created_by=officer.id)
+            db.add(co)
+            await db.flush()
+            job = await job_service.create(
+                db, officer,
+                JobCreate(
+                    company_id=co.id, company_name=co.name,
+                    title=f"M29 vakansiya {tag}", description="tavsif",
+                    target_program_id=await program_id(db),
+                    visibility=Visibility.PRIVATE,
+                ),
+            )
+            await db.commit()
+            job_id = job.id
+            assert job.embedding_stale_at is not None
+
+        await shortlisting_tasks.run_shortlist(str(job_id), top_n=1)
+
+        async with AsyncSessionLocal() as db:
+            fresh = await db.get(Job, job_id)
+            assert fresh.embedding_stale_at is None, "vektor tayyorlanmadi"
+            assert fresh.job_embedding is not None
+        assert built, "embed_text chaqirilmadi"
+    finally:
+        async with AsyncSessionLocal() as db:
+            for q in (
+                "DELETE FROM applications WHERE job_id IN (SELECT id FROM jobs"
+                " WHERE title LIKE :p)",
+                "DELETE FROM jobs WHERE title LIKE :p",
+                "DELETE FROM companies WHERE name LIKE :p",
+            ):
+                await db.execute(text(q), {"p": f"%{tag}"})
+            await db.commit()
+        await _purge(tag)
