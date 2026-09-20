@@ -4,15 +4,26 @@ Quick Apply, "arizalarim".
 from __future__ import annotations
 
 import logging
+import uuid
+from datetime import UTC, datetime
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.ai_pipeline.factory import get_ai_provider
+from app.ai_pipeline.pii_masker import mask_job_context
+from app.core.permissions import Perm, has_perm
 from app.models.application import Application
-from app.models.enums import AppStatus, JobStatus
+from app.models.catalog import CatalogItem
+from app.models.company import Company
+from app.models.enums import (
+    CandidacyStatus,
+    CatalogItemType,
+    JobStatus,
+    Visibility,
+)
 from app.models.job import Job
 from app.models.student import Student
 from app.models.user import User
@@ -24,20 +35,52 @@ from app.schemas.job import (
     PipelineJob,
 )
 
-_SHORTLIST_STATUSES = (AppStatus.SHORTLISTED, AppStatus.RECOMMENDED, AppStatus.ACCEPTED)
+# Xodim ko'radigan nomzodlar: AI saralagan (`ai_shortlisted_at`) YOKI jarayonda
+# ilgarilaganlar. Eski `(SHORTLISTED, RECOMMENDED, ACCEPTED)` shuni anglatardi.
+_ADVANCED_STATUSES = (
+    CandidacyStatus.INVITED,
+    CandidacyStatus.CONSENTED,
+    CandidacyStatus.SHARED,
+    CandidacyStatus.INTERVIEW,
+    CandidacyStatus.OFFERED,
+    CandidacyStatus.STARTED,
+)
 
 logger = logging.getLogger("ttpu.job")
 
 
-def _job_text(job: Job) -> str:
+async def _program_name(db: AsyncSession, program_id) -> str:
+    """Yo'nalish nomi — aniq so'rov bilan (student_service._program_name bilan
+    bir xil sabab: `db.add()` dan kelgan obyektda munosabat yuklanmagan)."""
+    return (
+        await db.execute(select(CatalogItem.name_uz).where(CatalogItem.id == program_id))
+    ).scalar_one()
+
+
+def _job_text(job: Job, program_name: str) -> str:
+    """Vakansiya matni — embedding uchun. Yo'nalish katalog nomidan
+    (`_profile_text` bilan bir xil shakl, aks holda ikki tomon taqqoslanmaydi).
+
+    Korxona nomi bu matnda ATAYLAB yo'q (reja §9 siyosati): `_profile_text` ham
+    talabani identifikatsiya qilmaydi, siyosat ikki tomonda bir xil bo'lishi
+    kerak. Neytral belgi ham QO'YILMAYDI — har bir vakansiyaga bir xil
+    qo'shiladigan satr semantik signal bermaydi, faqat shovqin.
+
+    Ko'rinish bo'yicha shart yo'q: yopiq va ochiq vakansiya BIR XIL retsept
+    bilan quriladi, aks holda bitta pgvector indeksida taqqoslanmaydigan ikki
+    vektor to'plami paydo bo'lardi.
+    """
     skills = ", ".join(job.required_skills) or "—"
     lang = job.min_language_level.value if job.min_language_level else "—"
+    ctx = mask_job_context(
+        {"title": job.title, "company": job.company_name, "description": job.description}
+    )
     return (
-        f"{job.title} — {job.company_name}. "
-        f"Yo'nalish: {job.target_department.value}. "
+        f"{ctx['title']}. "
+        f"Yo'nalish: {program_name}. "
         f"Talab qilinadigan ko'nikmalar: {skills}. "
         f"Min GPA: {job.min_gpa}. Min til: {lang}. "
-        f"{job.description}".strip()
+        f"{ctx['description']}".strip()
     )
 
 
@@ -49,49 +92,183 @@ async def _safe_embed(text: str) -> list[float] | None:
         return None
 
 
-async def _refresh_embedding(job: Job) -> None:
+async def _refresh_embedding(db: AsyncSession, job: Job) -> None:
     """Xato bo'lsa eski job_embedding saqlanadi (None qilinmaydi)."""
-    vec = await _safe_embed(_job_text(job))
+    name = await _program_name(db, job.target_program_id)
+    vec = await _safe_embed(_job_text(job, name))
     if vec is not None:
         job.job_embedding = vec
 
 
-async def get_or_404(db: AsyncSession, job_id) -> Job:
-    job = (await db.execute(select(Job).where(Job.id == job_id))).scalar_one_or_none()
+# Vakansiya topilmaganda VA yopiq vakansiyaga ruxsat bo'lmaganda BIR XIL matn.
+#
+# 404 va 403 farqi (yoki boshqacha matn) o'z-o'zidan orakul bo'lardi: hujumchi
+# ID'lar ustidan yurib tizimda qancha vakansiya borligini bilib olardi. Reja §7
+# aynan shuni taqiqlaydi: "to'g'ridan-to'g'ri ID bilan so'rovda ham".
+_NOT_FOUND = "Vakansiya topilmadi"
+
+
+def visible_jobs(viewer: User, student: Student | None = None):
+    """Ko'ruvchi O'QISHI MUMKIN bo'lgan vakansiyalar uchun `SELECT`.
+
+    Barcha vakansiya so'rovlari SHU funksiyadan boshlanishi kerak. Nega yagona
+    joyda va nega marshrut darajasida emas:
+
+    - `jobs` jadvaliga oltita so'rov bor va ular TO'RT modulda
+      (`job_service`, `export`, `shortlisting_tasks`, `company_service`).
+      Har biriga alohida `WHERE` yozish — beshinchi so'rov qo'shilganda
+      unutiladigan naqsh. `export.py:70` allaqachon `get_or_404` ni chetlab
+      o'tib o'z `select(Job)` ini yozgan.
+    - FastAPI bog'liqligi (`Depends`) ham yaramaydi: so'rovlarning uchtasi
+      HTTP kontekstida EMAS (`shortlisting_tasks` Celery taski o'z sessiyasini
+      ochadi).
+
+    QAROR: `PRIVATE` vakansiyani ko'rish uchun `JOB_READ_PRIVATE` ruxsati YOKI
+    xodim TOMONIDAN yuborilgan taklif kerak (reja §7: "taklif qilingan talaba
+    faqat o'ziga ochilgan vakansiya ma'lumotini ko'rsin").
+    """
+    q = select(Job)
+    if has_perm(viewer.role, Perm.JOB_READ_PRIVATE):
+        return q
+    allowed = [Job.visibility == Visibility.PUBLIC]
+    if student is not None:
+        # Taklif qilingan talaba O'ZIGA ochilgan yopiq vakansiyani ko'radi.
+        # `invited_at` ni FAQAT XODIM yozadi — `apply` endi yopiq vakansiyaga
+        # o'tmaydi, ya'ni talaba o'ziga o'zi taklif "yasab" ola olmaydi.
+        allowed.append(
+            Job.id.in_(
+                select(Application.job_id).where(
+                    Application.student_id == student.id,
+                    Application.invited_at.is_not(None),
+                )
+            )
+        )
+    return q.where(or_(*allowed))
+
+
+async def get_or_404(
+    db: AsyncSession, job_id, *, viewer: User, student: Student | None = None
+) -> Job:
+    """Vakansiyani KO'RUVCHI huquqi bilan yuklaydi.
+
+    `viewer` — kalit so'zli va STANDART QIYMATSIZ: uni tushirib qoldirgan kod
+    `TypeError` bilan darhol yiqiladi, jimgina himoyasiz qolmaydi.
+    """
+    job = (
+        await db.execute(
+            visible_jobs(viewer, student)
+            .options(selectinload(Job.target_program))
+            .where(Job.id == job_id)
+        )
+    ).scalar_one_or_none()
     if job is None:
-        raise HTTPException(status_code=404, detail="Vakansiya topilmadi")
+        raise HTTPException(status_code=404, detail=_NOT_FOUND)
     return job
+
+
+async def _validate_refs(db: AsyncSession, data: dict) -> None:
+    """Korxona va viloyat havolalarini tekshiradi.
+
+    FK o'zi TURNI tekshirmaydi (yo'nalish ID'si viloyat maydoniga sig'ib
+    ketardi) va ARXIVLANGAN korxonani ham to'xtatmaydi — arxivlangan korxonaga
+    yangi vakansiya biriktirish holatni ziddiyatli qilardi.
+    """
+    if data.get("company_id") is not None:
+        ok = (
+            await db.execute(
+                select(Company.id).where(
+                    Company.id == data["company_id"], Company.archived_at.is_(None)
+                )
+            )
+        ).scalar_one_or_none()
+        if ok is None:
+            raise HTTPException(
+                status_code=422, detail="Bunday faol korxona reestrda yo'q"
+            )
+    if data.get("region_id") is not None:
+        ok = (
+            await db.execute(
+                select(CatalogItem.id).where(
+                    CatalogItem.id == data["region_id"],
+                    CatalogItem.type == CatalogItemType.REGION,
+                    CatalogItem.is_active.is_(True),
+                )
+            )
+        ).scalar_one_or_none()
+        if ok is None:
+            raise HTTPException(status_code=422, detail="Bunday faol viloyat katalogda yo'q")
 
 
 async def create(db: AsyncSession, officer: User, payload: JobCreate) -> Job:
-    job = Job(created_by=officer.id, **payload.model_dump())
+    data = payload.model_dump()
+    await _validate_refs(db, data)
+    job = Job(created_by=officer.id, **data)
     db.add(job)
     await db.flush()
-    await _refresh_embedding(job)
+    await _refresh_embedding(db, job)
     await db.flush()
-    await db.refresh(job)  # server-default created_at/updated_at
+    # `target_program` ni ham yuklaymiz: JobOut uni ichki joylashgan holda
+    # kutadi va yuklanmagan munosabatga murojaat MissingGreenlet berardi.
+    await db.refresh(job, ["created_at", "updated_at", "target_program"])
     return job
 
 
-async def update(db: AsyncSession, job_id, payload: JobUpdate) -> Job:
-    job = await get_or_404(db, job_id)
+async def update(db: AsyncSession, viewer: User, job_id, payload: JobUpdate) -> Job:
+    job = await get_or_404(db, job_id, viewer=viewer)
     data = payload.model_dump(exclude_unset=True)
+    await _validate_refs(db, data)
     for field, value in data.items():
         setattr(job, field, value)
     await db.flush()
-    if {"title", "description", "required_skills", "min_gpa", "min_language_level"} & data.keys():
-        await _refresh_embedding(job)
+    # `target_program_id` ham embedding matniga kiradi — o'zgarsa qayta quriladi.
+    if {
+        "title", "description", "required_skills", "min_gpa",
+        "min_language_level", "target_program_id",
+    } & data.keys():
+        await _refresh_embedding(db, job)
         await db.flush()
-    await db.refresh(job)
+    await db.refresh(job, ["updated_at", "target_program"])
     return job
 
 
+async def applied_job_ids(
+    db: AsyncSession, student: Student | None, job_ids: list[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Shu talaba ariza bergan vakansiyalar to'plami.
+
+    BITTA so'rov (N+1 emas) va faqat ko'rsatilayotgan sahifa uchun.
+    `student` bo'lmasa bo'sh to'plam — xodim lentani ko'rsa "ariza
+    berilgan" belgisi ma'nosiz.
+    """
+    if student is None or not job_ids:
+        return set()
+    rows = (
+        await db.execute(
+            select(Application.job_id).where(
+                Application.student_id == student.id,
+                Application.job_id.in_(job_ids),
+            )
+        )
+    ).scalars()
+    return set(rows)
+
+
 async def list_active(db: AsyncSession, *, limit: int = 50, offset: int = 0) -> list[Job]:
+    """Talabaga ko'rinadigan vakansiyalar — FAQAT ommaviy va faol.
+
+    `visibility` filtri majburiy: PRIVATE vakansiya ommaviy ro'yxatda chiqmasligi
+    kerak (reja §7). Batafsil (detail/search/export/publish) yo'llari Bosqich 3 da.
+    """
     return list(
         (
             await db.execute(
+                # `visible_jobs` ATAYLAB ishlatilmaydi: talaba lentasi FAQAT
+                # ommaviy vakansiyalarni ko'rsatadi. Taklif qilingan yopiq
+                # vakansiya lentaga chiqmasligi kerak — u talabaga alohida
+                # ko'rsatiladi (reja §7).
                 select(Job)
-                .where(Job.status == JobStatus.ACTIVE)
+                .options(selectinload(Job.target_program))
+                .where(Job.status == JobStatus.ACTIVE, Job.visibility == Visibility.PUBLIC)
                 .order_by(Job.created_at.desc())
                 .limit(limit)
                 .offset(offset)
@@ -100,8 +277,55 @@ async def list_active(db: AsyncSession, *, limit: int = 50, offset: int = 0) -> 
     )
 
 
-async def apply(db: AsyncSession, student: Student, job_id) -> Application:
-    job = await get_or_404(db, job_id)
+async def staff_list(
+    db: AsyncSession,
+    viewer: User,
+    *,
+    status: JobStatus | None = None,
+    visibility: Visibility | None = None,
+    company_id: uuid.UUID | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> list[Job]:
+    """Xodim ro'yxati — BARCHA holat va ko'rinish (ruxsati bo'lsa).
+
+    Nega alohida funksiya kerak: admin panel ilgari TALABA lentasini
+    (`list_active`) o'qirdi, ya'ni faqat `ACTIVE` + `PUBLIC` vakansiyalarni
+    ko'rsatardi. Ko'rinish yoqilgandan keyin xodim O'ZI YARATGAN yopiq
+    vakansiyani ham ko'rmasdan qolardi — funksional regressiya.
+
+    Filtr `visible_jobs` orqali: `JOB_READ_PRIVATE` ruxsati bo'lmagan rol
+    (masalan texnik admin) bu yerda ham yopiq vakansiyani ko'rmaydi.
+    """
+    q = visible_jobs(viewer).options(
+        selectinload(Job.target_program), selectinload(Job.company)
+    )
+    if status is not None:
+        q = q.where(Job.status == status)
+    if visibility is not None:
+        q = q.where(Job.visibility == visibility)
+    if company_id is not None:
+        q = q.where(Job.company_id == company_id)
+    q = q.order_by(Job.created_at.desc()).limit(limit).offset(offset)
+    return list((await db.execute(q)).scalars())
+
+
+async def apply(db: AsyncSession, viewer: User, student: Student, job_id) -> Application:
+    """Talabaning o'z arizasi (Quick Apply) — FAQAT ommaviy vakansiyaga.
+
+    YOPIQ vakansiya taklif orqali to'ldiriladi, o'z-o'ziga ariza orqali emas.
+    Bu shunchaki qoida emas, balki ZARURAT: `invited_at` ustuni "talaba xabardor"
+    invariantini ushlab turadi va yopiq vakansiyani ko'rish huquqi ham shunga
+    tayanadi. Agar talaba yopiq vakansiyaga ariza topshirib o'ziga `invited_at`
+    yozib olsa, u O'ZIGA KO'RISH HUQUQINI YARATIB olardi.
+
+    `visible_jobs` `student` ni OLMAYDI: ariza topshirish yo'lida taklif
+    istisnosi qo'llanilmaydi — aks holda halqa hosil bo'lardi.
+    """
+    job = await get_or_404(db, job_id, viewer=viewer)
+    if job.visibility is not Visibility.PUBLIC:
+        # Mavjud bo'lmagan vakansiya bilan BIR XIL javob — orakul bo'lmasin.
+        raise HTTPException(status_code=404, detail=_NOT_FOUND)
     if job.status != JobStatus.ACTIVE:
         raise HTTPException(status_code=409, detail="Vakansiya faol emas")
     existing = (
@@ -113,7 +337,17 @@ async def apply(db: AsyncSession, student: Student, job_id) -> Application:
     ).scalar_one_or_none()
     if existing is not None:
         raise HTTPException(status_code=409, detail="Siz bu vakansiyaga allaqachon ariza topshirgansiz")
-    application = Application(job_id=job.id, student_id=student.id, status=AppStatus.APPLIED)
+    # INVARIANT: `invited_at IS NOT NULL` <=> talaba bu nomzodlikdan XABARDOR.
+    # Talaba o'zi ariza topshirganda u, tabiiyki, xabardor — shuning uchun vaqt
+    # shu yerda qo'yiladi ("o'zini o'zi taklif qildi"). AI saralashi yaratgan
+    # nomzodlik esa `INTERNAL` bo'lib, `invited_at` NULL qoladi va talabaga
+    # KO'RINMAYDI (reja §3, §8).
+    application = Application(
+        job_id=job.id,
+        student_id=student.id,
+        candidacy_status=CandidacyStatus.INVITED,
+        invited_at=datetime.now(UTC),
+    )
     db.add(application)
     await db.flush()
     await db.refresh(application)
@@ -121,17 +355,25 @@ async def apply(db: AsyncSession, student: Student, job_id) -> Application:
 
 
 async def list_candidates(
-    db: AsyncSession, job_id, *, limit: int = 50, offset: int = 0
+    db: AsyncSession, viewer: User, job_id, *, limit: int = 50, offset: int = 0
 ) -> list[CandidateRow]:
     """Mas'ul xodim uchun — saralangan nomzodlar (de-anonimlashtirilgan), ball bo'yicha."""
-    await get_or_404(db, job_id)
+    await get_or_404(db, job_id, viewer=viewer)
     apps = (
         await db.execute(
             select(Application)
-            .options(selectinload(Application.student).selectinload(Student.skills))
+            .options(
+                selectinload(Application.student).selectinload(Student.skills),
+                # Yo'nalish nomi CandidateRow ga kerak. Bu qatorsiz atributga
+                # murojaat async sessiyada lazy load -> MissingGreenlet beradi.
+                selectinload(Application.student).selectinload(Student.program),
+            )
             .where(
                 Application.job_id == job_id,
-                Application.status.in_(_SHORTLIST_STATUSES),
+                or_(
+                    Application.ai_shortlisted_at.is_not(None),
+                    Application.candidacy_status.in_(_ADVANCED_STATUSES),
+                ),
             )
             .order_by(Application.match_score.desc().nulls_last())
             .limit(limit)
@@ -147,14 +389,14 @@ async def list_candidates(
                 student_id=s.id,
                 student_name=f"{s.first_name} {s.last_name}",
                 student_id_number=s.student_id_number,
-                department=s.department,
+                program=s.program,
                 current_gpa=float(s.current_gpa),
                 graduation_year=s.graduation_year,
                 language_level=s.language_level,
                 verified_skills=[sk.skill_name for sk in s.skills if sk.is_verified],
                 match_score=float(a.match_score) if a.match_score is not None else None,
                 ai_reasoning=a.ai_reasoning,
-                status=a.status,
+                candidacy_status=a.candidacy_status,
             )
         )
     return out
@@ -166,6 +408,7 @@ async def pipeline(db: AsyncSession, *, limit: int = 50, offset: int = 0) -> lis
         (
             await db.execute(
                 select(Job)
+                .options(selectinload(Job.target_program))
                 .where(Job.status == JobStatus.ACTIVE)
                 .order_by(Job.created_at.desc())
                 .limit(limit)
@@ -175,8 +418,8 @@ async def pipeline(db: AsyncSession, *, limit: int = 50, offset: int = 0) -> lis
     )
     counts_rows = (
         await db.execute(
-            select(Application.job_id, Application.status, func.count())
-            .group_by(Application.job_id, Application.status)
+            select(Application.job_id, Application.candidacy_status, func.count())
+            .group_by(Application.job_id, Application.candidacy_status)
         )
     ).all()
     by_job: dict = {}
@@ -200,7 +443,13 @@ async def list_my_applications(db: AsyncSession, student: Student) -> list[MyApp
         await db.execute(
             select(Application)
             .options(selectinload(Application.job))
-            .where(Application.student_id == student.id)
+            # Ichki tayyorlash (INTERNAL, `invited_at IS NULL`) talabaga
+            # KO'RSATILMAYDI — aks holda u hech qachon xabardor qilinmagan
+            # nomzodlikni "arizalarim"da ko'rib qolardi (reja §8 qabul mezoni).
+            .where(
+                Application.student_id == student.id,
+                Application.invited_at.is_not(None),
+            )
             .order_by(Application.created_at.desc())
         )
     ).scalars()
@@ -213,7 +462,7 @@ async def list_my_applications(db: AsyncSession, student: Student) -> list[MyApp
             student_id=a.student_id,
             match_score=float(a.match_score) if a.match_score is not None else None,
             ai_reasoning=a.ai_reasoning,
-            status=a.status,
+            candidacy_status=a.candidacy_status,
             job_title=a.job.title,
             company_name=a.job.company_name,
         )

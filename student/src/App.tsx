@@ -8,6 +8,9 @@ import { Profile } from "@/pages/Profile";
 import { Documents } from "@/pages/Documents";
 import { Jobs } from "@/pages/Jobs";
 import { Applications } from "@/pages/Applications";
+import { Notifications } from "@/pages/Notifications";
+import { Requests } from "@/pages/Requests";
+import { Consents } from "@/pages/Consents";
 import { Assistant } from "@/pages/Assistant";
 
 function Shell() {
@@ -44,7 +47,10 @@ function Shell() {
     <AppShell>
       <Routes>
         <Route path="/jobs" element={<Jobs />} />
+        <Route path="/requests" element={<Requests />} />
         <Route path="/applications" element={<Applications />} />
+        <Route path="/notifications" element={<Notifications />} />
+        <Route path="/consents" element={<Consents />} />
         <Route path="/documents" element={<Documents />} />
         <Route path="/profile" element={<Profile />} />
         <Route path="/assistant" element={<Assistant />} />

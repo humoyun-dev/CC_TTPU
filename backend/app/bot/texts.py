@@ -1,0 +1,104 @@
+"""Bot matnlari va klaviaturalari.
+
+Matnlar ALOHIDA katalogda emas — backend `app/core/i18n.t()` ishlatiladi
+(`app/locales/*.json`). Sabab: ikkinchi katalog ikkinchi paritet testini talab
+qilardi, va bot bilan API bir xil tushunchalarni turlicha atab qo'yishi mumkin
+edi. Mavjud `test_locale_files_have_identical_keys` endi bot matnlarini ham
+qoplaydi.
+
+Ilgari bot chrome'i faqat o'zbekcha edi. Endi til hisob yaratilishidan OLDIN
+tanlanadi (ro'yxatdan o'tish oqimining birinchi qadami), shuning uchun har bir
+yozuv tilga bog'liq.
+"""
+from __future__ import annotations
+
+from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
+
+from app.core.i18n import t as tr
+
+__all__ = ["MENU", "tr"]
+
+# (tarjima kaliti, emoji) — tugma matni `emoji + tarjima`.
+# Handlerlar tugmani MATNI bo'yicha tanigani uchun (`F.text == ...`) mos
+# tekshiruv `is_menu(text, key)` orqali qilinadi: uchta tilda uchta matn bor.
+_MENU_ITEMS = (
+    ("menu.jobs", "💼"),
+    ("menu.request", "🙋"),
+    ("menu.my_requests", "📋"),
+    ("menu.applications", "📝"),
+    ("menu.followups", "🔔"),
+    ("menu.consents", "🔐"),
+    ("menu.documents", "📄"),
+    ("menu.upload", "⬆️"),
+    ("menu.assistant", "💬"),
+    ("menu.language", "🌐"),
+)
+
+
+def menu_label(key: str, lang: str) -> str:
+    emoji = dict(_MENU_ITEMS)[key]
+    return f"{emoji} {tr(key, lang)}"
+
+
+def MENU(lang: str = "UZ") -> ReplyKeyboardMarkup:  # noqa: N802 — klaviatura fabrikasi
+    """Asosiy menyu — foydalanuvchi tilida."""
+    rows = [
+        [KeyboardButton(text=menu_label("menu.request", lang)),
+         KeyboardButton(text=menu_label("menu.my_requests", lang))],
+        [KeyboardButton(text=menu_label("menu.jobs", lang)),
+         KeyboardButton(text=menu_label("menu.applications", lang))],
+        [KeyboardButton(text=menu_label("menu.followups", lang)),
+         KeyboardButton(text=menu_label("menu.consents", lang))],
+        [KeyboardButton(text=menu_label("menu.documents", lang)),
+         KeyboardButton(text=menu_label("menu.upload", lang))],
+        [KeyboardButton(text=menu_label("menu.assistant", lang)),
+         KeyboardButton(text=menu_label("menu.language", lang))],
+    ]
+    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
+
+
+def is_menu(text: str | None, key: str) -> bool:
+    """Tugma bosilganini ANIQLAYDI — uchala tilda ham.
+
+    `F.text == "💼 Vakansiyalar"` bilan taqqoslash faqat o'zbekcha ishlardi:
+    RU/EN foydalanuvchi tugmani bosganda bot javob bermasdi. Til foydalanuvchi
+    profilida, handler esa uni bilishidan OLDIN xabarni tanishi kerak, shuning
+    uchun uchala variant bilan solishtiramiz.
+    """
+    if not text:
+        return False
+    return text in {menu_label(key, lang) for lang in ("UZ", "RU", "EN")}
+
+
+async def lang_of(state, telegram_id: int) -> str:
+    """Foydalanuvchi tili — avval FSM'dan, bo'lmasa backenddan (va keshlanadi).
+
+    Menyuni qayta yuborishda har safar `GET /auth/me` chaqirish ortiqcha, lekin
+    standart "UZ" ga tushib qolish RU/EN foydalanuvchiga o'zbekcha tugmalarni
+    ko'rsatardi. Shuning uchun bir marta so'ralib FSM'ga yoziladi.
+    """
+    data = await state.get_data()
+    cached = data.get("language")
+    if cached:
+        return cached
+    from app.bot import api_client as api  # lokal import: aylanma bog'liqlik bo'lmasin
+
+    try:
+        lang = (await api.get_me(telegram_id)).get("language", "UZ")
+    except api.BackendError:
+        return "UZ"
+    await state.update_data(language=lang)
+    return lang
+
+
+def menu_btn(key: str):
+    """Menyu tugmasi filtri — UCHALA tilda ham tanilsin.
+
+    `F.text == "💼 Vakansiyalar"` faqat o'zbekcha ishlardi: tilini RU/EN qilgan
+    talaba tugmani bosganda bot UMUMAN javob bermasdi (xato ham chiqmasdi —
+    handler shunchaki mos kelmasdi).
+    """
+    def _matches(message) -> bool:
+        return is_menu(getattr(message, "text", None), key)
+
+    return _matches

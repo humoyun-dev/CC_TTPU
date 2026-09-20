@@ -1,28 +1,82 @@
 """Aiogram 3.x bot kirish nuqtasi.
 
 Ishga tushirish: ``python -m app.bot.bot_instance``
-Vazifasi: OTP bog'lash, vakansiya/ariza/hujjat amallari, hujjat yuklash,
-24/7 AI karyera maslahati, til tanlash. Push-bildirishnomalar backend
-`core/notifications` orqali (Bot API'ga to'g'ridan).
+
+Vazifasi: botda ro'yxatdan o'tish, hisobni bog'lash, parol o'rnatishni
+tasdiqlash, vakansiya/ariza/hujjat amallari, 24/7 AI karyera maslahati, til.
+Push-bildirishnomalar backend `core/notifications` orqali (Bot API'ga
+to'g'ridan-to'g'ri), ya'ni bu jarayon ularni yuborishda ishtirok etmaydi.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import timedelta
 
-from aiogram import Bot, Dispatcher
+from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
+from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.fsm.storage.redis import RedisStorage
 
-from app.bot.handlers import actions, auth
+from app.bot.handlers import actions, auth, registration
+from app.bot.handlers import requests as bot_requests
 from app.core.config import settings
 
 logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("ttpu.bot")
+
+# FSM holati shuncha yashaydi. Ro'yxatdan o'tish va anketa bir necha kunga
+# cho'zilishi mumkin (talaba yarim yo'lda tashlab ketadi va qaytadi).
+_FSM_TTL = timedelta(days=7)
+
+
+def build_storage():
+    """FSM saqlagichi — Redis.
+
+    Ilgari `Dispatcher()` standart `MemoryStorage` bilan ishlardi: bot qayta
+    ishga tushsa YARIM TO'LDIRILGAN har bir oqim yo'qolardi. Bot asosiy kanal
+    bo'lgandan keyin bunga chidab bo'lmaydi (reja §6).
+
+    ALOHIDA Redis DB (`bot_fsm_redis_url`): `REDIS_URL` (DB 0) da Celery
+    brokeri, natija backendi va `tok:`/`code:` bo'shliqlari yashaydi.
+
+    CHEKLOV: bitta konteynerli tasvirda redis `--save '' --appendonly no` bilan
+    ishlaydi (docker/supervisord.conf), ya'ni REDIS qayta ishga tushsa FSM
+    baribir yo'qoladi. Bu saqlagich BOT jarayonining restartidan himoya qiladi.
+    Anketa qoralamasi esa DB'da (`employment_requests.draft_data`) — u redis
+    restartidan ham omon qoladi.
+    """
+    try:
+        return RedisStorage.from_url(
+            settings.bot_fsm_redis_url, state_ttl=_FSM_TTL, data_ttl=_FSM_TTL
+        )
+    except Exception as exc:  # noqa: BLE001 — redis yo'q muhitda bot baribir ishlasin
+        logger.warning(
+            "RedisStorage ochilmadi (%s) — MemoryStorage'ga o'tildi. "
+            "Bot restartida yarim to'ldirilgan oqimlar YO'QOLADI.", exc
+        )
+        return MemoryStorage()
 
 
 def build_dispatcher() -> Dispatcher:
-    dp = Dispatcher()
+    dp = Dispatcher(storage=build_storage())
+
+    # Private filtr DISPETCHER darajasida: barcha routerlarga bir yo'la tegadi
+    # va yangi router yozgan odam uni unutib qo'ya olmaydi. Ilgari filtr har
+    # routerda alohida edi va FAQAT `message` ga qo'yilgandi — ya'ni inline
+    # tugmalar (til tanlash, ariza turi, parol tasdig'i) GURUHDA ham javob
+    # berardi.
+    dp.message.filter(F.chat.type == "private")
+    dp.callback_query.filter(F.message.chat.type == "private")
+
+    # TARTIB MUHIM: `registration` birinchi bo'lishi SHART. `auth.router` da
+    # `CommandStart()` bor va u har qanday `/start` ni o'ziga oladi — keyin
+    # ulangan router `/start` ni umuman ko'rmaydi, ya'ni ro'yxatdan o'tish
+    # kirish nuqtasi jimgina o'lik bo'lib qolardi.
+    dp.include_router(registration.router)
     dp.include_router(auth.router)
+    dp.include_router(bot_requests.router)
     dp.include_router(actions.router)
     return dp
 

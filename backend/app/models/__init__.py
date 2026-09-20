@@ -2,9 +2,25 @@
 from app.models.application import Application
 from app.models.audit import AuditLog
 from app.models.base import Base
+from app.models.catalog import CatalogItem
+from app.models.company import (
+    Company,
+    CompanyContact,
+    EmployerAccessLink,
+    EmployerAccessLog,
+)
 from app.models.document import StudentDocument
+from app.models.event import NotificationOutbox, StatusEvent
 from app.models.job import Job
-from app.models.student import Student, StudentSkill
+from app.models.placement import (
+    CandidateList,
+    CandidateListMember,
+    ConsentRecord,
+    EmploymentRequest,
+    EmploymentSurvey,
+    FollowUpTask,
+)
+from app.models.student import Student, StudentLanguage, StudentSkill
 from app.models.user import User
 
 __all__ = [
@@ -12,8 +28,23 @@ __all__ = [
     "User",
     "Student",
     "StudentSkill",
+    "StudentLanguage",
     "StudentDocument",
     "Job",
     "Application",
     "AuditLog",
+    # 0005 — bandlik CRM
+    "CatalogItem",
+    "Company",
+    "CompanyContact",
+    "EmployerAccessLink",
+    "EmployerAccessLog",
+    "EmploymentSurvey",
+    "EmploymentRequest",
+    "CandidateList",
+    "CandidateListMember",
+    "ConsentRecord",
+    "FollowUpTask",
+    "StatusEvent",
+    "NotificationOutbox",
 ]

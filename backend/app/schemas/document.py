@@ -18,6 +18,10 @@ class DocumentOut(TimestampedOut):
     ai_confidence_score: float | None = None
     ai_extracted_data: dict[str, Any] = {}
     ai_anomaly_detected: bool = False
+    # Uchta mezon ALOHIDA (reja §13). Ism mos kelmagan hujjatda ham
+    # tekshiruvchi ATS ballini KO'RADI — ilgari bitta sabab matniga
+    # yig'ilib, qolgan ikkisi ko'rinmasdi.
+    criteria: dict[str, Any] = {}
     status: DocStatus
     review_notes: str | None = None
 

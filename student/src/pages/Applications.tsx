@@ -1,16 +1,47 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api } from "@/lib/api";
+import {
+  api,
+  ApiError,
+  catalogLabel,
+  type MyApplication,
+  type PendingQuestion,
+} from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Badge, Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 
 export function Applications() {
   const { t } = useTranslation();
-  const { data, loading } = useApi(() => api.applications(), []);
+  const { data, loading, reload } = useApi(() => api.applications(), []);
+  const { data: questions, reload: reloadQuestions } = useApi(
+    () => api.pendingFollowups(),
+    [],
+  );
 
   return (
     <div className="space-y-4">
       <PageHeader title={t("applications.title")} />
+      {/* Kuzatuv savollari ENG YUQORIDA: ular javob kutadi va ro'yxat
+          ostida qolib ketmasligi kerak. Pochta orqali kelgan savolda tugma
+          yo'q (pochtada inline tugma bo'lmaydi) — talaba aynan shu yerda
+          javob beradi. */}
+      {(questions?.length ?? 0) > 0 && (
+        <div className="space-y-2">
+          {questions?.map((q) => (
+            <Question
+              key={q.token}
+              q={q}
+              onAnswered={() => {
+                reloadQuestions();
+                reload();
+              }}
+            />
+          ))}
+        </div>
+      )}
+
       {loading && <p className="text-sm text-muted">{t("common.loading")}</p>}
       {!loading && (data?.length ?? 0) === 0 && (
         <p className="rounded-xl border border-dashed border-line bg-surface/50 p-8 text-center text-sm text-muted">
@@ -18,21 +49,164 @@ export function Applications() {
         </p>
       )}
       {data?.map((a) => (
-        <Card key={a.id}>
-          <CardContent className="flex items-center justify-between py-3">
-            <div>
-              <div className="font-medium">{a.job_title}</div>
-              <div className="text-sm text-slate-500">{a.company_name}</div>
-              {a.match_score != null && (
-                <div className="text-xs text-slate-500">
-                  {t("applications.match")}: {a.match_score}%
-                </div>
-              )}
-            </div>
-            <Badge>{a.status}</Badge>
-          </CardContent>
-        </Card>
+        <Row key={a.id} app={a} onChanged={reload} />
       ))}
     </div>
+  );
+}
+
+/** Javob kutilayotgan kuzatuv savoli (reja §11). */
+function Question({
+  q,
+  onAnswered,
+}: {
+  q: PendingQuestion;
+  onAnswered: () => void;
+}) {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  const answer = (yes: boolean) => async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      await api.answerFollowup(q.token, yes);
+      onAnswered();
+    } catch (e) {
+      // 404 — savol eskirgan (yangi savol yuborilgan yoki xodim qo'lga
+      // olgan). Xatoni YASHIRMAYMIZ: talaba nima bo'lganini bilishi kerak.
+      setErr(e instanceof ApiError ? e.message : "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card className="border-accent-500/40 bg-accent-500/5">
+      <CardContent className="space-y-2 py-3">
+        <p className="text-sm font-medium">
+          {t(`followup.ask_${q.stage.toLowerCase()}`, {
+            company: q.company,
+            position: q.position,
+          })}
+        </p>
+        <div className="flex gap-2">
+          <Button size="sm" disabled={busy} onClick={answer(true)}>
+            {t("followup.yes")}
+          </Button>
+          <Button size="sm" variant="outline" disabled={busy} onClick={answer(false)}>
+            {t("followup.no")}
+          </Button>
+        </div>
+        {err && <p className="text-xs text-red-600">{err}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * Ariza qatori — tafsilot OCHILGANDA yuklanadi.
+ *
+ * Nega tafsilot kerak: bu ro'yxatда xodim YUBORGAN TAKLIFLAR ham bor
+ * (`invited_at`), va ular yopiq vakansiya bo'lishi mumkin — lentada
+ * ko'rinmaydi. Taklifni ko'rgan talaba nima talab qilinayotganini bilmasa
+ * taklifga javob bera olmaydi.
+ *
+ * Yuklash faqat bosilganda: ro'yxat uzun bo'lishi mumkin, har qator uchun
+ * alohida so'rov yuborish bekorchi ish.
+ */
+function Row({ app, onChanged }: { app: MyApplication; onChanged: () => void }) {
+  const { t, i18n } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  // Javob KUTILAYOTGAN taklif. Faqat shu holatda tugmalar chiqadi — boshqa
+  // holatda backend 409 beradi va tugma foydasiz bo'lardi.
+  const awaitingAnswer = app.candidacy_status === "INVITED";
+
+  const respond = (accept: boolean) => async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      await api.respondConsent(app.id, accept);
+      onChanged();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const { data: job, loading, error } = useApi(
+    () => (open ? api.job(app.job_id) : Promise.resolve(null)),
+    [open, app.job_id],
+  );
+
+  return (
+    <Card>
+      <CardContent className="space-y-2 py-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <div className="font-medium">{app.job_title}</div>
+            <div className="text-sm text-slate-500">{app.company_name}</div>
+            {app.match_score != null && (
+              <div className="text-xs text-slate-500">
+                {t("applications.match")}: {app.match_score}%
+              </div>
+            )}
+          </div>
+          {/* Xom enum EMAS: "SHARED" talabaga hech qanday aniq ma'no bermaydi
+              va u buni "korxona ko'rdi" deb tushunishi mumkin — aslida faqat
+              yuborilgan. Reja §9 aynan shu aralashtirishni taqiqlaydi. */}
+          <Badge>{t(`candidacy.${app.candidacy_status}`)}</Badge>
+        </div>
+
+        <Button size="sm" variant="outline" onClick={() => setOpen((v) => !v)}>
+          {open ? t("applications.hideDetails") : t("applications.showDetails")}
+        </Button>
+
+        {awaitingAnswer && (
+          <div className="space-y-2 rounded-lg border border-accent-500/40 bg-accent-500/5 p-3">
+            <p className="text-sm font-medium">{t("consent.askTitle")}</p>
+            <p className="text-xs text-slate-600">
+              {t("consent.fieldsTitle")}: {t("consent.fieldsList")}
+            </p>
+            {/* Bekor qilish kafolati CHEGARASI shu yerda aytiladi — keyin
+                emas: talaba nimaga rozi bo'layotganini oldin bilishi kerak. */}
+            <p className="text-xs text-slate-500">{t("consent.revokeWarning")}</p>
+            <div className="flex gap-2">
+              <Button size="sm" disabled={busy} onClick={respond(true)}>
+                {t("consent.accept")}
+              </Button>
+              <Button size="sm" variant="outline" disabled={busy} onClick={respond(false)}>
+                {t("consent.decline")}
+              </Button>
+            </div>
+            {err && <p className="text-xs text-red-600">{err}</p>}
+          </div>
+        )}
+
+        {open && loading && <p className="text-xs text-muted">{t("common.loading")}</p>}
+        {/* Vakansiya yopilgan yoki taklif bekor qilingan bo'lsa server 404
+            beradi — xatoni yashirmaymiz, aks holda bo'sh blok ochilib qolardi. */}
+        {open && error && <p className="text-xs text-red-600">{error}</p>}
+        {open && job && (
+          <div className="space-y-1 rounded-lg bg-canvas p-3">
+            {job.target_program && (
+              <p className="text-xs text-slate-500">
+                {catalogLabel(job.target_program, i18n.language)}
+              </p>
+            )}
+            <p className="text-sm text-slate-700">{job.description}</p>
+            <p className="text-xs text-slate-500">
+              {t("jobs.minGpa")}: {job.min_gpa}
+              {job.min_language_level ? ` · ${job.min_language_level}` : ""}
+              {job.required_skills.length ? ` · ${job.required_skills.join(", ")}` : ""}
+            </p>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }

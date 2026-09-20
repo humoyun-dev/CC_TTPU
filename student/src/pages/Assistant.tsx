@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, ApiError, type ChatTurn } from "@/lib/api";
 import { PageHeader } from "@/components/AppShell";
+import { Markdown } from "@/components/Markdown";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -59,13 +60,16 @@ export function Assistant() {
           <div
             key={i}
             className={
-              "max-w-[85%] whitespace-pre-wrap rounded-2xl px-3.5 py-2 text-sm " +
+              "max-w-[85%] rounded-2xl px-3.5 py-2 text-sm " +
               (m.role === "user"
-                ? "ml-auto rounded-br-sm bg-brand-600 text-white"
+                ? "ml-auto whitespace-pre-wrap rounded-br-sm bg-brand-600 text-white"
                 : "rounded-bl-sm bg-slate-100 text-slate-800")
             }
           >
-            {m.content}
+            {/* Talaba xabari ODDIY MATN (whitespace-pre-wrap bilan) — u
+                markdown yozmaydi va yozsa ham o'zi ko'rgani chiqishi kerak.
+                AI javobi esa markdown bilan keladi. */}
+            {m.role === "user" ? m.content : <Markdown text={m.content} />}
           </div>
         ))}
         {busy && <div className="text-xs text-slate-400">…</div>}

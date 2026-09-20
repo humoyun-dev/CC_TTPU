@@ -5,7 +5,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
-from app.models.enums import CEFRLevel, DepartmentType
+from app.models.enums import CEFRLevel, DepartmentType, EmploymentStatus
+from app.schemas.catalog import CatalogRef
 from app.schemas.common import ORMModel, TimestampedOut
 
 
@@ -23,21 +24,47 @@ class SkillOut(ORMModel):
 
 
 class StudentOnboarding(BaseModel):
-    """Birinchi kirishdan keyin to'ldiriladigan anketa (self-registration)."""
+    """Birinchi kirishdan keyin to'ldiriladigan anketa (self-registration).
+
+    Yo'nalish KATALOGDAN tanlanadi (`GET /catalog/PROGRAM/options`) — ro'yxat har
+    yili o'zgarishi mumkin, shuning uchun enum emas.
+    """
 
     student_id_number: str = Field(max_length=50)
     first_name: str = Field(max_length=100)
     last_name: str = Field(max_length=100)
-    department: DepartmentType
+    program_id: uuid.UUID
+    # GPA MAJBURIY (qaror M): `NULL` bo'lsa saralash filtri `current_gpa >= min_gpa`
+    # talabani jimgina har bir ro'yxatdan chiqarib tashlardi.
     current_gpa: float = Field(ge=0, le=5.0)  # 4.0 va 5.0 shkala; shortlist norm: GPA_SCALE_MAX
     graduation_year: int = Field(ge=2000, le=2100)
+    course_year: int | None = Field(default=None, ge=1, le=5)
     phone_number: str | None = Field(default=None, max_length=20)
     bio: str | None = None
 
+    # ── So'rovnoma javoblari (qaror K) ─────────────────────────────────────
+    # BU MAYDONLAR `Student` USTUNI EMAS. Ular `EmploymentSurvey` qatoriga
+    # ketadi, shuning uchun `onboard` ularni ALOHIDA oladi — ilgari u
+    # `Student(**payload.model_dump())` qilardi va sxemaga ustun bo'lmagan
+    # maydon qo'shilishi bilan `TypeError` berardi (bot oqimining OXIRGI
+    # qadamida 500).
+    employment_status: EmploymentStatus
+    employment_company: str | None = Field(default=None, max_length=255)
+    employment_position: str | None = Field(default=None, max_length=255)
+    seeking_goal: str | None = None
+
 
 class StudentProfileUpdate(BaseModel):
-    """Talaba o'zgartira oladigan maydonlar (identity — student_id/department — o'zgarmas)."""
+    """Talaba o'zgartira oladigan maydonlar (`student_id_number` o'zgarmas).
 
+    `program_id` O'ZGARTIRILISHI MUMKIN, lekin faqat xodim tasdiqlaguncha:
+    ma'lumot `SELF_REPORTED` bo'lsa talaba xatosini o'zi tuzatadi, `STAFF_VERIFIED`
+    bo'lgandan keyin qulflanadi (servis 409 beradi). Ilgari yo'nalish umuman
+    o'zgarmas edi — ya'ni xato tanlagan talaba uni hech qachon tuzata olmasdi va
+    xodimda ham buni tuzatish yo'li yo'q edi.
+    """
+
+    program_id: uuid.UUID | None = None
     first_name: str | None = Field(default=None, max_length=100)
     last_name: str | None = Field(default=None, max_length=100)
     phone_number: str | None = Field(default=None, max_length=20)
@@ -52,7 +79,11 @@ class StudentOut(TimestampedOut):
     first_name: str
     last_name: str
     phone_number: str | None = None
-    department: DepartmentType
+    program_id: uuid.UUID
+    program: CatalogRef | None = None       # uchta nom — mijoz o'z tilini tanlaydi
+    # MUZLATILGAN SNAPSHOT — 0006 dan keyin yaratilgan profilda NULL bo'ladi.
+    # Faqat orqaga moslik uchun qoldirilgan; 0007 da olib tashlanadi.
+    department: DepartmentType | None = None
     current_gpa: float
     graduation_year: int
     language_level: CEFRLevel | None = None
@@ -61,10 +92,15 @@ class StudentOut(TimestampedOut):
 
 
 class StudentPublicCard(ORMModel):
-    """Korxona dosyesi uchun — PII minimal."""
+    """Korxona dosyesi uchun — PII minimal.
+
+    ponytail: hozir hech qayerda QURILMAYDI (dosye yo'li `export.py` da oddiy
+    dict yasaydi). Tipik moslik uchun yangilandi; ishlatilmasa 0007 da o'chirish
+    kerak — "bir kun kerak bo'ladi" degan o'lik kod eng qimmat turi.
+    """
 
     anon_token: str
-    department: DepartmentType
+    program: CatalogRef | None = None
     current_gpa: float
     graduation_year: int
     verified_skills: list[str] = []

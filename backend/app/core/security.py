@@ -50,11 +50,24 @@ def verify_password(password: str, hashed: str | None) -> bool:
 
 # ── JWT ─────────────────────────────────────────────────────────────────────
 
-def create_access_token(subject: str, role: str, extra: dict | None = None) -> str:
+def create_access_token(
+    subject: str, role: str, extra: dict | None = None, *, token_version: int = 0
+) -> str:
+    """Kirish tokeni.
+
+    `tv` — SESSIYA VERSIYASI (reja §13). Token o'zi berilgan paytdagi
+    `users.token_version` ni olib yuradi; server har so'rovda DB bilan
+    solishtiradi. Parol o'zgartirilsa yoki hisob o'chirilsa versiya oshadi
+    va barcha eski tokenlar darhol yaroqsiz bo'ladi.
+
+    Standart `0` — eski chaqiruvlar buzilmasin, lekin ular DB'dagi versiya
+    0 bo'lgan foydalanuvchida ishlaydi (yangi hisoblarda shunday).
+    """
     now = datetime.now(UTC)
     payload = {
         "sub": subject,
         "role": role,
+        "tv": token_version,
         "iat": now,
         "exp": now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
         **(extra or {}),
@@ -107,10 +120,22 @@ def verify_telegram_init_data(init_data: str, *, max_age_seconds: int = 86400) -
 _bearer = HTTPBearer(auto_error=True)
 
 
-async def _load_active_user(db: AsyncSession, user_id: str | None) -> User:
+async def _load_active_user(
+    db: AsyncSession, user_id: str | None, *, token_version: int | None = None
+) -> User:
     user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
     if user is None or not user.is_active:
         raise HTTPException(status_code=401, detail="Foydalanuvchi topilmadi yoki faol emas")
+    # SESSIYA VERSIYASI (reja §13). `None` — tekshirilmaydi (bot-service yo'li:
+    # u tokenni foydalanuvchi nomidan emas, BOT nomidan ko'rsatadi).
+    #
+    # `!=` ishlatiladi, `<` emas: kelajakdan kelgan versiya ham yaroqsiz —
+    # bunday token faqat buzilgan yoki qo'lda yasalgan bo'ladi.
+    if token_version is not None and token_version != user.token_version:
+        raise HTTPException(
+            status_code=401,
+            detail="Sessiya bekor qilingan — qaytadan kiring",
+        )
     return user
 
 
@@ -119,7 +144,13 @@ async def get_current_user(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> User:
     payload = decode_token(creds.credentials)
-    return await _load_active_user(db, payload.get("sub"))
+    # `tv` bo'lmasa `None` EMAS, `0` deb hisoblanadi: 0009 dan oldin berilgan
+    # tokenlar `tv` siz va ular versiya 0 bo'lgan hisobda ishlashi kerak.
+    # Versiya oshirilgan zahoti ular ham yaroqsiz bo'ladi — aynan kerakli
+    # xatti-harakat.
+    return await _load_active_user(
+        db, payload.get("sub"), token_version=int(payload.get("tv") or 0)
+    )
 
 
 def require_roles(*roles: UserRole):
@@ -134,6 +165,17 @@ def require_roles(*roles: UserRole):
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def revoke_sessions(user: User) -> None:
+    """Foydalanuvchining BARCHA sessiyalarini bekor qiladi (reja §13).
+
+    Commit QILMAYDI — chaqiruvchining tranzaksiyasiga qo'shiladi. Shu
+    ataylab: parol o'zgarishi rollback bo'lsa sessiya bekor qilish ham
+    qaytishi kerak, aks holda foydalanuvchi eski paroli bilan qolib,
+    sessiyasi esa o'chib ketardi.
+    """
+    user.token_version = (user.token_version or 0) + 1
 
 
 # ── Telegram bot ichki xizmati ────────────────────────────────────────────
@@ -172,7 +214,27 @@ async def get_acting_user(
             raise HTTPException(status_code=400, detail="X-Telegram-Id sarlavhasi kerak")
         return await user_from_telegram_id(db, x_telegram_id)
     payload = decode_token(creds.credentials)
-    return await _load_active_user(db, payload.get("sub"))
+    return await _load_active_user(
+        db, payload.get("sub"), token_version=int(payload.get("tv") or 0)
+    )
 
 
 ActingUser = Annotated[User, Depends(get_acting_user)]
+
+
+def acting_channel(
+    x_telegram_id: Annotated[str | None, Header()] = None,
+) -> str:
+    """So'rov qaysi kanaldan kelgani — FAQAT audit uchun.
+
+    Biznes qoidasi kanalga qarab O'ZGARMAYDI (reja §6). Bu qiymat `status_events
+    .source` ga yoziladi, ya'ni keyinchalik "bu ariza botdanmi yoki web'danmi"
+    degan savolga javob beradi.
+
+    `X-Telegram-Id` — bot-service so'rovining belgisi (`get_acting_user` ham
+    shu sarlavha bo'yicha ishlaydi).
+    """
+    return "bot" if x_telegram_id else "web"
+
+
+ActingChannel = Annotated[str, Depends(acting_channel)]

@@ -1,14 +1,17 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, catalogLabel } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export function Jobs() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { data, loading } = useApi(() => api.jobs(), []);
+  // Mahalliy holat FAQAT shu sessiyadagi bosishlar uchun. "Ariza
+  // berilgan" haqiqati SERVERDAN keladi (`j.applied`) — aks holda sahifa
+  // yangilangandan keyin tugma yana faol bo'lib, talaba bosib 409 olardi.
   const [applied, setApplied] = useState<Record<string, string>>({});
 
   const apply = async (id: string) => {
@@ -34,7 +37,7 @@ export function Jobs() {
           <CardHeader>
             <CardTitle>{j.title}</CardTitle>
             <p className="text-sm text-slate-500">
-              {j.company_name} · {j.target_department}
+              {j.company_name} · {catalogLabel(j.target_program, i18n.language)}
             </p>
           </CardHeader>
           <CardContent className="space-y-2">
@@ -46,10 +49,12 @@ export function Jobs() {
             </p>
             <Button
               size="sm"
-              disabled={applied[j.id] === "ok"}
+              disabled={j.applied || applied[j.id] === "ok"}
               onClick={() => apply(j.id)}
             >
-              {applied[j.id] === "ok" ? t("jobs.applied") : t("jobs.apply")}
+              {j.applied || applied[j.id] === "ok"
+                ? t("jobs.applied")
+                : t("jobs.apply")}
             </Button>
             {applied[j.id] && applied[j.id] !== "ok" && (
               <span className="ml-2 text-xs text-red-600">{applied[j.id]}</span>

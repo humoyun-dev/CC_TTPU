@@ -54,6 +54,49 @@ class TelegramLinkOut(BaseModel):
     expires_in: int
 
 
+class BotRegisterStartIn(BaseModel):
+    """Bot -> backend. Bot-service krediti bilan chaqiriladi (qaror A/B)."""
+
+    email: EmailStr
+    telegram_id: int
+    language: UserLanguage | None = None
+
+
+class BotRegisterVerifyIn(BaseModel):
+    """Kod (pochta + telegram_id) JUFTLIGIGA bog'langan (qaror O) — ikkalasi ham
+    kerak, aks holda qurbonning pochtasiga ketgan kodni boshqa Telegram hisobi
+    ishlatib olardi."""
+
+    email: EmailStr
+    telegram_id: int
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+    language: UserLanguage | None = None
+
+
+class PasswordResetIn(BaseModel):
+    """Web'da boshlanadi. Javob HAR DOIM 202 — hisob mavjudligi oshkor bo'lmasin."""
+
+    email: EmailStr
+    language: UserLanguage | None = None
+
+
+class PasswordConfirmIn(BaseModel):
+    """Bot -> backend, tugma bosilganda. `telegram_id` tokenning egasiga MOS
+    kelishi tekshiriladi (qaror Q): `require_bot_service` bot jarayonini
+    autentifikatsiya qiladi, foydalanuvchini aniqlamaydi."""
+
+    token: str = Field(min_length=1, max_length=256)
+    telegram_id: int
+    approve: bool = True
+
+
+class PasswordSetIn(BaseModel):
+    """Web'da yakunlanadi — bir martalik token bilan."""
+
+    token: str = Field(min_length=1, max_length=256)
+    new_password: str = _Password
+
+
 class TelegramLinkConsumeIn(BaseModel):
     """Bot -> backend. Bot-service krediti bilan chaqiriladi."""
 
@@ -77,6 +120,15 @@ class MeOut(BaseModel):
     email_verified: bool = False
     telegram_id: int | None = None
     has_student_profile: bool = False
+    # Bot orqali o'tgan talabada parol YO'Q (qaror D). Web UI shu bayroqqa
+    # qarab "parol o'rnatish" taklifini ko'rsatadi — busiz u hech qachon
+    # web'ga kira olmasligini bilmasdi (qaror G "profil to'liq emas").
+    has_password: bool = False
+    # Rolning BARCHA ruxsatlari (`permissions.perms_for`). UI shu ro'yxatga
+    # qarab ekran/tugma ko'rsatadi va rollarni QO'LDA sanamaydi — aks holda
+    # matritsa ikki joyda yashab, ular bir-biridan jimgina uzoqlashardi.
+    # Talabada ro'yxat BO'SH bo'ladi, ya'ni xodim UI'si uni kiritmaydi.
+    permissions: list[str] = []
 
 
 class MeUpdate(BaseModel):

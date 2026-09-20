@@ -1,0 +1,195 @@
+"""Kuzatuv worker'i (reja §11) — muddati kelgan savollarni yuboradi.
+
+Beat `FOLLOWUP_TICK_SECONDS` da bir marta chaqiradi. Task har vazifani
+ALOHIDA tranzaksiyada commit qiladi — `notification_tasks` dagi bilan bir
+xil sabab: bitta xato yoki taskning o'ldirilishi boshqalarning natijasini
+bekor qilmasligi kerak, aks holda `attempt` saqlanmasdan qolib savol har
+tikda qayta yuborilardi.
+
+`FOR UPDATE SKIP LOCKED` — ikki worker parallel ishlasa XUDDI SHU savol
+ikkinchi marta yuborilmaydi (reja §11 qabul mezoni).
+"""
+from __future__ import annotations
+
+import logging
+from datetime import UTC, datetime
+from time import monotonic
+
+from sqlalchemy import select
+
+from app.core.database import AsyncSessionLocal
+from app.models.enums import NotificationChannel, UserRole
+from app.models.placement import FollowUpTask
+from app.models.user import User
+from app.services import followup_service, outbox_service
+from app.workers.celery_app import celery_app, run_async
+
+logger = logging.getLogger("ttpu.followup.worker")
+
+_BATCH = 100
+# Celery `task_soft_time_limit` = 240s. Har savol DB yozuvi (tarmoq yo'q —
+# yetkazish outbox worker'ida), shuning uchun budjet keng, lekin cheksiz emas.
+_TIME_BUDGET_SECONDS = 180
+# Bir tikda nechta vazifa eskalatsiya qilinadi. Cheklov `escalated_at`
+# (0012) bilan XAVFSIZ: belgilangan qator keyingi so'rovga TUSHMAYDI,
+# ya'ni qolganlari keyingi tikda olinadi va starvation yo'q.
+_ESCALATE_BATCH = 200
+
+
+async def _tick_once(now: datetime | None = None) -> dict:
+    moment = now or datetime.now(UTC)
+    sent = flagged = skipped = 0
+    processed = 0
+    deadline = monotonic() + _TIME_BUDGET_SECONDS
+
+    while processed < _BATCH:
+        if monotonic() > deadline:
+            logger.info("followup: vaqt budjeti tugadi, %s vazifa ishlandi", processed)
+            break
+
+        async with AsyncSessionLocal() as db:
+            rows = await followup_service.due_tasks(db, now=moment, limit=1)
+            if not rows:
+                break
+            task = rows[0]
+            processed += 1
+            try:
+                if task.attempt >= followup_service.max_attempts():
+                    # Urinishlar tugadi: vazifa XODIMGA o'tadi (reja §11).
+                    await followup_service.flag_for_staff(
+                        db,
+                        task,
+                        reason=f"{task.stage.value}: {task.attempt} marta so'raldi, "
+                               "javob kelmadi",
+                        now=moment,
+                    )
+                    flagged += 1
+                elif await followup_service.send_question(db, task, now=moment):
+                    sent += 1
+                else:
+                    skipped += 1
+            except Exception:  # noqa: BLE001
+                # Bitta vazifa butun tikni buzmasin. Xato vazifaga yozilmaydi
+                # (ustun yo'q), lekin `next_send_at` surib qo'yiladi — aks
+                # holda zaharli vazifa har tikda birinchi bo'lib olinib
+                # navbatni bloklardi.
+                logger.exception("followup %s: kutilmagan xato", task.id)
+                task.next_send_at = moment + followup_service._delay(task.attempt)
+                skipped += 1
+            await db.commit()
+
+    escalated = await _escalate_overdue(moment)
+    return {"sent": sent, "flagged": flagged, "skipped": skipped, **escalated}
+
+
+@celery_app.task(name="app.workers.followup_tasks.tick_followups")
+def tick_followups() -> dict:
+    return run_async(_tick_once())
+
+
+async def _escalate_overdue(now: datetime) -> dict:
+    """Muddati o'tgan xodim vazifasi uchun ESLATMA yuboradi (reja §13 qarzi).
+
+    Ilgari kechikkan vazifa faqat navbatda va `ops/health` da KO'RINARDI —
+    ya'ni kimdir o'zi qarab ko'rmaguncha hech narsa bo'lmasdi. Kuzatuv
+    oqimining butun maqsadi "talaba javob bermadi, xodim qo'lga oladi"
+    bo'lgani uchun bu oxirgi bo'g'in yetishmayotgan edi.
+
+    EGASIZ vazifa ham eskalatsiya qiladi — RAHBARLARGA. `flag_for_staff`
+    egasini vakansiyadan oladi va topilmasa `None` qoldiradi; aynan shu
+    vazifalar eng ko'p e'tibor talab qiladi, chunki ularni kutayotgan
+    aniq odam YO'Q.
+
+    `escalated_at` (0012) — "xabar ketdi" holatining YAGONA manbasi.
+    Uni outbox `dedup_key` ida saqlash mumkin emas: outbox navbat, arxiv
+    emas, va tozalash kunida barcha eski vazifa qayta eskalatsiya qilardi.
+
+    Kunlik takroriy eslatma ATAYLAB yo'q: "har tikda yana bir xabar"
+    holatida xodim ularni o'qishni to'xtatadi va keyingi HAQIQIY eslatma
+    ham e'tiborsiz qolardi.
+    """
+    with_owner = ownerless = 0
+
+    # Rahbarlar BIR MARTA olinadi va faqat kerak bo'lganda — har vazifa
+    # uchun qayta so'rash N+1 bo'lardi.
+    heads: list[User] | None = None
+
+    for _ in range(_ESCALATE_BATCH):
+        # Qator-ba-qator tranzaksiya: `notification_tasks` dagi bilan bir
+        # xil sabab — bitta xato yoki taskning o'ldirilishi boshqalarning
+        # natijasini bekor qilmasligi kerak. Bu yerda bu AYNIQSA muhim:
+        # `escalated_at` yozilmasa xabar qayta ketadi.
+        async with AsyncSessionLocal() as db:
+            task = (
+                await db.execute(
+                    select(FollowUpTask)
+                    .where(
+                        FollowUpTask.flagged_for_staff.is_(True),
+                        FollowUpTask.stopped_at.is_(None),
+                        FollowUpTask.escalated_at.is_(None),
+                        FollowUpTask.due_at.is_not(None),
+                        FollowUpTask.due_at < now,
+                    )
+                    .order_by(FollowUpTask.due_at)
+                    .limit(1)
+                    .with_for_update(skip_locked=True)
+                )
+            ).scalar_one_or_none()
+            if task is None:
+                break
+
+            if task.assigned_to is not None:
+                owner = await db.get(User, task.assigned_to)
+                targets = [owner] if owner is not None else []
+            else:
+                if heads is None:
+                    heads = list(
+                        (
+                            await db.execute(
+                                select(User).where(
+                                    User.role == UserRole.DEPARTMENT_HEAD,
+                                    User.is_active.is_(True),
+                                )
+                            )
+                        ).scalars().all()
+                    )
+                targets = heads
+
+            for user in targets:
+                await outbox_service.enqueue(
+                    db,
+                    channel=(
+                        NotificationChannel.TELEGRAM
+                        if user.telegram_id
+                        else NotificationChannel.EMAIL
+                    ),
+                    recipient_user_id=user.id,
+                    template_key="notify.followup_overdue",
+                    dedup_key=f"followup_overdue:{task.id}:{user.id}",
+                    payload={
+                        "stage": f"@followup.stage.{task.stage.value}",
+                        "reason": task.flag_reason or "—",
+                    },
+                    language=user.language,
+                )
+
+            # Oluvchi TOPILMASA ham belgilanadi: aks holda shu vazifa har
+            # tikda birinchi bo'lib olinib navbatni BLOKLARDI.
+            #
+            # Bunday vazifa jimgina yo'qolmaydi: u `ops/health` dagi
+            # `unassigned` sonida turadi (egasiz vazifa alohida
+            # hisoblanadi) va bu yerda ogohlantirish logga tushadi.
+            task.escalated_at = now
+            if targets:
+                if task.assigned_to is not None:
+                    with_owner += 1
+                else:
+                    ownerless += 1
+            else:
+                logger.warning(
+                    "kechikkan vazifa %s: oluvchi topilmadi (egasi yo'q, rahbar ham yo'q)",
+                    task.id,
+                )
+            await db.commit()
+
+    return {"escalated": with_owner, "escalated_ownerless": ownerless}

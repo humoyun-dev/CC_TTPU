@@ -1,16 +1,40 @@
 """PII Masking Layer — talabaning shaxsiy identifikatorlarini tashqi modelga
 chiqarmaslik uchun.
 
-Ikki yo'nalish:
+Uch yo'nalish:
   1. mask_student_profile / build_anon_token — semantik saralash (score_candidate)
      uchun anonim profil quradi: F.I.Sh., telefon, passport, student_id
      UZATILMAYDI, faqat anonim token + muhandislik konteksti.
-  2. scrub_text — CV matni Gemini'ga yuborilishidan oldin email/telefon/passport
-     kabi naqshlarni redaktsiya qiladi.
+  2. scrub_text — ERKIN MATNDAN aniq PII naqshlarini olib tashlaydi. Hozirgi
+     yagona chaqiruvchi — `mask_student_profile` (talabaning `bio` si
+     saralash promptiga tushishdan oldin).
 
-Sertifikat tasviri modelga o'z holicha yuboriladi (unda yozilgan ismni O'QISH
-kerak), lekin tizim modelga "bu talabaning ismi X" deb AYTMAYDI — ism mosligi
-`app/services` qatlamida bazadagi haqiqiy qiymat bilan solishtiriladi.
+     DIQQAT: ilgari bu yerda "CV matni Gemini'ga yuborilishidan oldin
+     redaktsiya qiladi" deb yozilgan edi — bu SOXTA DA'VO edi.
+     `parse_resume` CV'ni FAYL sifatida modelga beradi va boshqacha bo'lishi
+     ham mumkin emas: parsing vazifasining O'ZI hujjatni o'qish, va
+     `emails`/`phones` ATAYLAB chiqariladi (ular keyin saqlanmaydi —
+     `verification_tasks` tozalaydi).
+
+     Hujjat/sertifikat uchun siyosat boshqacha va u pastda yozilgan.
+  3. mask_job_context — VAKANSIYA tomoni (reja §9 siyosati). Ilgari faqat talaba
+     niqoblanardi: vakansiyaning korxona nomi va to'liq tavsifi uchala tashqi AI
+     yo'lidan ham o'z holicha ketardi. Siyosat ikki tomonda BIR XIL bo'lishi
+     kerak: tashqi modelga MAZMUN ketadi, ATRIBUTSIYA ketmaydi.
+
+HUJJAT/SERTIFIKAT SIYOSATI (reja §13: "CV parsing va hujjat tekshirishdagi
+tashqi AI'ga yuborish siyosatini aniq qil; faqat minimal zarur ma'lumotni
+yubor"):
+
+  - Fayl modelga O'Z HOLICHA yuboriladi — unda yozilgan ismni, seriyani va
+    balni O'QISH vazifaning o'zi. Boshqa yo'l yo'q.
+  - Tizim modelga "bu talabaning ismi X" deb AYTMAYDI: ism mosligi
+    `app/services` qatlamida bazadagi haqiqiy qiymat bilan solishtiriladi.
+    Ya'ni model qaror qabul qilmaydi, faqat o'qiydi.
+  - Talabaning BOSHQA ma'lumotlari (GPA, yo'nalish, telefon, boshqa
+    hujjatlar) hujjat tekshiruvi promptiga UMUMAN kirmaydi.
+  - Model chiqargan aloqa ma'lumotlari SAQLANMAYDI
+    (`verification_tasks` `emails`/`phones` ni tozalaydi).
 """
 from __future__ import annotations
 
@@ -48,14 +72,72 @@ def scrub_text(text: str) -> str:
 def mask_student_profile(student: dict, *, anon_token: str) -> dict:
     """Bazadagi talaba yozuvidan Gemini'ga xavfsiz uzatiladigan anonim profil.
 
-    `student` — kalitlari: department, current_gpa, graduation_year, bio,
+    `student` — kalitlari: program, current_gpa, graduation_year, bio,
     skills (list[str]).
+
+    `program` — yo'nalishning INSON TILIDAGI nomi (katalogdan), enum kodi emas:
+    bu qiymat to'g'ridan-to'g'ri baholash promptiga (prompts/shortlisting.py:21)
+    tushadi va model uni matn sifatida o'qiydi.
     """
     return {
         "candidate_token": anon_token,
-        "department": student["department"],
+        # `.get()` ATAYLAB emas — kalit yo'q bo'lsa KeyError bo'lib darhol
+        # ko'rinsin. Ilgari `None` jimgina `"department": null` bo'lib modelga
+        # ketib, nomzod yo'nalish kontekstisiz baholanardi.
+        "program": student["program"],
         "current_gpa": float(student["current_gpa"]),
         "graduation_year": student["graduation_year"],
         "verified_skills": list(student.get("skills", [])),
         "projects_summary": scrub_text(student.get("bio") or ""),
     }
+
+
+# ── Vakansiya tomoni (reja §9) ─────────────────────────────────────────────
+
+# Korxona nomi o'rniga qo'yiladigan neytral belgi. Promptlar `company` kalitini
+# kutadi, shuning uchun kalit OLIB TASHLANMAYDI — qiymati almashtiriladi.
+COMPANY_PLACEHOLDER = "Ish beruvchi korxona"
+
+
+def mask_company(text: str, company_name: str | None) -> str:
+    """Erkin matn ichidan korxona nomini olib tashlaydi (best-effort).
+
+    Nega FAQAT to'liq nom va nega bo'laklab emas: "Data Group" korxonasining
+    vakansiyasida `data` so'zini ham qirqsak, embedding matni aynan eng muhim
+    kasbiy atamasini yo'qotardi — moslashtirish sifati jimgina pasayardi. Shu
+    sababli bo'lakli evristika ATAYLAB yo'q; qolgan xavf hujjatda ochiq yozilgan.
+
+    Bo'shliq naqshi `\s+` bilan — "EPAM  Systems" va "EPAM Systems" bitta nom
+    (0005 backfill'ida aynan shu narsa ikkita korxona yaratib yuborgan edi).
+    """
+    if not text or not company_name:
+        return text
+    name = company_name.strip()
+    if len(name) < 3:
+        # "Uz", "IT" kabi qisqa nom matnda tasodifan uchraydi — tegmaymiz.
+        return text
+    pattern = r"\s+".join(re.escape(part) for part in name.split())
+    return re.sub(pattern, COMPANY_PLACEHOLDER, text, flags=re.IGNORECASE)
+
+
+def mask_job_context(job: dict) -> dict:
+    """Vakansiya kontekstidan ATRIBUTSIYA olib tashlanadi, MAZMUN qoladi.
+
+    Ketadi: lavozim, yo'nalish, talab qilinadigan ko'nikmalar, min GPA/til,
+    tavsif — bularsiz semantik moslashtirish ishlamaydi, mahsulotning o'zi shu.
+
+    Ketmaydi: korxona kimligi (`company` maydoni va matn ichidagi nom), hamda
+    tavsifdagi aloqa ma'lumotlari (`scrub_text` — korxona rekruteri telefoni
+    yoki pochtasi tavsifda uchraydi).
+
+    Ko'rinish (`PUBLIC`/`PRIVATE`) bo'yicha FARQ QILMAYDI va bu ataylab: ikki
+    xil matn retsepti bitta pgvector indeksida taqqoslanmaydigan ikki vektor
+    to'plamini berardi — ball xatosiz, logsiz siljirdi.
+    """
+    out = dict(job)
+    company = out.get("company")
+    out["company"] = COMPANY_PLACEHOLDER
+    for field in ("title", "description"):
+        if out.get(field):
+            out[field] = scrub_text(mask_company(out[field], company))
+    return out

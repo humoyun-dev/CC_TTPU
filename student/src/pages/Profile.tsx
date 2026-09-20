@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, catalogLabel } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
@@ -8,7 +8,7 @@ import { Input, Label } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export function Profile() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { me, refresh } = useAuth();
   const { data: p, loading, reload } = useApi(() => api.profile(), []);
   const [name, setName] = useState("");
@@ -60,7 +60,7 @@ export function Profile() {
             {p.first_name} {p.last_name}
           </div>
           <div className="text-slate-500">
-            {p.student_id_number} · {p.department}
+            {p.student_id_number} · {catalogLabel(p.program, i18n.language)}
           </div>
           <div className="text-slate-500">
             GPA {p.current_gpa} · {p.graduation_year}

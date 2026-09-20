@@ -1,15 +1,20 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date, datetime
 from typing import TYPE_CHECKING
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     CheckConstraint,
+    Date,
+    DateTime,
     Enum,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -18,12 +23,14 @@ from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.config import settings
-from app.models.base import Base, CreatedAtMixin, TimestampMixin, UUIDMixin
-from app.models.enums import CEFRLevel, DepartmentType
+from app.models.base import Base, CreatedAtMixin, TimestampMixin, UUIDMixin, pg_enum
+from app.models.enums import CEFRLevel, DataSource, DepartmentType, WorkMode
 
 if TYPE_CHECKING:
     from app.models.application import Application
+    from app.models.catalog import CatalogItem
     from app.models.document import StudentDocument
+    from app.models.placement import ConsentRecord, EmploymentRequest, EmploymentSurvey
     from app.models.user import User
 
 _DEPT_ENUM = Enum(
@@ -50,29 +57,92 @@ class Student(UUIDMixin, TimestampMixin, Base):
     last_name: Mapped[str] = mapped_column(String(100), nullable=False)
     phone_number: Mapped[str | None] = mapped_column(String(20))
 
-    department: Mapped[DepartmentType] = mapped_column(_DEPT_ENUM, nullable=False)
+    # MUZLATILGAN SNAPSHOT (0006). Hech kim YOZMAYDI va hech qaysi filtr
+    # O'QIMAYDI — u faqat 0006 dan oldingi qatorlarda enum aynan nima deganini
+    # saqlaydi. Yo'nalishning haqiqiy manbai — `program_id`. 0007 bu ustunni va
+    # `TYPE department_type` ni o'chiradi.
+    department: Mapped[DepartmentType | None] = mapped_column(_DEPT_ENUM)
+    # Yo'nalish — KATALOGDAN. Ro'yxat har yili o'zgarishi mumkin, shuning uchun
+    # ENUM emas (2026-09-18 qarori); administrator uni migratsiyasiz to'ldiradi.
+    program_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("catalog_items.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
     current_gpa: Mapped[float] = mapped_column(Numeric(4, 2), nullable=False)
     graduation_year: Mapped[int] = mapped_column(Integer, nullable=False)
-    # Yagona til darajasi — sertifikat verifikatsiyasidan keyin to'ldiriladi
+    # 1-4 = o'qiyotgan kurs, 5 = bitirgan. `graduation_year` dan aniq hisoblanmaydi
+    # (akademik ta'til, ko'chirish), shuning uchun alohida so'raladi.
+    course_year: Mapped[int | None] = mapped_column(SmallInteger)
+    # ESKI: yagona (eng YUQORI) tasdiqlangan til darajasi. Saralash SQL'i shuni
+    # o'qiydi, shuning uchun saqlanadi; batafsil ro'yxat `StudentLanguage` da.
+    # `services/lang_level.py` bu maydonni maksimum sifatida yuritadi.
     language_level: Mapped[CEFRLevel | None] = mapped_column(_CEFR_ENUM)
     bio: Mapped[str | None] = mapped_column(Text)
+
+    # ── Vakansiyaga yo'naltirish uchun yig'iladigan ma'lumot (qaror H/J) ──
+    region_id: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("catalog_items.id", ondelete="RESTRICT")
+    )
+    work_mode: Mapped[WorkMode | None] = mapped_column(pg_enum(WorkMode, "work_mode_enum"))
+    available_from: Mapped[date | None] = mapped_column(Date)
+    portfolio_url: Mapped[str | None] = mapped_column(String(500))
+
+    # ── Ishonchlilik (qaror H/I) ──
+    # TTPU'da talabalar reyestri YO'Q: `student_id_number`, GPA, kurs — hammasi
+    # talaba o'zi aytgan gap. UNIQUE constraint faqat dublikatni to'xtatadi.
+    # Korxonaga faqat STAFF_VERIFIED profil ketadi (reja §10).
+    data_source: Mapped[DataSource] = mapped_column(
+        pg_enum(DataSource, "data_source_enum"),
+        nullable=False,
+        server_default=DataSource.SELF_REPORTED.value,
+    )
+    verified_by: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # O'chirish EMAS — arxivlash (tarixiy nomzodliklar talabaga havola qiladi).
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # Semantik qidiruv uchun profil embeddingi (o'lcham = settings.EMBEDDING_DIM)
     profile_embedding: Mapped[list[float] | None] = mapped_column(Vector(settings.EMBEDDING_DIM))
 
-    user: Mapped["User"] = relationship(back_populates="student")
+    # `foreign_keys` MAJBURIY: `students` dan `users` ga ikki yo'l bor
+    # (`user_id` — egasi, `verified_by` — tasdiqlagan xodim).
+    user: Mapped["User"] = relationship(back_populates="student", foreign_keys=[user_id])
+    verifier: Mapped["User | None"] = relationship(foreign_keys=[verified_by])
+    # Munosabat SHART: aks holda har bir o'quvchi yo'nalish nomini olish uchun
+    # o'zi JOIN yozadi — yoki async sessiyada lazy load'ga tushib MissingGreenlet
+    # oladi. `selectinload(Student.program)` bilan yuklanadi.
+    program: Mapped["CatalogItem"] = relationship(foreign_keys=[program_id])
     skills: Mapped[list["StudentSkill"]] = relationship(
         back_populates="student", cascade="all, delete-orphan"
     )
     documents: Mapped[list["StudentDocument"]] = relationship(
         back_populates="student", cascade="all, delete-orphan"
     )
-    applications: Mapped[list["Application"]] = relationship(
+    # KASKAD OLIB TASHLANDI: nomzodlik joylashish tarixi. Talabani o'chirish
+    # urinishi DB'da RESTRICT bilan to'xtaydi — o'chirish o'rniga `archived_at`
+    # qo'yiladi (reja §5: auditni kaskad bilan yo'qotma).
+    applications: Mapped[list["Application"]] = relationship(back_populates="student")
+    languages: Mapped[list["StudentLanguage"]] = relationship(
         back_populates="student", cascade="all, delete-orphan"
     )
+    surveys: Mapped[list["EmploymentSurvey"]] = relationship(back_populates="student")
+    requests: Mapped[list["EmploymentRequest"]] = relationship(back_populates="student")
+    consents: Mapped[list["ConsentRecord"]] = relationship(back_populates="student")
 
     __table_args__ = (
         CheckConstraint("current_gpa >= 0.00", name="ck_students_gpa_non_negative"),
+        CheckConstraint(
+            "course_year IS NULL OR (course_year >= 1 AND course_year <= 5)",
+            name="ck_students_course_year_range",
+        ),
+        # 0006 da `idx_students_department_gpa` o'rnini oldi. ORM'da ATAYLAB
+        # e'lon qilingan: 0001 dagi indekslar faqat xom SQL'da bo'lgani uchun
+        # `alembic revision --autogenerate` ularni "ortiqcha" deb o'chirishni
+        # taklif qilardi.
+        Index("idx_students_program_gpa", "program_id", "current_gpa"),
     )
 
 
@@ -90,4 +160,38 @@ class StudentSkill(UUIDMixin, CreatedAtMixin, Base):
 
     __table_args__ = (
         UniqueConstraint("student_id", "skill_name", name="uq_student_skill"),
+    )
+
+
+class StudentLanguage(UUIDMixin, TimestampMixin, Base):
+    """Talabaning tillari va darajalari (qaror L).
+
+    `Student.language_level` bitta maydon — ingliz + rus + boshqa tilni saqlay
+    olmaydi. Bu jadval batafsil ro'yxatni yuritadi; `Student.language_level` esa
+    tasdiqlangan darajalarning MAKSIMUMI bo'lib qoladi, chunki M3 saralash SQL'i
+    uni PG `cefr_level` enum TARTIBI bilan solishtiradi
+    (`shortlisting_tasks.py:89`) — bu yerda enum haqiqatan ham kerak.
+
+    `is_verified` faqat sertifikat verifikatsiyasidan keyin TRUE bo'ladi —
+    korxonaga faqat tasdiqlangan daraja ko'rsatiladi (reja §10).
+    """
+
+    __tablename__ = "student_languages"
+
+    student_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("students.id", ondelete="CASCADE"), nullable=False
+    )
+    # ISO 639-1 ("en", "ru", "uz", "de", ...) — katalog emas, standart kod yetadi.
+    language_code: Mapped[str] = mapped_column(String(8), nullable=False)
+    level: Mapped[CEFRLevel] = mapped_column(_CEFR_ENUM, nullable=False)
+    is_verified: Mapped[bool] = mapped_column(nullable=False, server_default="false")
+    # Darajani tasdiqlagan hujjat (sertifikat). NULL = talaba o'zi aytgan.
+    source_document_id: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("student_documents.id", ondelete="SET NULL")
+    )
+
+    student: Mapped["Student"] = relationship(back_populates="languages")
+
+    __table_args__ = (
+        UniqueConstraint("student_id", "language_code", name="uq_student_language"),
     )

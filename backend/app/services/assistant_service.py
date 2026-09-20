@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai_pipeline.factory import get_ai_provider
+from app.ai_pipeline.pii_masker import mask_job_context
 from app.ai_pipeline.prompts.assistant import CAREER_SYSTEM, INTERVIEW_SYSTEM, skill_gap_prompt
 from app.ai_pipeline.schemas import ChatMessage
 from app.core.config import settings
@@ -47,7 +48,12 @@ async def chat(user: User, turns: list[ChatTurn], mode: str) -> str:
 
 async def skill_gap(db: AsyncSession, user: User, job_id) -> SkillGapOut:
     student = await student_service.get_by_user(db, user.id)
-    job = await job_service.get_or_404(db, job_id)
+    # `viewer` VA `student` ikkalasi ham uzatiladi: bu yo'l faqat talabaga
+    # ochiq (yuqorida profil topilmasa 404), ya'ni yopiq vakansiya FAQAT xodim
+    # yuborgan taklif bo'lsa ko'rinadi. Ilgari bu yerda hech qanday filtr yo'q
+    # edi — bitta UUID bilan yopiq vakansiyaning nomi, kompaniyasi, talablari
+    # va TO'LIQ TAVSIFI tashqi AI'ga yuborilib, javobda talabaga qaytarilardi.
+    job = await job_service.get_or_404(db, job_id, viewer=user, student=student)
 
     have_any = {s.skill_name.lower() for s in student.skills}
     verified = {s.skill_name for s in student.skills if s.is_verified}
@@ -55,13 +61,21 @@ async def skill_gap(db: AsyncSession, user: User, job_id) -> SkillGapOut:
     # "missing" = umuman ro'yxatда yo'q (tasdiqlanmagan ham "ustida ishlanmoqda" deb hisoblanadi)
     missing = sorted({s for s in required if s.lower() not in have_any})
 
+    # Reja §9: korxona KIMLIGI tashqi modelga ketmaydi (`mask_job_context`).
+    # Yo'l qo'riqchisi (yuqoridagi `get_or_404`) yopiq vakansiyani to'sadi, lekin
+    # OCHIQ vakansiyaning ham korxona nomi shu promptda tashqariga chiqardi —
+    # qo'riqchi buni qoplamaydi, siyosat alohida qatlam.
+    job_ctx = mask_job_context(
+        {"title": job.title, "company": job.company_name, "description": job.description}
+    )
     prompt = skill_gap_prompt(
-        department=student.department.value,
+        # `get_by_user` `program` ni selectinload bilan yuklaydi.
+        program=student.program.name_uz,
         verified_skills=sorted(verified),
-        job_title=job.title,
-        company=job.company_name,
+        job_title=job_ctx["title"],
+        company=job_ctx["company"],
         required_skills=required,
-        job_description=job.description,
+        job_description=job_ctx["description"],
     )
     # missing_skills deterministik — AI yo'q bo'lsa ham foydali; roadmap best-effort
     try:

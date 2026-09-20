@@ -49,6 +49,18 @@ class StudentDocument(UUIDMixin, TimestampMixin, Base):
         PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
 
+    @property
+    def criteria(self) -> dict[str, Any]:
+        """Uchta mezon ALOHIDA (reja §13): ATS sifati, shaxsga tegishlilik,
+        haqiqiylik.
+
+        `ai_extracted_data["_criteria"]` dan o'qiladi — alohida ustunlar
+        qo'shilmadi, chunki mezonlar ro'yxati kelajakda o'sishi mumkin va
+        har safar migratsiya yozish qimmat. Tekshiruvchi ularni
+        `DocumentOut.criteria` da ko'radi.
+        """
+        return (self.ai_extracted_data or {}).get("_criteria") or {}
+
     student: Mapped["Student"] = relationship(back_populates="documents")
     reviewer: Mapped["User | None"] = relationship()
 

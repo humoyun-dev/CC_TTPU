@@ -12,13 +12,14 @@ from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.bot import api_client as api
-from app.bot.handlers.auth import MENU
+from app.bot.texts import MENU, lang_of, menu_btn, tr
 from app.core.config import settings
 
 _CHAT_WINDOW = settings.CHAT_HISTORY_LIMIT * 2  # user+model juftliklari
 
 router = Router(name="actions")
-router.message.filter(F.chat.type == "private")  # guruhlarda javob bermaydi
+# Private filtr DISPETCHER darajasida (bot_instance.build_dispatcher) — u
+# `message` va `callback_query` ga birga tegadi va yangi routerda unutilmaydi.
 
 _DOC_LABELS = {
     "LANGUAGE_CERTIFICATE": "Til sertifikati",
@@ -37,7 +38,19 @@ class UploadFlow(StatesGroup):
 
 # ── Vakansiyalar + Quick Apply ──────────────────────────────────────────
 
-@router.message(F.text == "💼 Vakansiyalar")
+def _program_label(item: dict | None, lang: str = "UZ") -> str:
+    """Katalog havolasidan (`CatalogRef`) tilga mos nom.
+
+    API uchta nomni yuboradi va tilni MIJOZ tanlaydi. Tarjima yo'q bo'lsa UZ ga
+    qaytiladi — `name_uz` majburiy maydon. Havola umuman yo'q bo'lsa "—".
+    """
+    if not item:
+        return "—"
+    key = {"RU": "name_ru", "EN": "name_en"}.get(lang.upper())
+    return (key and item.get(key)) or item.get("name_uz") or "—"
+
+
+@router.message(menu_btn("menu.jobs"))
 async def list_jobs(msg: Message) -> None:
     try:
         jobs = await api.get_jobs(msg.from_user.id)
@@ -52,7 +65,8 @@ async def list_jobs(msg: Message) -> None:
         kb.button(text="✅ Ariza topshirish", callback_data=f"apply:{j['id']}")
         await msg.answer(
             f"<b>{j['title']}</b> — {j['company_name']}\n"
-            f"Yo'nalish: {j['target_department']} | Min GPA: {j['min_gpa']}\n\n"
+            f"Yo'nalish: {_program_label(j.get('target_program'))} "
+            f"| Min GPA: {j['min_gpa']}\n\n"
             f"{j['description'][:400]}",
             reply_markup=kb.as_markup(),
         )
@@ -68,8 +82,8 @@ async def do_apply(cb: CallbackQuery) -> None:
         await cb.answer(exc.detail, show_alert=True)
 
 
-@router.message(F.text == "📝 Arizalarim")
-async def my_apps(msg: Message) -> None:
+@router.message(menu_btn("menu.applications"))
+async def my_apps(msg: Message, state: FSMContext) -> None:
     try:
         apps = await api.get_applications(msg.from_user.id)
     except api.BackendError as exc:
@@ -78,15 +92,167 @@ async def my_apps(msg: Message) -> None:
     if not apps:
         await msg.answer("Siz hali ariza topshirmagansiz.")
         return
+    lang = await lang_of(state, msg.from_user.id)
     lines = [
-        f"• {a['job_title']} — {a['company_name']}: <b>{a['status']}</b>"
+        # `candidacy_status`, `status` EMAS: maydon 0005 da qayta nomlangan
+        # (AI bahosi biznes holatidan ajratilgan). Eski nom `KeyError` berib
+        # botni 500 ga olib borardi.
+        # Holat TARJIMA KALITI orqali: ilgari xom enum ("SHARED") ko'rsatilardi
+        # va talaba uni "korxona ko'rdi" deb tushunishi mumkin edi — aslida
+        # faqat taqdim etilgan. Reja §9 aynan shu aralashtirishni taqiqlaydi.
+        f"• {a['job_title']} — {a['company_name']}: "
+        f"<b>{tr('candidacy.' + a['candidacy_status'], lang)}</b>"
         + (f" ({a['match_score']}%)" if a.get("match_score") is not None else "")
         for a in apps
     ]
     await msg.answer("\n".join(lines))
 
+    # JAVOB KUTILAYOTGAN takliflar alohida — har biriga tugma bilan.
+    # Busiz talaba xabar olib, javob beradigan joyini topa olmasdi: rozilik
+    # so'rovi Telegramga keladi, ya'ni javob ham shu yerda bo'lishi kerak.
+    for a in apps:
+        if a["candidacy_status"] != "INVITED":
+            continue
+        kb = InlineKeyboardBuilder()
+        kb.button(text=tr("consent.yes", lang), callback_data=f"cons:y:{a['id']}")
+        kb.button(text=tr("consent.no", lang), callback_data=f"cons:n:{a['id']}")
+        kb.adjust(2)
+        # OGOHLANTIRISH tugmalardan OLDIN ko'rsatiladi.
+        #
+        # Ilgari bu yerda faqat savol va maydonlar ro'yxati bor edi, spec
+        # (qaror Y) esa "bu matn UI'da ham, BOTDA HAM ko'rsatiladi" deb
+        # DA'VO qilardi. Bot — birlamchi kanal, ya'ni web'ga kirmagan talaba
+        # "bekor qilsam korxona yuklab olgan nusxa qaytarib olinmaydi"
+        # ogohlantirishini UMUMAN ko'rmasdi, keyin esa "ma'lumotlarim
+        # o'chirildi" deb o'ylardi. Yuridik nizoda `text_version="v1"` uning
+        # ogohlantirishni ko'rganini tasdiqlagan bo'lardi — aslida ko'rmagan.
+        await msg.answer(
+            tr("consent.ask", lang, company=a["company_name"], job=a["job_title"])
+            + "\n\n"
+            + tr("consent.fields_title", lang)
+            + ": "
+            + tr("consent.fields_list", lang)
+            + "\n\n⚠️ "
+            + tr("consent.revoke_warning", lang),
+            reply_markup=kb.as_markup(),
+        )
 
-@router.message(F.text == "📄 Hujjatlarim")
+
+@router.callback_query(F.data.startswith("cons:"))
+async def consent_answer(cb: CallbackQuery, state: FSMContext) -> None:
+    """Rozilik javobi. `accept` tugma prefiksidan, mijoz yuborgan matndan emas."""
+    _, choice, candidacy_id = cb.data.split(":", 2)
+    lang = await lang_of(state, cb.from_user.id)
+    try:
+        await api.respond_consent(cb.from_user.id, candidacy_id, accept=choice == "y")
+    except api.BackendError as exc:
+        # 409 — eski tugma bosilgan (allaqachon javob berilgan). Matn
+        # backenddan keladi, bot o'zidan to'qib chiqarmaydi.
+        await cb.answer(exc.detail, show_alert=True)
+        return
+    key = "consent.granted" if choice == "y" else "consent.declined"
+    # Tugmalar OLIB TASHLANADI: aks holda talaba qayta bosib 409 olardi.
+    await cb.message.edit_reply_markup(reply_markup=None)
+    await cb.message.answer(tr(key, lang))
+    await cb.answer()
+
+
+@router.callback_query(F.data.startswith("fu:"))
+async def followup_answer(cb: CallbackQuery, state: FSMContext) -> None:
+    """Kuzatuv savoliga javob (reja §11).
+
+    Token tugma PREFIKSIDAN olinadi, mijoz yuborgan matndan emas. Eski tugma
+    bosilsa backend 404 beradi va bosqich O'ZGARMAYDI — xabar shu haqda.
+    """
+    _, choice, token = cb.data.split(":", 2)
+    lang = await lang_of(state, cb.from_user.id)
+    try:
+        await api.answer_followup(cb.from_user.id, token, yes=choice == "y")
+    except api.BackendError as exc:
+        # 404 — token ishlatilgan yoki eskirgan. Sabab backenddan keladi.
+        await cb.answer(exc.detail, show_alert=True)
+        return
+    # Tugmalar OLIB TASHLANADI: qayta bosilsa token yo'q va 404 olardi.
+    await cb.message.edit_reply_markup(reply_markup=None)
+    await cb.message.answer(tr("followup.answer_saved", lang))
+    await cb.answer()
+
+
+@router.message(menu_btn("menu.followups"))
+async def my_followups(msg: Message, state: FSMContext) -> None:
+    """Javob kutilayotgan savollar — tugmalar bilan qayta yuboriladi.
+
+    Nega kerak: xabar eskirib ketgan yoki o'chirilgan bo'lishi mumkin, lekin
+    savol hali javobsiz. Bu yerda talaba uni qayta topadi.
+    """
+    try:
+        rows = await api.pending_followups(msg.from_user.id)
+    except api.BackendError as exc:
+        await msg.answer(exc.detail)
+        return
+    lang = await lang_of(state, msg.from_user.id)
+    if not rows:
+        await msg.answer(tr("followup.none", lang))
+        return
+    for q in rows:
+        kb = InlineKeyboardBuilder()
+        kb.button(text=tr("followup.yes", lang), callback_data=f"fu:y:{q['token']}")
+        kb.button(text=tr("followup.no", lang), callback_data=f"fu:n:{q['token']}")
+        kb.adjust(2)
+        await msg.answer(
+            tr(f"followup.ask_{q['stage'].lower()}", lang,
+               company=q["company"], position=q["position"]),
+            reply_markup=kb.as_markup(),
+        )
+
+
+@router.message(menu_btn("menu.consents"))
+async def my_consents(msg: Message, state: FSMContext) -> None:
+    """Berilgan roziliklar + bekor qilish tugmasi."""
+    try:
+        rows = await api.my_consents(msg.from_user.id)
+    except api.BackendError as exc:
+        await msg.answer(exc.detail)
+        return
+    lang = await lang_of(state, msg.from_user.id)
+    active = [r for r in rows if not r["revoked_at"]]
+    if not rows:
+        await msg.answer(tr("consent.none", lang))
+        return
+    # Bekor qilinganlar ham ko'rsatiladi (tarix), lekin tugmasiz.
+    for r in rows:
+        scope = (
+            tr("consent.scope_job", lang, job=r.get("job_title") or "—",
+               company=r.get("company_name") or "—")
+            if r["job_id"]
+            else tr("consent.scope_company", lang, company=r.get("company_name") or "—")
+        )
+        if r["revoked_at"]:
+            await msg.answer(f"❌ {scope}\n<i>{tr('consent.revoked_at', lang)}</i>")
+            continue
+        kb = InlineKeyboardBuilder()
+        kb.button(text=tr("consent.revoke", lang), callback_data=f"crev:{r['id']}")
+        await msg.answer(f"✅ {scope}", reply_markup=kb.as_markup())
+    if active:
+        # OGOHLANTIRISH: bekor qilish avval yuborilganini qaytarib olmaydi.
+        await msg.answer(tr("consent.revoke_warning", lang))
+
+
+@router.callback_query(F.data.startswith("crev:"))
+async def consent_revoke(cb: CallbackQuery, state: FSMContext) -> None:
+    consent_id = cb.data.split(":", 1)[1]
+    lang = await lang_of(state, cb.from_user.id)
+    try:
+        await api.revoke_consent(cb.from_user.id, consent_id)
+    except api.BackendError as exc:
+        await cb.answer(exc.detail, show_alert=True)
+        return
+    await cb.message.edit_reply_markup(reply_markup=None)
+    await cb.message.answer(tr("consent.revoked", lang))
+    await cb.answer()
+
+
+@router.message(menu_btn("menu.documents"))
 async def my_docs(msg: Message) -> None:
     try:
         docs = await api.get_documents(msg.from_user.id)
@@ -106,7 +272,7 @@ async def my_docs(msg: Message) -> None:
 
 # ── Hujjat yuklash ─────────────────────────────────────────────────────
 
-@router.message(F.text == "⬆️ Hujjat yuklash")
+@router.message(menu_btn("menu.upload"))
 async def upload_start(msg: Message, state: FSMContext) -> None:
     kb = InlineKeyboardBuilder()
     for value, label in _DOC_LABELS.items():
@@ -146,16 +312,17 @@ async def upload_file(msg: Message, state: FSMContext, bot: Bot) -> None:
     except api.BackendError as exc:
         await msg.answer(exc.detail)
         return
+    lang = await lang_of(state, msg.from_user.id)
     await state.clear()
     await msg.answer(
         f"✅ Yuklandi. Holat: <b>{doc['status']}</b>. Tekshiruv natijasi haqida xabar beramiz.",
-        reply_markup=MENU,
+        reply_markup=MENU(lang),
     )
 
 
 # ── 24/7 karyera maslahati ────────────────────────────────────────────
 
-@router.message(F.text == "💬 Karyera maslahati")
+@router.message(menu_btn("menu.assistant"))
 async def chat_start(msg: Message, state: FSMContext) -> None:
     await state.set_state(ChatFlow.active)
     await state.update_data(history=[])
@@ -164,8 +331,9 @@ async def chat_start(msg: Message, state: FSMContext) -> None:
 
 @router.message(Command("stop"), ChatFlow.active)
 async def chat_stop(msg: Message, state: FSMContext) -> None:
+    lang = await lang_of(state, msg.from_user.id)
     await state.clear()
-    await msg.answer("Suhbat tugadi.", reply_markup=MENU)
+    await msg.answer(tr("common.chat_ended", lang), reply_markup=MENU(lang))
 
 
 @router.message(ChatFlow.active, F.text)
@@ -185,7 +353,7 @@ async def chat_turn(msg: Message, state: FSMContext) -> None:
 
 # ── Til ──────────────────────────────────────────────────────────────
 
-@router.message(F.text == "🌐 Til")
+@router.message(menu_btn("menu.language"))
 async def language_menu(msg: Message) -> None:
     kb = InlineKeyboardBuilder()
     for code, label in (("UZ", "O'zbekcha"), ("RU", "Русский"), ("EN", "English")):
