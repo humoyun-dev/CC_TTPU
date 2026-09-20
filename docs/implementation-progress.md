@@ -2073,6 +2073,49 @@ services:
 docker compose -f docker-compose.yml -f no-redis-port.yml run --rm api pytest -q
 ```
 
+**API porti (8000) band bo'lsa** — uni O'CHIRIB tashlash yetmaydi, chunki
+brauzer unga murojaat qilishi kerak. BOSHQA portga ko'chiriladi:
+
+```yaml
+# test-ports.yml
+services:
+  api:
+    ports: !override
+      - "127.0.0.1:8010:8000"
+```
+
+Frontendlar ham shu manzilni bilishi kerak:
+
+```bash
+cd student && VITE_API_URL=http://localhost:8010/api/v1 npm run dev
+cd admin   && VITE_API_URL=http://localhost:8010/api/v1 npm run dev
+```
+
+CORS `BACKEND_CORS_ORIGINS` BRAUZER originiga qaraydi (5173/5174), API
+portiga emas — ya'ni port ko'chirilganda CORS'ni o'zgartirish KERAK EMAS.
+
+### To'plamni ishga tushirishdan OLDIN worker'ni to'xtatish
+
+```bash
+docker compose stop worker beat
+docker compose run --rm api pytest -q
+```
+
+`test_m9` sxemani 0004 ga tushiradi, ya'ni `notification_outbox` ustida
+EKSKLYUZIV qulf so'raydi. Worker ishlab turgan bo'lsa (u navbat qatorini
+`FOR UPDATE` bilan ushlaydi) migratsiya testi QULFDA KUTIB QOLADI va
+butun to'plam osiladi — xato ham bermaydi, shunchaki to'xtaydi.
+
+### To'plamdan KEYIN seed'ni qayta yuritish
+
+`test_m9` 0004 ga tushganda `employment_surveys` va 0005+ da yaratilgan
+boshqa jadvallarni O'CHIRADI. Seed talabalari qoladi (ular 0001 dan),
+lekin so'rovnomalar YO'QOLADI:
+
+```bash
+docker compose run --rm api python -m scripts.seed   # yetishmaganini tiklaydi
+```
+
 ---
 
 ## Worker va scheduler (reja §15)
