@@ -1,0 +1,622 @@
+"""Hisobotlar (reja §12) — FAQAT AGREGAT, PII yo'q.
+
+Uch qoida bu modulning butun shaklini belgilaydi:
+
+1. **Har hisobot O'Z SANA MAYDONINI aytadi.** Reja §12: "Sana filtrida qaysi
+   hodisa sanasi ishlatilishini va foizlar denominatorini hujjatlashtir."
+   Shuning uchun `date_field` va `denominator` javob PAYLOADIDA qaytadi, faqat
+   hujjatda emas — hisobotni o'qiydigan odam hujjatni o'qimasligi mumkin.
+
+2. **Bo'sh denominator `None` qaytaradi, 0 EMAS.** Nol denominatorli foiz
+   aniqlanmagan; 0% deb ko'rsatish "konversiya nol" degan YOLG'ON o'qiladi.
+
+3. **PII CHIQMAYDI.** Hisobotlar agregat sonlar va guruh nomlaridan iborat.
+   Reja §12 "ichki izoh/shaxsiy ma'lumot ruxsatsiz chiqmasin" talabi shu bilan
+   ta'minlanadi: chiqadigan narsa yo'q. Nomzodlar ro'yxati kerak bo'lsa u
+   alohida, ruxsat bilan qo'riqlangan yo'l (`/admin/jobs/{id}/candidates`).
+
+KONVERSIYA MANBAI — `status_events`, joriy holat EMAS. Sabab: bosqich
+o'tkazib yuborilgan bo'lsa (masalan suhbatsiz to'g'ridan-to'g'ri taklif),
+joriy holat `OFFERED` bo'ladi-yu, SUHBAT BO'LMAGAN. Joriy holatni tartib
+bo'yicha solishtirish o'tkazib yuborilgan bosqichni "bo'lgan" deb sanardi va
+suhbat konversiyasi soxta o'sardi.
+
+QOLGAN CHEGARA: 0005 migratsiyasi eski nomzodliklar uchun `status_events`
+YOZMAGAN (jadval shu migratsiyada yaratilgan). Ya'ni migratsiyadan oldingi
+nomzodliklar konversiyada "taklif qilingan, lekin hech qayerga yetmagan"
+bo'lib ko'rinadi. Bu javobda `caveat` sifatida qaytadi.
+"""
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, timedelta
+
+from sqlalchemy import Select, String, and_, case, exists, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.application import Application
+from app.models.catalog import CatalogItem
+from app.models.company import Company
+from app.models.enums import (
+    CandidacyStatus,
+    RequestStatus,
+    SurveySource,
+)
+from app.models.event import StatusEvent
+from app.models.job import Job
+from app.models.placement import (
+    CandidateList,
+    CandidateListMember,
+    EmploymentRequest,
+    EmploymentSurvey,
+)
+from app.models.student import Student
+from app.models.user import User
+
+# Markaz TASDIQLAGAN joylashish manbai. Qolganlari — talabaning O'ZI
+# bildirgani (reja §12 ularni ajratishni talab qiladi).
+_CONFIRMED_SOURCES = (SurveySource.PLACEMENT,)
+
+
+def _range(date_from: date | None, date_to: date | None) -> tuple[datetime | None, datetime | None]:
+    """Yopiq interval (`date_to` KIRADI) -> yarim ochiq timestamp oralig'i.
+
+    `date_to` ni `<=` bilan solishtirish kunning 00:00 dan keyingi hamma
+    narsasini tashlab yuborardi — "bugungi" hisobot bo'sh chiqardi.
+    """
+    start = datetime.combine(date_from, datetime.min.time(), tzinfo=UTC) if date_from else None
+    end = (
+        datetime.combine(date_to + timedelta(days=1), datetime.min.time(), tzinfo=UTC)
+        if date_to
+        else None
+    )
+    return start, end
+
+
+def _pct(part: int, whole: int) -> float | None:
+    """Foiz. Denominator nol bo'lsa `None` — 0 EMAS (qoida 2)."""
+    if not whole:
+        return None
+    return round(part * 100 / whole, 1)
+
+
+def _within(stmt: Select, column, start, end) -> Select:
+    if start is not None:
+        stmt = stmt.where(column >= start)
+    if end is not None:
+        stmt = stmt.where(column < end)
+    return stmt
+
+
+def _reached(status: CandidacyStatus):
+    """Nomzodlik SHU bosqichga YETGANMI — `status_events` bo'yicha.
+
+    `EXISTS` ishlatiladi: bir nomzodlikda bir necha hodisa bo'lishi mumkin
+    (masalan qayta urinish), lekin bosqich BIR MARTA sanaladi.
+    """
+    return exists(
+        select(StatusEvent.id).where(
+            StatusEvent.entity_type == "application",
+            StatusEvent.entity_id == Application.id,
+            StatusEvent.new_status == status.value,
+        )
+    )
+
+
+# ── 1. Arizalar (reja §12) ────────────────────────────────────────────────
+
+async def requests_report(
+    db: AsyncSession, *, date_from: date | None = None, date_to: date | None = None
+) -> dict:
+    """Arizalar: holat, mas'ul, kechikish, ko'rib chiqish muddati.
+
+    SANA MAYDONI: `submitted_at` — ariza YUBORILGAN payt. `created_at` EMAS:
+    qoralama haftalar oldin boshlanishi mumkin va u hali ariza emas.
+    Qoralamalar (`submitted_at IS NULL`) hisobotga UMUMAN kirmaydi.
+    """
+    start, end = _range(date_from, date_to)
+    base = EmploymentRequest.submitted_at.is_not(None)
+
+    by_status_stmt = _within(
+        select(EmploymentRequest.status, func.count())
+        .where(base)
+        .group_by(EmploymentRequest.status),
+        EmploymentRequest.submitted_at,
+        start,
+        end,
+    )
+    by_status = {
+        s.value: n for s, n in (await db.execute(by_status_stmt)).all()
+    }
+
+    # Mas'ul bo'yicha — biriktirilmaganlar ALOHIDA ko'rinadi ("—"), jimgina
+    # yo'qolib ketmasligi kerak: navbatda egasiz ariza turgani muammo.
+    #
+    # Guruhlash XOM USTUNLAR bo'yicha, `coalesce` bo'yicha EMAS. Sabab:
+    # `coalesce(a, b, '—')` ni SELECT va GROUP BY da ikki marta yozganda
+    # asyncpg har birini ALOHIDA bind parametr ($1 va $2) qiladi va
+    # PostgreSQL ularni boshqa-boshqa ifoda deb ko'rib
+    # "must appear in the GROUP BY clause" xatosini beradi. Yorliqni Python
+    # tomonida yasash bu tuzoqni butunlay yo'q qiladi.
+    by_assignee_stmt = _within(
+        select(User.username, User.corporate_email, func.count())
+        .select_from(EmploymentRequest)
+        .outerjoin(User, User.id == EmploymentRequest.assigned_to)
+        .where(base)
+        .group_by(User.username, User.corporate_email),
+        EmploymentRequest.submitted_at,
+        start,
+        end,
+    )
+    by_assignee: dict[str, int] = {}
+    for username, email, n in (await db.execute(by_assignee_stmt)).all():
+        by_assignee[username or email or "—"] = by_assignee.get(username or email or "—", 0) + n
+
+    now = datetime.now(UTC)
+    overdue_stmt = _within(
+        select(func.count())
+        .select_from(EmploymentRequest)
+        .where(
+            base,
+            EmploymentRequest.due_at.is_not(None),
+            EmploymentRequest.due_at < now,
+            EmploymentRequest.closed_at.is_(None),
+        ),
+        EmploymentRequest.submitted_at,
+        start,
+        end,
+    )
+    overdue = (await db.execute(overdue_stmt)).scalar_one()
+
+    # O'rtacha ko'rib chiqish vaqti — FAQAT yopilgan arizalar bo'yicha.
+    # Yopilmaganlarni 0 deb qo'shsak ko'rsatkich sun'iy yaxshilanardi.
+    closed_stmt = _within(
+        select(
+            func.count(),
+            func.avg(
+                func.extract("epoch", EmploymentRequest.closed_at - EmploymentRequest.submitted_at)
+            ),
+        )
+        .select_from(EmploymentRequest)
+        .where(base, EmploymentRequest.closed_at.is_not(None)),
+        EmploymentRequest.submitted_at,
+        start,
+        end,
+    )
+    closed_n, avg_seconds = (await db.execute(closed_stmt)).one()
+
+    total = sum(by_status.values())
+    return {
+        "date_field": "employment_requests.submitted_at",
+        "denominator": "shu oraliqda YUBORILGAN arizalar (qoralamalar kirmaydi)",
+        "total": total,
+        "by_status": by_status,
+        "by_assignee": by_assignee,
+        "unassigned": by_assignee.get("—", 0),
+        "overdue_open": overdue,
+        "closed": closed_n,
+        "avg_review_hours": (
+            round(float(avg_seconds) / 3600, 1) if avg_seconds is not None else None
+        ),
+        "open_rate_pct": _pct(
+            total - by_status.get(RequestStatus.CLOSED.value, 0), total
+        ),
+    }
+
+
+# ── 2. Korxonalar (reja §12) ──────────────────────────────────────────────
+
+async def companies_report(
+    db: AsyncSession, *, date_from: date | None = None, date_to: date | None = None
+) -> dict:
+    """Korxonalar: so'rovlar, o'rinlar, yuborilgan nomzodlar, ish boshlaganlar.
+
+    SANA MAYDONI HAR USTUN UCHUN BOSHQA va bu ataylab:
+      - so'rovlar (ro'yxatlar): `candidate_lists.created_at`
+      - o'rinlar: `jobs.created_at`
+      - yuborilganlar: `applications.shared_at`
+      - ish boshlaganlar: `applications.started_on`
+
+    Nega bitta sana emas: mart oyida taqdim etilgan nomzod may oyida ishni
+    boshlashi mumkin. Bitta sana bilan filtrlasak "may hisobotida ish
+    boshlagan 0" chiqardi — hodisa bo'lgan, lekin boshqa oyda qayd etilgan.
+    Har ustun O'Z hodisasi bo'yicha sanaladi va bu javobda yozilgan.
+    """
+    start, end = _range(date_from, date_to)
+
+    lists_stmt = _within(
+        select(CandidateList.company_id, func.count()).group_by(CandidateList.company_id),
+        CandidateList.created_at,
+        start,
+        end,
+    )
+    lists_by_co = dict((await db.execute(lists_stmt)).all())
+
+    seats_stmt = _within(
+        select(Job.company_id, func.coalesce(func.sum(Job.headcount), 0))
+        .where(Job.company_id.is_not(None))
+        .group_by(Job.company_id),
+        Job.created_at,
+        start,
+        end,
+    )
+    seats_by_co = dict((await db.execute(seats_stmt)).all())
+
+    shared_stmt = _within(
+        select(Job.company_id, func.count(func.distinct(Application.id)))
+        .select_from(Application)
+        .join(Job, Job.id == Application.job_id)
+        .where(Job.company_id.is_not(None), Application.shared_at.is_not(None))
+        .group_by(Job.company_id),
+        Application.shared_at,
+        start,
+        end,
+    )
+    shared_by_co = dict((await db.execute(shared_stmt)).all())
+
+    # Ish boshlash korxonasi — `started_company_id`, vakansiya korxonasi EMAS.
+    # Talaba boshqa korxonada ishni boshlashi mumkin (masalan guruh ichidagi
+    # boshqa yuridik shaxs), va hisobot HAQIQATNI ko'rsatishi kerak.
+    started_stmt = _within(
+        select(
+            Application.started_company_id,
+            func.count(func.distinct(Application.id)),
+            func.count(func.distinct(Application.student_id)),
+        )
+        .where(Application.candidacy_status == CandidacyStatus.STARTED)
+        .group_by(Application.started_company_id),
+        Application.started_on,
+        start.date() if start else None,
+        end.date() if end else None,
+    )
+    started_rows = (await db.execute(started_stmt)).all()
+    started_by_co = {r[0]: {"events": r[1], "students": r[2]} for r in started_rows}
+
+    ids = {
+        *lists_by_co, *seats_by_co, *shared_by_co, *started_by_co,
+    } - {None}
+    names = dict(
+        (await db.execute(select(Company.id, Company.name).where(Company.id.in_(ids)))).all()
+    ) if ids else {}
+
+    rows = [
+        {
+            "company_id": str(cid),
+            "company": names.get(cid, "—"),
+            "requests": lists_by_co.get(cid, 0),
+            "seats": int(seats_by_co.get(cid, 0)),
+            "shared_candidacies": shared_by_co.get(cid, 0),
+            "started_events": started_by_co.get(cid, {}).get("events", 0),
+            "started_students": started_by_co.get(cid, {}).get("students", 0),
+        }
+        for cid in ids
+    ]
+    rows.sort(key=lambda r: (-r["started_events"], -r["shared_candidacies"], r["company"]))
+    return {
+        "date_field": {
+            "requests": "candidate_lists.created_at",
+            "seats": "jobs.created_at",
+            "shared_candidacies": "applications.shared_at",
+            "started": "applications.started_on",
+        },
+        "denominator": "har ustun O'Z hodisasi sanasi bo'yicha — ustunlar bir "
+                       "xil to'plamdan olinmagan, foiz sifatida solishtirilmaydi",
+        "rows": rows,
+    }
+
+
+# ── 3. Jarayon konversiyasi (reja §12) ────────────────────────────────────
+
+async def funnel_report(
+    db: AsyncSession, *, date_from: date | None = None, date_to: date | None = None
+) -> dict:
+    """Taklif → rozilik → taqdim etish → suhbat → ish boshlash.
+
+    KOGORTA usuli: denominator — shu oraliqda TAKLIF QILINGAN nomzodliklar.
+    Keyingi bosqichlar AYNAN SHU to'plam bo'yicha sanaladi, sanadan qat'i
+    nazar. Shunda foizlar HAQIQIY konversiya bo'ladi.
+
+    Muqobil usul ("har bosqichni o'z sanasi bilan sanash") foizlarni
+    ma'nosiz qilardi: yanvarda taklif qilingan 100 kishi va martda ishni
+    boshlagan 5 kishi BOSHQA odamlar, ularning nisbati konversiya emas.
+
+    `INTERNAL` nomzodliklar kogortada YO'Q: `invited_at` bo'sh, ya'ni talabaga
+    hech narsa aytilmagan (reja §8 — ichki tayyorlash jim).
+    """
+    start, end = _range(date_from, date_to)
+
+    stmt = select(
+        func.count(func.distinct(Application.id)).label("invited"),
+        func.count(func.distinct(Application.student_id)).label("students"),
+        func.count(
+            func.distinct(case((_reached(CandidacyStatus.CONSENTED), Application.id)))
+        ).label("consented"),
+        func.count(
+            func.distinct(case((_reached(CandidacyStatus.DECLINED), Application.id)))
+        ).label("declined"),
+        func.count(
+            func.distinct(case((_reached(CandidacyStatus.SHARED), Application.id)))
+        ).label("shared"),
+        func.count(
+            func.distinct(case((_reached(CandidacyStatus.INTERVIEW), Application.id)))
+        ).label("interview"),
+        func.count(
+            func.distinct(case((_reached(CandidacyStatus.OFFERED), Application.id)))
+        ).label("offered"),
+        func.count(
+            func.distinct(case((_reached(CandidacyStatus.STARTED), Application.id)))
+        ).label("started"),
+    ).where(Application.invited_at.is_not(None))
+    stmt = _within(stmt, Application.invited_at, start, end)
+    r = (await db.execute(stmt)).one()
+
+    invited = r.invited
+    stages = [
+        {"stage": "INVITED", "count": invited, "pct_of_invited": _pct(invited, invited)},
+        {"stage": "CONSENTED", "count": r.consented, "pct_of_invited": _pct(r.consented, invited)},
+        {"stage": "DECLINED", "count": r.declined, "pct_of_invited": _pct(r.declined, invited)},
+        {"stage": "SHARED", "count": r.shared, "pct_of_invited": _pct(r.shared, invited)},
+        {"stage": "INTERVIEW", "count": r.interview, "pct_of_invited": _pct(r.interview, invited)},
+        {"stage": "OFFERED", "count": r.offered, "pct_of_invited": _pct(r.offered, invited)},
+        {"stage": "STARTED", "count": r.started, "pct_of_invited": _pct(r.started, invited)},
+    ]
+    return {
+        "date_field": "applications.invited_at (kogorta kirish hodisasi)",
+        "denominator": "shu oraliqda TAKLIF QILINGAN nomzodliklar; keyingi "
+                       "bosqichlar ayni shu kogorta bo'yicha, sanadan qat'i nazar",
+        "stage_source": "status_events (joriy holat emas — o'tkazib yuborilgan "
+                        "bosqich 'bo'lgan' deb sanalmasligi uchun)",
+        "caveat": "0005 migratsiyasidan OLDINGI nomzodliklarda status_events "
+                  "yo'q — ular 'taklif qilingan, keyingi bosqichga yetmagan' "
+                  "bo'lib ko'rinadi",
+        # Reja §12: noyob talaba, nomzodlik va ish boshlash hodisalari ALOHIDA.
+        "unique_students": r.students,
+        "candidacies": invited,
+        "start_events": r.started,
+        "stages": stages,
+    }
+
+
+# ── 4. Talabalar bandligi (reja §12) ──────────────────────────────────────
+
+async def students_report(db: AsyncSession, *, group_by: str = "program") -> dict:
+    """Bandlik: yo'nalish / kurs / bitiruv yili bo'yicha.
+
+    SANA FILTRI YO'Q va bu ataylab: bu HOLAT kesimi ("hozir nechta talaba
+    band"), hodisa oqimi emas. Sana bilan filtrlansa "shu oraliqda holati
+    o'zgargan talabalar" degan boshqa savolga javob bo'lardi.
+
+    MANBA AJRATILGAN (reja §12): markaz tasdiqlagan joylashish
+    (`SurveySource.PLACEMENT` — `STARTED` nomzodlikdan avtomatik) va
+    talabaning O'ZI bildirgan bandlik alohida sanaladi. Ikkisi bir xil emas:
+    o'zi bildirgani tekshirilmagan.
+    """
+    # Har talabaning ENG YANGI so'rovnomasi (append-only jadval).
+    latest = (
+        select(
+            EmploymentSurvey.student_id,
+            func.max(EmploymentSurvey.created_at).label("t"),
+        )
+        .group_by(EmploymentSurvey.student_id)
+        .subquery()
+    )
+    newest = (
+        select(EmploymentSurvey)
+        .join(
+            latest,
+            and_(
+                latest.c.student_id == EmploymentSurvey.student_id,
+                latest.c.t == EmploymentSurvey.created_at,
+            ),
+        )
+        .subquery()
+    )
+
+    if group_by == "course_year":
+        label_col = func.coalesce(func.cast(Student.course_year, String), "—")
+        field = "students.course_year"
+    elif group_by == "graduation_year":
+        label_col = func.cast(Student.graduation_year, String)
+        field = "students.graduation_year"
+    else:
+        group_by = "program"
+        label_col = func.coalesce(CatalogItem.name_uz, "—")
+        field = "catalog_items.name_uz (students.program_id)"
+
+    stmt = (
+        select(
+            label_col.label("label"),
+            func.count(func.distinct(Student.id)).label("students"),
+            func.count(
+                func.distinct(
+                    case((newest.c.status == "EMPLOYED", Student.id))
+                )
+            ).label("employed"),
+            func.count(
+                func.distinct(
+                    case(
+                        (
+                            and_(
+                                newest.c.status == "EMPLOYED",
+                                newest.c.source == SurveySource.PLACEMENT.value,
+                            ),
+                            Student.id,
+                        )
+                    )
+                )
+            ).label("confirmed"),
+            func.count(
+                func.distinct(case((newest.c.status == "SEEKING", Student.id)))
+            ).label("seeking"),
+            func.count(
+                func.distinct(case((newest.c.student_id.is_(None), Student.id)))
+            ).label("no_survey"),
+        )
+        .select_from(Student)
+        .outerjoin(newest, newest.c.student_id == Student.id)
+        .where(Student.archived_at.is_(None))
+        .group_by(label_col)
+        .order_by(label_col)
+    )
+    if group_by == "program":
+        stmt = stmt.outerjoin(CatalogItem, CatalogItem.id == Student.program_id)
+
+    rows = []
+    for r in (await db.execute(stmt)).all():
+        rows.append(
+            {
+                "label": r.label,
+                "students": r.students,
+                "employed": r.employed,
+                # Markaz tasdiqlagani — `employed` ning QISMI
+                "employed_confirmed": r.confirmed,
+                "employed_self_reported": r.employed - r.confirmed,
+                "seeking": r.seeking,
+                "no_survey": r.no_survey,
+                "employment_rate_pct": _pct(r.employed, r.students),
+            }
+        )
+    return {
+        "group_by": group_by,
+        # Yorliq QAYSI ustundan kelganini aytamiz: "3" degan yorliq kurs ham,
+        # bitiruv yili ham bo'lishi mumkin va o'quvchi buni bilishi kerak.
+        "group_field": field,
+        "date_field": None,
+        "denominator": "arxivlanmagan talabalar (holat kesimi, sana filtri YO'Q)",
+        "source_split": "employed_confirmed — markaz tasdiqlagan "
+                        "(SurveySource.PLACEMENT); employed_self_reported — "
+                        "talabaning o'zi bildirgani, TEKSHIRILMAGAN",
+        "rows": rows,
+    }
+
+
+# ── 5. Xodimlar (reja §12) ────────────────────────────────────────────────
+
+async def staff_report(
+    db: AsyncSession, *, date_from: date | None = None, date_to: date | None = None
+) -> dict:
+    """Xodimlar: biriktirilgan vazifalar, bajarish va kechikish.
+
+    SANA MAYDONI: `submitted_at` — ariza biriktirilgan payt emas (u alohida
+    saqlanmaydi), balki ariza kelgan payt. Bu chegara javobda yozilgan.
+    """
+    start, end = _range(date_from, date_to)
+    now = datetime.now(UTC)
+
+    stmt = _within(
+        select(
+            User.username,
+            User.corporate_email,
+            func.count().label("assigned"),
+            func.count(case((EmploymentRequest.closed_at.is_not(None), 1))).label("closed"),
+            func.count(
+                case(
+                    (
+                        and_(
+                            EmploymentRequest.due_at.is_not(None),
+                            EmploymentRequest.closed_at.is_(None),
+                            EmploymentRequest.due_at < now,
+                        ),
+                        1,
+                    )
+                )
+            ).label("overdue"),
+            func.avg(
+                case(
+                    (
+                        EmploymentRequest.closed_at.is_not(None),
+                        func.extract(
+                            "epoch",
+                            EmploymentRequest.closed_at - EmploymentRequest.submitted_at,
+                        ),
+                    )
+                )
+            ).label("avg_seconds"),
+        )
+        .select_from(EmploymentRequest)
+        .join(User, User.id == EmploymentRequest.assigned_to)
+        .where(EmploymentRequest.submitted_at.is_not(None))
+        .group_by(User.username, User.corporate_email),
+        EmploymentRequest.submitted_at,
+        start,
+        end,
+    )
+    rows = [
+        {
+            "staff": r.username or r.corporate_email,
+            "assigned": r.assigned,
+            "closed": r.closed,
+            "open": r.assigned - r.closed,
+            "overdue_open": r.overdue,
+            "completion_pct": _pct(r.closed, r.assigned),
+            "avg_close_hours": (
+                round(float(r.avg_seconds) / 3600, 1) if r.avg_seconds is not None else None
+            ),
+        }
+        for r in (await db.execute(stmt)).all()
+    ]
+    rows.sort(key=lambda r: (-r["overdue_open"], -r["assigned"]))
+    return {
+        "date_field": "employment_requests.submitted_at",
+        "denominator": "xodimga BIRIKTIRILGAN va shu oraliqda yuborilgan arizalar",
+        "caveat": "biriktirish PAYTI alohida saqlanmaydi — ariza kelgan sana "
+                  "bo'yicha filtrlanadi",
+        "rows": rows,
+    }
+
+
+# ── Noyob sanoq (reja §12 qabul mezoni) ───────────────────────────────────
+
+async def unique_counts(
+    db: AsyncSession, *, date_from: date | None = None, date_to: date | None = None
+) -> dict:
+    """Noyob talaba / nomzodlik / ish boshlash hodisalari — ALOHIDA.
+
+    Reja §12 qabul mezoni: "bir talabani ikki ro'yxatga qo'shish noyob talaba
+    sonini oshirmaydi". Shuning uchun ro'yxat a'zoligi bo'yicha ham noyob
+    talaba sanaladi: ikki ro'yxatdagi bir talaba — BIR talaba.
+    """
+    start, end = _range(date_from, date_to)
+
+    members = _within(
+        select(
+            func.count(func.distinct(CandidateListMember.student_id)),
+            func.count(func.distinct(CandidateListMember.id)),
+        ).where(CandidateListMember.removed_at.is_(None)),
+        CandidateListMember.created_at,
+        start,
+        end,
+    )
+    uniq_students_in_lists, memberships = (await db.execute(members)).one()
+
+    cand = _within(
+        select(
+            func.count(func.distinct(Application.student_id)),
+            func.count(func.distinct(Application.id)),
+        ).where(Application.invited_at.is_not(None)),
+        Application.invited_at,
+        start,
+        end,
+    )
+    uniq_students_invited, candidacies = (await db.execute(cand)).one()
+
+    started = _within(
+        select(
+            func.count(func.distinct(Application.student_id)),
+            func.count(func.distinct(Application.id)),
+        ).where(Application.candidacy_status == CandidacyStatus.STARTED),
+        Application.started_on,
+        start.date() if start else None,
+        end.date() if end else None,
+    )
+    uniq_students_started, start_events = (await db.execute(started)).one()
+
+    return {
+        "denominator": "uchta o'lcham BIR XIL EMAS: bir talaba bir necha "
+                       "ro'yxatda va bir necha nomzodlikda bo'lishi mumkin",
+        "list_memberships": memberships,
+        "unique_students_in_lists": uniq_students_in_lists,
+        "candidacies": candidacies,
+        "unique_students_invited": uniq_students_invited,
+        "start_events": start_events,
+        "unique_students_started": uniq_students_started,
+    }

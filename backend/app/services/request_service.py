@@ -1,0 +1,576 @@
+"""Bandlik arizasi — biznes mantiq qatlami.
+
+Bot va web SHU qatlamni ishlatadi; kanalga qarab alohida qoida yo'q (reja §6).
+
+Holat o'tishlari (reja §6) — nomzodlik statuslaridan MUSTAQIL:
+
+    DRAFT -> SUBMITTED -> IN_REVIEW -> NEEDS_INFO <-> IN_REVIEW
+                                    -> ELIGIBLE_POOL
+                                    -> CLOSED   (closure_reason MAJBURIY)
+
+Uchta nozik joy izohlangan: qoralamani birlashtirish, idempotency kaliti va
+yopish amali.
+"""
+from __future__ import annotations
+
+import logging
+import uuid
+from datetime import UTC, date, datetime
+from typing import Any
+
+from fastapi import HTTPException
+from sqlalchemy import desc, func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.core import audit
+from app.models.catalog import CatalogItem
+from app.models.enums import (
+    CatalogItemType,
+    NotificationChannel,
+    RequestStatus,
+    RequestType,
+    WorkMode,
+)
+from app.models.event import StatusEvent
+from app.models.placement import EmploymentRequest
+from app.models.student import Student
+from app.models.user import User
+from app.schemas.request import RequestStaffReplyIn, RequestSubmitIn
+from app.services import outbox_service
+
+logger = logging.getLogger("ttpu.request")
+
+# Ariza YOPILMAGAN deb hisoblanadigan holatlar. `uq_active_request_per_student_type`
+# qismli indeksi aynan shu to'plamni qoplaydi (`WHERE status <> 'CLOSED'`).
+_OPEN_STATUSES = tuple(s for s in RequestStatus if s is not RequestStatus.CLOSED)
+
+# Talaba tahrirlashi mumkin bo'lgan holatlar. Boshqasida qoralamaga yozish 409:
+# aks holda web'da yuborilgan arizadan keyin botning keyingi qadami hech kim
+# o'qimaydigan ustunga yozib ketardi.
+_EDITABLE = (RequestStatus.DRAFT, RequestStatus.NEEDS_INFO)
+
+# Qoralama savollari TARTIBI — bot ham, web ham keyingi savolni SHUNDAN oladi.
+# Bitta ro'yxat: aks holda ikki kanal boshqa-boshqa tartibda so'rab, bir xil
+# ma'lumotni ikki marta so'rashi mumkin edi.
+DRAFT_FIELDS: tuple[str, ...] = (
+    "interests",
+    "preferred_region_id",
+    "work_mode",
+    "available_from",
+    "note",
+)
+# Yuborish uchun MAJBURIY qism (qolganlari ixtiyoriy).
+REQUIRED_FIELDS: frozenset[str] = frozenset({"interests"})
+
+
+async def _notify_student(
+    db: AsyncSession,
+    request: EmploymentRequest,
+    *,
+    template_key: str,
+    dedup_suffix: str,
+) -> None:
+    """Talabaga bildirishnomani NAVBATGA qo'yadi (yubormaydi).
+
+    Qator SHU tranzaksiyada yoziladi: ariza saqlanmasa xabar ham ketmaydi
+    (reja §9). Yetkazishni beat chaqiradigan `drain_outbox` bajaradi.
+
+    Kanal: Telegram bog'langan bo'lsa Telegram, aks holda pochta. `PLATFORM`
+    bu bosqichda yetkazilmaydi (qaror S) — o'quvchi yo'q.
+    """
+    # `request.student` ATRIBUTIGA murojaat qilinmaydi: munosabat yuklanmagan
+    # bo'lsa (masalan `submit` yangi yaratgan qator) lazy load chaqiriladi va
+    # async sessiyada `MissingGreenlet` beradi. `if student is None` fallback'i
+    # ham yordam bermaydi — istisno ayni atribut o'qishda ko'tariladi.
+    # `db.get` identity map'dan oladi, ya'ni yuklangan bo'lsa qo'shimcha so'rov
+    # ham qilmaydi.
+    student = await db.get(Student, request.student_id)
+    if student is None:
+        return
+    user = await db.get(User, student.user_id)
+    if user is None:
+        return
+    channel = (
+        NotificationChannel.TELEGRAM if user.telegram_id else NotificationChannel.EMAIL
+    )
+    await outbox_service.enqueue(
+        db,
+        channel=channel,
+        recipient_user_id=user.id,
+        template_key=template_key,
+        # Bitta mantiqiy hodisa -> bitta xabar. Takroriy amal yangi ichki
+        # hodisa yaratmaydi (reja §9).
+        dedup_key=f"request:{request.id}:{dedup_suffix}",
+        payload={"type": request.type.value},
+        language=user.language,
+    )
+
+
+async def _status_event_count(db: AsyncSession, entity_id: uuid.UUID) -> int:
+    """Shu obyekt uchun yozilgan holat hodisalari soni.
+
+    Dedup kaliti uchun barqaror ketma-ketlik beradi. Hodisa yozuvi hali
+    flush qilinmagan bo'lsa ham sanaladi (`autoflush`).
+    """
+    return int(
+        (
+            await db.execute(
+                select(func.count())
+                .select_from(StatusEvent)
+                .where(StatusEvent.entity_id == entity_id)
+            )
+        ).scalar_one()
+    )
+
+
+async def _load(db: AsyncSession, request_id: uuid.UUID) -> EmploymentRequest | None:
+    return (
+        await db.execute(
+            select(EmploymentRequest).where(EmploymentRequest.id == request_id)
+        )
+    ).scalar_one_or_none()
+
+
+def next_field(draft: dict[str, Any]) -> str | None:
+    """Keyingi so'raladigan maydon — SERVER hisoblaydi.
+
+    "So'ralganmi" = KALIT BORMI, qiymat bo'sh bo'lsa ham. Bo'sh qiymat
+    "so'raldi va o'tkazib yuborildi" degani.
+
+    Bu ataylab: agar bo'sh qiymat "javob berilmagan" deb sanalsa, o'tkazib
+    yuborilgan ixtiyoriy maydon CHEKSIZ qayta so'ralardi — bot bir savolda
+    aylanib qolardi. Majburiylikni `missing_required` alohida tekshiradi.
+
+    Bot FSM'i faqat kursorni saqlaydi, shuning uchun web'da to'ldirilgan maydon
+    botda qayta so'ralmaydi va aksincha (reja §6).
+    """
+    for field in DRAFT_FIELDS:
+        if field not in draft:
+            return field
+    return None
+
+
+def missing_required(draft: dict[str, Any]) -> list[str]:
+    """Yuborish uchun yetishmayotgan MAJBURIY maydonlar (bo'sh qiymat = yo'q)."""
+    return [f for f in DRAFT_FIELDS if f in REQUIRED_FIELDS and not draft.get(f)]
+
+
+async def _find_open(
+    db: AsyncSession, student_id: uuid.UUID, req_type: RequestType
+) -> EmploymentRequest | None:
+    """Shu tur bo'yicha YOPILMAGAN ariza (bo'lsa)."""
+    return (
+        await db.execute(
+            select(EmploymentRequest)
+            .where(
+                EmploymentRequest.student_id == student_id,
+                EmploymentRequest.type == req_type,
+                EmploymentRequest.status.in_(_OPEN_STATUSES),
+            )
+            .order_by(desc(EmploymentRequest.created_at))
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+
+async def get_or_create_draft(
+    db: AsyncSession, student: Student, req_type: RequestType, *, created_by: uuid.UUID
+) -> EmploymentRequest:
+    """Ochiq arizani qaytaradi, bo'lmasa yangi qoralama yaratadi.
+
+    GET-OR-CREATE ataylab: `uq_active_request_per_student_type` qismli indeksi
+    bitta talabada har tur bo'yicha bitta YOPILMAGAN arizaga ruxsat beradi, va
+    `DRAFT` ham "ochiq" hisoblanadi. Shu sababli "har safar yangi yarat" mantig'i
+    web'da ariza ochilganda botdagi qoralama tufayli IntegrityError berardi.
+
+    Ochiq ariza allaqachon tahrirlanmaydigan holatda bo'lsa (masalan
+    `IN_REVIEW`) — 409, chunki uni qoralama sifatida davom ettirib bo'lmaydi.
+    """
+    existing = await _find_open(db, student.id, req_type)
+    if existing is not None:
+        if existing.status not in _EDITABLE:
+            raise HTTPException(
+                status_code=409,
+                detail="Bu turdagi arizangiz ko'rib chiqilmoqda — yangisini "
+                       "ochib bo'lmaydi",
+            )
+        return existing
+
+    request = EmploymentRequest(
+        student_id=student.id,
+        type=req_type,
+        status=RequestStatus.DRAFT,
+        created_by=created_by,
+        draft_data={},
+    )
+    db.add(request)
+    try:
+        await db.flush()
+    except IntegrityError:
+        # Parallel so'rov (bot va web bir vaqtda) bizdan oldin yaratdi —
+        # qismli indeks yakuniy hakam. Mavjudini qaytaramiz, 500 emas.
+        await db.rollback()
+        again = (
+            await db.execute(
+                select(EmploymentRequest).where(
+                    EmploymentRequest.student_id == student.id,
+                    EmploymentRequest.type == req_type,
+                    EmploymentRequest.status.in_(_OPEN_STATUSES),
+                )
+            )
+        ).scalar_one_or_none()
+        if again is None:
+            raise
+        return again
+    return request
+
+
+async def save_draft(
+    db: AsyncSession, request: EmploymentRequest, patch: dict[str, Any]
+) -> EmploymentRequest:
+    """Qoralamaga qism-qism yozadi. `patch` MAVJUDI bilan QO'SHILADI.
+
+    IKKI nozik joy:
+
+    1. YANGI LUG'AT tayinlanadi (`{**eski, **patch}`), joyida o'zgartirilmaydi.
+       SQLAlchemy JSONB ustunining ichki o'zgarishini KUZATMAYDI: `req.draft_data
+       ["x"] = 1` UPDATE ham yaratmaydi, `updated_at` triggeri ham ishlamaydi —
+       xato ham, log ham chiqmaydi. Ma'lumot jimgina yo'qoladi.
+
+    2. Faqat mavjud KALITLAR qo'shiladi, butun lug'at almashtirilmaydi: bot FSM'i
+       eskirgan bo'lsa (talaba orada web'da tahrirlagan) u web'dagi javobni
+       o'chirib yubormaydi.
+    """
+    if request.status not in _EDITABLE:
+        raise HTTPException(
+            status_code=409, detail="Bu arizani endi tahrirlab bo'lmaydi"
+        )
+    clean = {k: v for k, v in patch.items() if k in DRAFT_FIELDS}
+    request.draft_data = {**(request.draft_data or {}), **clean}
+    await db.flush()
+    return request
+
+
+def _resolve_fields(payload: RequestSubmitIn, draft: dict[str, Any]) -> dict[str, Any]:
+    """Payload + qoralama -> yakuniy qiymatlar (payload ustun).
+
+    Qoralama JSONB'da hamma narsa MATN bo'lib turadi (`work_mode` — enum nomi,
+    `available_from` — ISO sana, `preferred_region_id` — UUID matni), shuning
+    uchun fallback qiymatlari qaytarib o'giriladi. Buzuq matn `None` bo'ladi:
+    qoralama — talaba kiritgan xom ma'lumot, unga ishonib 500 berib bo'lmaydi.
+    """
+    def _uuid(raw) -> uuid.UUID | None:
+        try:
+            return uuid.UUID(str(raw))
+        except (ValueError, AttributeError, TypeError):
+            return None
+
+    def _mode(raw) -> WorkMode | None:
+        try:
+            return WorkMode(str(raw))
+        except ValueError:
+            return None
+
+    def _date(raw) -> date | None:
+        try:
+            return date.fromisoformat(str(raw))
+        except ValueError:
+            return None
+
+    return {
+        "interests": payload.interests or (draft.get("interests") or None),
+        "preferred_region_id": payload.preferred_region_id
+        or _uuid(draft.get("preferred_region_id")),
+        "work_mode": payload.work_mode or _mode(draft.get("work_mode")),
+        "available_from": payload.available_from or _date(draft.get("available_from")),
+        "note": payload.note or (draft.get("note") or None),
+    }
+
+
+async def _validate_region(db: AsyncSession, region_id: uuid.UUID | None) -> None:
+    if region_id is None:
+        return
+    ok = (
+        await db.execute(
+            select(CatalogItem.id).where(
+                CatalogItem.id == region_id,
+                CatalogItem.type == CatalogItemType.REGION,
+                CatalogItem.is_active.is_(True),
+            )
+        )
+    ).scalar_one_or_none()
+    if ok is None:
+        # FK o'zi ham to'xtatadi, lekin u TURNI tekshirmaydi: yo'nalish ID'si
+        # viloyat maydoniga sig'ib ketardi.
+        raise HTTPException(status_code=422, detail="Bunday faol viloyat katalogda yo'q")
+
+
+async def submit(
+    db: AsyncSession,
+    student: Student,
+    payload: RequestSubmitIn,
+    *,
+    actor: User,
+    source: str,
+) -> EmploymentRequest:
+    """Arizani yuboradi. Takroriy yuborish DUBLIKAT YARATMAYDI (reja §6).
+
+    Idempotency kaliti SERVERDA quriladi: `{student_id}:{type}`. Mijozdan
+    olinmaydi, chunki `employment_requests.idempotency_key` butun jadval bo'yicha
+    UNIQUE — umumiy mijoz kodi bir xil kalit yuborsa ikkinchi talabaning arizasi
+    500 bilan rad etilardi.
+
+    Kalitda `nonce` YO'Q va bu ATAYLAB: bir talabada bir tur bo'yicha bitta
+    yuborilgan ariza bo'ladi. Yopilgandan keyin yangisini ochish uchun kalit
+    bo'shatiladi (`close()` ga qarang).
+    """
+    # IDEMPOTENCY shu yerda, `get_or_create_draft` DAN OLDIN: u `SUBMITTED`
+    # arizani "tahrirlab bo'lmaydi" deb 409 bilan rad etadi, ya'ni takroriy
+    # yuborish xato bo'lib chiqardi. Tarmoq uzilib mijoz qayta yuborsa, talaba
+    # arizasi O'TGAN bo'lsa ham xato ko'rardi — bu aynan idempotency yo'qligi.
+    existing = await _find_open(db, student.id, payload.type)
+    if existing is not None and existing.status is RequestStatus.SUBMITTED:
+        logger.info("request: takroriy submit e'tiborsiz qoldirildi (%s)", existing.id)
+        return existing
+    if existing is not None and existing.status not in _EDITABLE:
+        # IN_REVIEW / ELIGIBLE_POOL — xodim ustida ishlayapti, qayta yuborib
+        # bo'lmaydi va bu haqiqiy ziddiyat (takroriy urinish emas).
+        raise HTTPException(
+            status_code=409, detail="Arizangiz ko'rib chiqilmoqda"
+        )
+
+    request = await get_or_create_draft(db, student, payload.type, created_by=actor.id)
+
+    # Payload USTUN, lekin unda yo'q maydon QORALAMADAN olinadi.
+    #
+    # Busiz: bot qoralamaga bosqichma-bosqich yozib, keyin qisman payload bilan
+    # yuborsa, `None` qiymatlar ustunlarni TOZALAB yuborardi — talaba javob
+    # bergan, lekin arizada bo'sh turardi. Fallback ikkala kanalni bir xil
+    # qiladi (reja §6: kanalga qarab alohida qoida yo'q).
+    draft = request.draft_data or {}
+    resolved = _resolve_fields(payload, draft)
+    await _validate_region(db, resolved["preferred_region_id"])
+
+    merged = {
+        "interests": resolved["interests"],
+        "preferred_region_id": (
+            str(resolved["preferred_region_id"]) if resolved["preferred_region_id"] else None
+        ),
+        "work_mode": resolved["work_mode"].value if resolved["work_mode"] else None,
+        "available_from": (
+            resolved["available_from"].isoformat() if resolved["available_from"] else None
+        ),
+        "note": resolved["note"],
+    }
+    merged = {k: v for k, v in merged.items() if v}
+    if lacking := missing_required(merged):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Majburiy maydonlar to'ldirilmagan: {', '.join(lacking)}",
+        )
+
+    old = request.status.value
+    request.draft_data = merged
+    request.interests = resolved["interests"]
+    request.preferred_region_id = resolved["preferred_region_id"]
+    request.work_mode = resolved["work_mode"]
+    request.available_from = resolved["available_from"]
+    request.note = resolved["note"]
+    request.status = RequestStatus.SUBMITTED
+    request.submitted_at = datetime.now(UTC)
+    request.idempotency_key = f"{student.id}:{payload.type.value}"
+
+    audit.status_event(
+        db, entity_type="employment_request", entity_id=request.id,
+        old_status=old, new_status=request.status.value, source=source, actor=actor,
+    )
+    await _notify_student(
+        db, request, template_key="notify.request_submitted", dedup_suffix="submitted"
+    )
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409, detail="Bu turdagi arizangiz allaqachon yuborilgan"
+        ) from None
+    return request
+
+
+async def close(
+    db: AsyncSession,
+    request: EmploymentRequest,
+    *,
+    reason: str,
+    actor: User,
+    source: str,
+) -> EmploymentRequest:
+    """Arizani yopadi — status, sabab va vaqt BIRGA.
+
+    Uchtasi bitta funksiyada, chunki `ck_requests_closed_needs_reason` CHECK'i
+    flush paytida ishlaydi: statusni bir joyda, sababni boshqa joyda qo'yadigan
+    kod portlaydi. CHECK `closed_at` ni TALAB QILMAYDI — uni unutgan yo'l
+    hisobotlarda arizani abadiy "yopilmagan" deb sanardi.
+
+    `idempotency_key` BO'SHATILADI: u butun jadval bo'yicha UNIQUE, va yopilgan
+    ariza kalitni band qilib turса talaba shu turda YANGI ariza yubora olmasdi.
+    """
+    if not (reason or "").strip():
+        raise HTTPException(status_code=422, detail="Yopish sababi majburiy")
+    old = request.status.value
+    request.status = RequestStatus.CLOSED
+    request.closure_reason = reason.strip()
+    request.closed_at = datetime.now(UTC)
+    request.idempotency_key = None
+    audit.status_event(
+        db, entity_type="employment_request", entity_id=request.id,
+        old_status=old, new_status=RequestStatus.CLOSED.value,
+        source=source, actor=actor, reason=reason,
+    )
+    await _notify_student(
+        db, request, template_key="notify.request_closed", dedup_suffix="closed"
+    )
+    await db.flush()
+    return request
+
+
+async def staff_review(
+    db: AsyncSession,
+    request: EmploymentRequest,
+    payload: RequestStaffReplyIn,
+    *,
+    actor: User,
+) -> EmploymentRequest:
+    """Xodimning ko'rib chiqishi: holat, tashqi javob, ichki izoh, muddat."""
+    if payload.status is RequestStatus.CLOSED:
+        if payload.staff_reply is not None:
+            request.staff_reply = payload.staff_reply
+        if payload.internal_notes is not None:
+            request.internal_notes = payload.internal_notes
+        return await close(
+            db, request, reason=payload.closure_reason or "", actor=actor, source="web"
+        )
+
+    old = request.status.value
+    request.status = payload.status
+    if payload.staff_reply is not None:
+        request.staff_reply = payload.staff_reply
+    if payload.internal_notes is not None:
+        request.internal_notes = payload.internal_notes
+    if payload.due_at is not None:
+        request.due_at = payload.due_at
+
+    if old != payload.status.value:
+        audit.status_event(
+            db, entity_type="employment_request", entity_id=request.id,
+            old_status=old, new_status=payload.status.value, source="web", actor=actor,
+        )
+        if payload.status is RequestStatus.NEEDS_INFO:
+            # Talaba HARAKAT qilishi kerak — u buni bilishi shart.
+            #
+            # Dedup kaliti holat o'zgarishlari KETMA-KETLIGIDAN olinadi, ya'ni
+            # har yangi "ma'lumot kerak" alohida xabar bo'ladi, lekin bir
+            # o'zgarish ikki xabar bermaydi. `updated_at` ISHLATILMAYDI: u
+            # `onupdate=func.now()` ustuni, flushdan keyin SQLAlchemy uni
+            # ESKIRGAN deb belgilaydi va o'qish qo'shimcha SELECT chaqirib
+            # async sessiyada `MissingGreenlet` berardi.
+            seq = await _status_event_count(db, request.id)
+            await _notify_student(
+                db, request, template_key="notify.request_needs_info",
+                dedup_suffix=f"needs_info:{seq}",
+            )
+    await db.flush()
+    return request
+
+
+async def assign_to_self(
+    db: AsyncSession, request: EmploymentRequest, *, officer: User
+) -> EmploymentRequest:
+    """Xodim arizani O'ZIGA oladi.
+
+    `assigned_to` MAJBURAN chaqiruvchining id'si — mijoz yuborgan qiymat
+    ishlatilmaydi. Boshqa odamga tayinlash alohida vakolat (`STAFF_TASK_ASSIGN`,
+    bo'lim rahbari) va alohida amal (qaror R).
+    """
+    request.assigned_to = officer.id
+    await db.flush()
+    return request
+
+
+async def list_mine(
+    db: AsyncSession, student: Student, *, limit: int = 50, offset: int = 0
+) -> list[EmploymentRequest]:
+    return list(
+        (
+            await db.execute(
+                select(EmploymentRequest)
+                .options(selectinload(EmploymentRequest.student))
+                .where(EmploymentRequest.student_id == student.id)
+                .order_by(desc(EmploymentRequest.created_at))
+                .limit(limit)
+                .offset(offset)
+            )
+        ).scalars()
+    )
+
+
+async def get_for_student(
+    db: AsyncSession, student: Student, request_id: uuid.UUID
+) -> EmploymentRequest:
+    """Talabaning O'Z arizasi. Boshqasiniki — 404, 403 EMAS.
+
+    403 "bunday ariza bor, lekin sizniki emas" degan ma'lumotni beradi; 404 esa
+    hech narsa oshkor qilmaydi (reja §14 IDOR tekshiruvi).
+    """
+    request = await _load(db, request_id)
+    if request is None or request.student_id != student.id:
+        raise HTTPException(status_code=404, detail="Ariza topilmadi")
+    return request
+
+
+async def staff_queue(
+    db: AsyncSession,
+    *,
+    status: RequestStatus | None = None,
+    assigned_to: uuid.UUID | None = None,
+    req_type: RequestType | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> list[EmploymentRequest]:
+    """Xodim navbati — filtrlangan (reja §6).
+
+    Qoralamalar CHIQMAYDI: ular hali yuborilmagan va talabaning shaxsiy ishi.
+    """
+    q = (
+        select(EmploymentRequest)
+        .options(
+            selectinload(EmploymentRequest.student).selectinload(Student.program)
+        )
+        .where(EmploymentRequest.status != RequestStatus.DRAFT)
+    )
+    if status is not None:
+        q = q.where(EmploymentRequest.status == status)
+    if assigned_to is not None:
+        q = q.where(EmploymentRequest.assigned_to == assigned_to)
+    if req_type is not None:
+        q = q.where(EmploymentRequest.type == req_type)
+    # Eng eski yuborilgan birinchi — navbat, stack emas.
+    q = q.order_by(EmploymentRequest.submitted_at.asc().nulls_last()).limit(limit).offset(offset)
+    return list((await db.execute(q)).scalars())
+
+
+async def get_or_404(db: AsyncSession, request_id: uuid.UUID) -> EmploymentRequest:
+    request = (
+        await db.execute(
+            select(EmploymentRequest)
+            .options(
+                selectinload(EmploymentRequest.student).selectinload(Student.program)
+            )
+            .where(EmploymentRequest.id == request_id)
+        )
+    ).scalar_one_or_none()
+    if request is None:
+        raise HTTPException(status_code=404, detail="Ariza topilmadi")
+    return request

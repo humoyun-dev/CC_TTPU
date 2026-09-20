@@ -46,10 +46,36 @@ def _qr_image(data: str, size_mm: float = 28) -> Image:
     return Image(buf, width=size_mm * mm, height=size_mm * mm)
 
 
+# Nomzod bloki: kalit -> yorliq. Tartib shu ro'yxat bo'yicha.
+#
+# `match_score` / `ai_reasoning` ATAYLAB YO'Q — qaror V (ichki AI bahosi
+# korxonaga ketmaydi). Ular ilgari shu yerda edi va PDF'ga tushardi.
+_CANDIDATE_FIELDS: tuple[tuple[str, str], ...] = (
+    ("program", "Yo'nalish"),
+    ("current_gpa", "GPA"),
+    ("graduation_year", "Bitiruv yili"),
+    ("language_level", "Til darajasi"),
+    ("verified_skills", "Tasdiqlangan ko'nikmalar"),
+)
+
+
+def _field_text(key: str, value: object) -> str:
+    """Qiymatni matnga. `None` va bo'sh ro'yxat "—" bo'ladi — bu YO'Q emas,
+    "kiritilmagan" degani (maydon rozilikda bor, lekin talaba to'ldirmagan)."""
+    if key == "verified_skills":
+        return ", ".join(value or []) or "—"  # type: ignore[arg-type]
+    return "—" if value is None or value == "" else str(value)
+
+
 def build_pdf(*, job: dict, candidates: list[dict]) -> bytes:
-    """job: {id, title, company_name, target_department, min_gpa, min_language_level}
-    candidates: [{name, student_id_number, department, current_gpa, graduation_year,
-                  language_level, verified_skills, match_score, ai_reasoning}]
+    """job: {id, title, company_name, target_program, min_gpa, min_language_level}
+
+    candidates: har biri ROZILIK bilan cheklangan lug'at
+    (`consent_service.filter_for_employer`). Kalitlar YO'Q BO'LISHI MUMKIN va
+    bu normal holat: talaba faqat ayrim maydonlarni ulashishga rozi bo'lgan.
+    Shuning uchun bu funksiya hech qanday kalitni MAJBURIY deb hisoblamaydi.
+
+    `target_program` / `program` — katalogdagi inson tilidagi nom (enum kodi emas).
     """
     styles = getSampleStyleSheet()
     h_center = ParagraphStyle("hc", parent=styles["Title"], fontSize=13, alignment=1, spaceAfter=2)
@@ -74,7 +100,7 @@ def build_pdf(*, job: dict, candidates: list[dict]) -> bytes:
     flow.append(
         Paragraph(
             f"<b>Vakansiya:</b> {_e(job['title'])} — {_e(job['company_name'])}<br/>"
-            f"<b>Yo'nalish:</b> {_e(job['target_department'])} &nbsp;|&nbsp; "
+            f"<b>Yo'nalish:</b> {_e(job['target_program'])} &nbsp;|&nbsp; "
             f"<b>Min GPA:</b> {_e(job['min_gpa'])} &nbsp;|&nbsp; <b>Min til:</b> {_e(lang)}<br/>"
             f"<b>Nomzodlar soni:</b> {len(candidates)}",
             body,
@@ -86,18 +112,26 @@ def build_pdf(*, job: dict, candidates: list[dict]) -> bytes:
     flow.append(Spacer(1, 10))
 
     for i, c in enumerate(candidates, start=1):
-        skills = ", ".join(c.get("verified_skills") or []) or "—"
-        score = c.get("match_score")
-        flow.append(Paragraph(f"{i}. {_e(c['name'])}  ({_e(c['student_id_number'])})", name_style))
+        # Sarlavha: ism roziliкda bo'lmasa tartib raqami bilan ketadi. Bu
+        # haqiqiy holat (anonim taqdim etish) va `c['name']` deb o'qish bu
+        # yerda KeyError berardi.
+        who = _e(c["name"]) if "name" in c else f"Nomzod #{i}"
+        if "student_id_number" in c:
+            who = f"{who}  ({_e(c['student_id_number'])})"
+        flow.append(Paragraph(f"{i}. {who}", name_style))
+
+        # Faqat ROZILIK BERILGAN maydonlar chiqadi. Yo'q kalit uchun qator
+        # umuman qo'shilmaydi — "—" yozib qo'yish korxonaga "bu ma'lumot yo'q"
+        # degan YOLG'ON signal berardi (aslida bor, lekin ulashishga rozilik
+        # berilmagan).
         meta = [
-            ["Yo'nalish", str(c["department"])],
-            ["GPA", str(c["current_gpa"])],
-            ["Bitiruv yili", str(c["graduation_year"])],
-            ["Til darajasi", str(c.get("language_level") or "—")],
-            ["Tasdiqlangan ko'nikmalar", skills],
-            ["Moslik balli", "—" if score is None else f"{score} / 100"],
+            [label, _field_text(key, c[key])]
+            for key, label in _CANDIDATE_FIELDS
+            if key in c
         ]
-        t = Table(meta, colWidths=[45 * mm, 120 * mm])
+        if not meta:
+            flow.append(Paragraph("Ulashishga ruxsat etilgan maydon yo'q.", sub))
+        t = Table(meta or [["", ""]], colWidths=[45 * mm, 120 * mm])
         t.setStyle(
             TableStyle(
                 [
@@ -109,8 +143,9 @@ def build_pdf(*, job: dict, candidates: list[dict]) -> bytes:
             )
         )
         flow.append(t)
-        if c.get("ai_reasoning"):
-            flow.append(Paragraph(f"<i>AI tahlili:</i> {_e(c['ai_reasoning'])}", body))
+        # AI tahlili va moslik balli bu hujjatda YO'Q (qaror V): ular ichki
+        # baho, xodim tasdiqlagan ma'lumot emas, va talaba ularni ulashishga
+        # rozilik bermagan. Xodim panelida ko'rinadi.
         flow.append(Spacer(1, 4))
         flow.append(HRFlowable(width="100%", color=colors.HexColor("#dddddd")))
 
