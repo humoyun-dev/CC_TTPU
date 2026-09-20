@@ -445,3 +445,97 @@ async def test_workbench_shows_todays_work_with_next_step() -> None:
             )
             await db.commit()
         await _purge(tag)
+
+
+# ── Maxfiylik: omborda YETIM fayl qolmasin ──────────────────────────────
+
+@pytest.mark.asyncio
+async def test_orphan_sweep_finds_files_without_a_row(monkeypatch, capsys) -> None:
+    """Omborda bor, DB'da YO'Q fayllar topiladi va quruq ishda saqlanadi.
+
+    TEKSHIRUVDA TOPILGAN: DB'da 2 ta hujjat qatori bor edi, omborda esa
+    22 ta fayl. Qator o'chganda (retention, talaba o'chirilishi) fayl
+    MinIO'da QOLIB KETADI — ya'ni "ma'lumotlaringiz o'chirildi" deb
+    aytilgan talabaning CV'si omborda turaverardi.
+    """
+    from app.core import storage
+    from scripts import prune
+
+    removed: list[str] = []
+    # DB'dagi haqiqiy yo'llarga BITTA soxta yetim qo'shamiz.
+    async with AsyncSessionLocal() as db:
+        known = [
+            storage.object_key(p)
+            for p in (
+                await db.execute(
+                    __import__("sqlalchemy").select(
+                        __import__(
+                            "app.models.document", fromlist=["StudentDocument"]
+                        ).StudentDocument.file_path
+                    )
+                )
+            ).scalars()
+        ]
+    monkeypatch.setattr(storage, "iter_object_keys", lambda: [*known, "yetim/fayl.pdf"])
+    monkeypatch.setattr(storage, "remove_document", lambda k: removed.append(k))
+
+    await prune._orphan_objects(apply=False)
+    out = capsys.readouterr().out
+    assert "yetim 1" in out, out
+    assert "QURUQ ISH" in out
+    assert removed == [], "quruq ishda fayl o'chirildi"
+
+    await prune._orphan_objects(apply=True)
+    assert removed == ["yetim/fayl.pdf"], removed
+
+
+@pytest.mark.asyncio
+async def test_orphan_sweep_warns_when_a_file_is_missing(monkeypatch, capsys) -> None:
+    """DB'da qator bor, omborda FAYL YO'Q — OGOHLANTIRISH, o'chirish emas.
+
+    Bu teskari yo'nalish va u BOSHQA muammo: zaxiradan faqat DB tiklangan
+    bo'lishi mumkin. Bunday holatda hech narsa o'chirilmasligi kerak.
+    """
+    from app.core import storage
+    from scripts import prune
+
+    removed: list[str] = []
+    monkeypatch.setattr(storage, "iter_object_keys", lambda: [])
+    monkeypatch.setattr(storage, "remove_document", lambda k: removed.append(k))
+
+    await prune._orphan_objects(apply=True)
+    out = capsys.readouterr().out
+    async with AsyncSessionLocal() as db:
+        n = (
+            await db.execute(text("SELECT count(*) FROM student_documents"))
+        ).scalar_one()
+    if n:
+        assert "FAYL YO'Q" in out, out
+    assert removed == [], "fayl yo'qligida o'chirishga urinildi"
+
+
+def test_storage_probe_fails_fast_outside_development(monkeypatch) -> None:
+    """Ombor o'qilmasa staging/prod'da TEZ YIQILADI, dev'da ogohlantiradi.
+
+    Obyektlar KMS kaliti bilan shifrlanadi. Kalit o'zgarsa bucket joyida
+    turadi va yozish ishlaydi, lekin ESKI hujjatlarning hech biri
+    o'qilmaydi. Busiz bu faqat korxona havoladan hujjat ochmoqchi
+    bo'lganda bilinardi — eng yomon payt, eng tashqi yuzada.
+    """
+    import pytest as _pytest
+
+    from app.core import storage
+
+    def boom(*a, **kw):
+        raise RuntimeError("kms:InvalidCiphertextException")
+
+    monkeypatch.setattr(storage._client, "bucket_exists", lambda b: True)
+    monkeypatch.setattr(storage._client, "list_objects", boom)
+
+    monkeypatch.setattr(storage.settings, "ENVIRONMENT", "staging")
+    with _pytest.raises(RuntimeError, match="ombor O'QILMADI"):
+        storage.ensure_bucket()
+
+    # Dev'da MinIO'siz ham ko'tarilish kerak (mavjud xatti-harakat).
+    monkeypatch.setattr(storage.settings, "ENVIRONMENT", "development")
+    storage.ensure_bucket()

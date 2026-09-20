@@ -47,7 +47,24 @@ else
   echo "  OGOHLANTIRISH: minio volume topilmadi — obyektlar zaxirasi YO'Q" >&2
 fi
 
-# ── 3. Yaxlitlik belgisi ────────────────────────────────────────────────
+# ── 3. SHIFRLASH KALITI haqida ogohlantirish ────────────────────────────
+# Obyektlar `MINIO_KMS_SECRET_KEY` bilan shifrlanadi. Volume arxivi
+# SHIFRLANGAN fayllarni oladi — kalitsiz ular FOYDASIZ.
+#
+# Kalitning O'ZI zaxiraga YOZILMAYDI (u bilan birga saqlansa, zaxirani
+# qo'lga kiritgan odam hujjatlarni ham o'qiy oladi). Manifestga faqat
+# BARMOQ IZI yoziladi: tiklashda kalit o'sha-o'shami — shuni tekshirish
+# uchun yetarli.
+if [ -n "${MINIO_KMS_SECRET_KEY:-}" ]; then
+  echo "kms_fingerprint=$(printf '%s' "$MINIO_KMS_SECRET_KEY" | shasum -a 256 | cut -c1-16)" \
+    > "$OUT/kms.txt"
+  echo "  kalit barmoq izi: $(cut -d= -f2 "$OUT/kms.txt")"
+else
+  echo "  OGOHLANTIRISH: MINIO_KMS_SECRET_KEY o'rnatilmagan — tiklashda" >&2
+  echo "                 hujjatlar o'qilmasligi mumkin" >&2
+fi
+
+# ── 4. Yaxlitlik belgisi ────────────────────────────────────────────────
 # Tiklashdan keyin SOLISHTIRISH uchun: DB'dagi hujjat qatorlari soni va
 # omborda haqiqatan yotgan fayllar soni.
 $COMPOSE exec -T "$DB_SERVICE" psql -U "$DB_USER" -d "$DB_NAME" -tAc \

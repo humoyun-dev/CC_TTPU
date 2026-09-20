@@ -586,6 +586,10 @@ qolib ketardi.
 | **GW** | Bo'sh bloklar ham KO'RSATILADI (nol bilan) | Blok yashirilsa koordinator uni tekshirdimmi yo'qmi bilmay qolardi. "Ish yo'q" — bu ham javob |
 | **GX** | Ish joyi ro'yxatlari QISQA (10 ta), har blokda to'liq ro'yxatga havola | Bu ish joyi, arxiv emas: uzun ro'yxat qarorni osonlashtirmaydi, qiyinlashtiradi |
 | **GY** | "Korxona javobi kutilmoqda" ta'rifi `pilot_report` dagi bilan BIR XIL | Aks holda ish joyidagi son hisobotdagi son bilan mos kelmasdi va ikkalasiga ham ishonch yo'qolardi |
+| **GZ** | Yetim fayllar tozalash BIR TOMONLAMA | Faqat "omborda bor, DB'da yo'q" o'chiriladi. Teskarisi ("DB'da bor, omborda yo'q") — OGOHLANTIRISH: u zaxiradan faqat DB tiklanganini bildirishi mumkin va o'sha paytda o'chirish ma'lumotni butunlay yo'qotardi |
+| **HA** | Ishga tushishda ombor O'QIB ko'riladi (`ensure_bucket`) | Obyektlar KMS kaliti bilan shifrlanadi; kalit o'zgarsa bucket joyida turadi va YOZISH ishlaydi, lekin eski hujjatlar o'qilmaydi. Busiz bu faqat korxona havoladan hujjat ochmoqchi bo'lganda bilinardi — eng yomon payt, eng tashqi yuzada |
+| **HB** | Zaxirada kalitning BARMOQ IZI saqlanadi, kalitning O'ZI emas | Kalit zaxira bilan birga yotsa, arxivni qo'lga kiritgan odam hujjatlarni ham o'qiy oladi. Barmoq izi esa tiklashda "o'sha kalitmi?" savoliga javob berish uchun YETARLI |
+| **HC** | Tiklash mashqi qatorlar soni bilan CHEKLANMAYDI | Birinchi mashqda faqat qatorlar sanalgandi va bu yolg'on ishonch berardi: hujjatlar shifrlangan holda tiklanib, o'qilmasligi mumkin edi |
 
 ---
 
