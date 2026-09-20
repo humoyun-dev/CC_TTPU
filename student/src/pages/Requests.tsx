@@ -34,7 +34,7 @@ export function Requests() {
     available_from: "",
     note: "",
   });
-  const [draftId, setDraftId] = useState<string | null>(null);
+
   // Foydalanuvchi FORMAGA TEGDIMI.
   //
   // `useState` EMAS, `useRef`: qiymat ASINXRON javob kelgan PAYTDA
@@ -42,6 +42,12 @@ export function Requests() {
   // ishga tushgan renderdagi ESKI qiymatni ko'rardi va tekshiruv
   // hech narsa qilmasdi.
   const dirtyRef = useRef(false);
+  // Forma SERVERDAGI qoralamadan to'ldirildimi.
+  //
+  // Eslatma ("botda boshlangan arizangiz davom etmoqda") shartи ilgari
+  // `form.interests` edi — ya'ni talaba MATNNI O'ZI yozganda ham
+  // chiqardi va yolg'on gapirardi.
+  const [fromDraft, setFromDraft] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -52,11 +58,11 @@ export function Requests() {
     // Yangi TUR = boshqa ariza: uning saqlangan qoralamasi yuklanishi
     // kerak, shuning uchun belgi shu yerda TOZALANADI.
     dirtyRef.current = false;
+    setFromDraft(false);
     void api
-      .openDraft(type)
+      .peekDraft(type)
       .then((d) => {
         if (cancelled) return;
-        setDraftId(d.request_id);
         // FOYDALANUVCHI YOZGANINI YOZIB YUBORMAYMIZ.
         //
         // Bu so'rov ASINXRON: talaba turni almashtirib, javob kelguncha
@@ -64,14 +70,13 @@ export function Requests() {
         // uning yozganini JIMGINA o'chirib, server qoralamasi (odatda
         // bo'sh) bilan almashtirardi — brauzer sinovida shu holat
         // aniqlandi: "MEN YOZGAN MATN" iz ham qoldirmay yo'qoldi.
-        //
-        // Qoralama ma'lumoti YO'QOLMAYDI: u serverda turadi va talaba
-        // turni qayta tanlasa (tegmagan holatda) yuklanadi.
         if (dirtyRef.current) {
           setErr("");
           return;
         }
-        const saved = d.draft_data as Record<string, string | undefined>;
+        // `null` = bu tur bo'yicha qoralama YO'Q -> forma bo'sh.
+        setFromDraft(d != null);
+        const saved = (d?.draft_data ?? {}) as Record<string, string | undefined>;
         setForm({
           interests: saved.interests ?? "",
           preferred_region_id: saved.preferred_region_id ?? "",
@@ -83,7 +88,6 @@ export function Requests() {
       })
       .catch((e) => {
         if (cancelled) return;
-        setDraftId(null);
         setErr(e instanceof ApiError ? e.message : t("common.error"));
       });
     return () => {
@@ -109,6 +113,7 @@ export function Requests() {
         note: form.note || null,
       });
       dirtyRef.current = false;
+      setFromDraft(false);
       reload();
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : t("common.error"));
@@ -137,7 +142,7 @@ export function Requests() {
 
           {/* Botda boshlangan qoralama topilsa — talabaga aytamiz, aks holda
               u javoblari qayerdan kelganini tushunmasdi. */}
-          {form.interests && <p className="text-xs text-muted">{t("requests.continued")}</p>}
+          {fromDraft && <p className="text-xs text-muted">{t("requests.continued")}</p>}
 
           <div>
             <Label>{t("requests.interests")}</Label>
@@ -195,7 +200,7 @@ export function Requests() {
           <Button
             className="w-full"
             onClick={submit}
-            disabled={busy || !draftId || !form.interests.trim()}
+            disabled={busy || !form.interests.trim()}
           >
             {t("requests.submit")}
           </Button>

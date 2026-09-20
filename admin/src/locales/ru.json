@@ -295,5 +295,6 @@
   "notif.markAll": "Отметить все прочитанными",
   "notif.notDelivered": "Не отправлено в Telegram — привяжите бота",
   "notif.deliveryFailed": "Не доставлено",
-  "ops.escalationStuck": "Напоминание не ушло"
+  "ops.escalationStuck": "Напоминание не ушло",
+  "link.copy": "Копировать"
 }

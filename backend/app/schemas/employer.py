@@ -38,6 +38,15 @@ class LinkIssuedOut(BaseModel):
     link: LinkOut
     token: str
     url_path: str = Field(description="korxonaga yuboriladigan yo'l")
+    # TO'LIQ havola — korxonaga AYNAN shu yuboriladi.
+    #
+    # Nega SERVER quradi: admin paneli API bilan BOSHQA originda ishlaydi
+    # (dev'da 5174 va 8000, prodda esa gateway ortida), ya'ni frontend
+    # `window.location.origin` bilan taxmin qilsa XATO manzil chiqadi.
+    # Brauzer sinovida xodimga nisbiy yo'l (`/api/v1/employer/...`)
+    # ko'rindi va u hostni o'zi qo'shishi kerak edi — bir martalik token
+    # uchun xato qilish juda oson.
+    url: str = Field(description="korxonaga yuboriladigan TO'LIQ havola")
 
 
 class AccessLogOut(ORMModel):

@@ -170,5 +170,13 @@
   "employer.no_documents": "Hujjatlar ulashishga rozilik berilmagan. Kerak bo'lsa bandlik markaziga murojaat qiling.",
   "employer.no_candidates": "Hozircha ko'rsatiladigan nomzod yo'q. Talaba roziligini bekor qilgan bo'lishi mumkin.",
   "employer.interest_button": "Qiziqish bildirish",
-  "employer.link_expires": "havola muddati"
+  "employer.link_expires": "havola muddati",
+  "request.type.JOB": "Ish",
+  "request.type.INTERNSHIP": "Amaliyot",
+  "request.type.TRAINEESHIP": "Stajirovka",
+  "followup.stage.CONTACT": "aloqa",
+  "followup.stage.INTERVIEW": "suhbat",
+  "followup.stage.OFFER": "ish taklifi",
+  "followup.stage.START": "ishni boshlash",
+  "followup.stage.DONE": "yakunlandi"
 }

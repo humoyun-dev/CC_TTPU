@@ -104,17 +104,21 @@ hech qanday aniq ma'no bermaydi"), lekin ikki ekranda tushib qolgan.
 
 **Tuzatildi:** `request.status.*` va `doc.status.*` kalitlari (3 til).
 
-## Tuzatilmagan — qaror kerak
+## Tuzatilmagan — keyin BAJARILDI
 
-| Narsa | Nega tuzatilmadi |
+Bu bandlar hisobot yozilganda qaror talab qilardi. Ular
+`docs/tuzatish-rejasi.md` ga chiqarildi va **hammasi bajarildi**
+(qarorlar: spec §4.15). Quyida nima qilingani:
+
+| Band | Nima qilindi |
 |---|---|
-| **Bildirishnoma matnidagi xom tur**: "Arizangiz qabul qilindi **(JOB)**" | Payload outboxda saqlanadi va yetkazish/o'qish PAYTIDA renderlanadi (qaror DA). Tarjimani enqueue paytida yozib qo'yish tilni MUZLATADI. Variantlar: (a) matndan turni olib tashlash, (b) har tur uchun alohida shablon, (c) render paytida payload qiymatini tarjima qilish. Bu dizayn qarori — o'zim tanlamadim |
-| **Karyera maslahati javobi xom Markdown** bilan chiqadi (`**qalin**`, `* ro'yxat`) | Markdown renderi yangi bog'liqlik (`react-markdown`) yoki qo'lda parser talab qiladi. Javob O'QILADI, lekin yulduzchalar ko'rinadi |
-| **Xato xabari tugmadan uzoqda**: vakansiya ro'yxatida "Kanalga joylash" bosilsa, 503 xabari YUQORIDAGI yaratish formasida chiqadi | Uzun ro'yxatda xodim xabarni umuman ko'rmaydi. To'g'ri yechim — xato holatini qator darajasiga tushirish (`Record<jobId, string>`), ya'ni kichik refaktor |
-| **Korxona havolasi NISBIY yo'l** bo'lib ko'rsatiladi (`/api/v1/employer/...`) | Xodim uni korxonaga yuborishi kerak, lekin hostni o'zi qo'shishi kerak. `PUBLIC_BASE_URL` bilan to'liq URL ko'rsatish kerak |
-| **Talaba ariza bergan vakansiyani BILMAYDI** — sahifa yangilangandan keyin tugma yana "Ariza topshirish" deb turadi, faqat bosganda 409 chiqadi | `JobOut` da "ariza berilgan" belgisi yo'q. Qo'shish sxema + so'rov o'zgarishini talab qiladi |
-| **Talaba sahifani ochishning O'ZI qoralama yaratadi** — har tur uchun bittadan, "Mening arizalarim" ro'yxati talaba yaratmagan yozuvlar bilan to'ladi | Bot bilan qoralama ulashish ATAYLAB shunday (reja §6). Lekin UI'da qoralamalarni yashirish yoki "qoralama" bo'limiga ajratish kerak bo'lishi mumkin |
-| **Korxona nomining yuridik nomi** (`legal_name`) forma orqali kiritiladi, lekin hech qayerda KO'RSATILMAYDI | Xodim kiritgan ma'lumotni qayta ko'rmaydi |
+| Bildirishnomadagi xom tur "(JOB)" | Payloadda i18n KALITI (`@request.type.JOB`); `render()` uni O'QISH paytida tarjima qiladi. Qaror DA saqlandi: til almashtirilgach xabar yangi tilda ko'rinadi (brauzerda tekshirildi) |
+| Yordamchi javobi xom Markdown | Minimal renderer (`Markdown.tsx`): React elementlari, `dangerouslySetInnerHTML` YO'Q. Javob shakli promptda ham cheklandi |
+| Xato xabari tugmadan uzoqda | Qator darajasidagi `rowErr` |
+| Korxona havolasi nisbiy yo'l | Server `PUBLIC_BASE_URL` bilan TO'LIQ URL qaytaradi + "nusxa olish" tugmasi |
+| Talaba ariza berganini bilmaydi | `JobOut.applied` — server hisoblaydi (bitta so'rov). Brauzerda tekshirildi: sahifa yangilangandan keyin ham "Topshirildi" |
+| Sahifani ochish qoralama yaratadi | Web endi `GET` ishlatadi (yaratmaydi); bot `POST` da qoladi. Brauzerda tekshirildi: sahifa ochildi, **0 qator** yaratildi |
+| Yuridik nom ko'rinmaydi | Korxona qatorida chiziladi |
 
 ## Ishlagan oqimlar (uchdan-uchiga)
 

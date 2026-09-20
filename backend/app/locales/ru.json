@@ -170,5 +170,13 @@
   "employer.no_documents": "Согласие на передачу документов не дано. При необходимости обратитесь в центр занятости.",
   "employer.no_candidates": "Пока нет кандидатов для показа. Возможно, студент отозвал согласие.",
   "employer.interest_button": "Выразить интерес",
-  "employer.link_expires": "срок ссылки"
+  "employer.link_expires": "срок ссылки",
+  "request.type.JOB": "Работа",
+  "request.type.INTERNSHIP": "Практика",
+  "request.type.TRAINEESHIP": "Стажировка",
+  "followup.stage.CONTACT": "контакт",
+  "followup.stage.INTERVIEW": "интервью",
+  "followup.stage.OFFER": "предложение о работе",
+  "followup.stage.START": "начало работы",
+  "followup.stage.DONE": "завершено"
 }

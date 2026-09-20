@@ -89,8 +89,13 @@ export const api = {
     }),
   // Ariza — bot bilan BIR XIL endpointlar (reja §6).
   myRequests: () => req<EmploymentRequest[]>("/requests/me"),
-  openDraft: (type: RequestType) =>
-    req<RequestDraft>(`/requests/me/draft/${type}`, { method: "POST" }),
+  // GET: forma ochilishi DB'ga YOZMASLIGI kerak. Qoralama bo'lmasa
+  // `null` qaytadi va qator ariza YUBORILGANDA yaratiladi.
+  // (`POST .../draft/{type}` — BOT yo'li, web uni ishlatmaydi.)
+  peekDraft: (type: RequestType) =>
+    req<{ request_id: string; draft_data: Record<string, string> } | null>(
+      `/requests/me/draft/${type}`,
+    ),
   submitRequest: (body: {
     type: RequestType;
     interests?: string | null;
@@ -236,6 +241,8 @@ export type Job = {
   min_language_level: string | null;
   required_skills: string[];
   description: string;
+  // Shu talaba ariza berganmi (server hisoblaydi).
+  applied: boolean;
 };
 export type MyApplication = {
   id: string;

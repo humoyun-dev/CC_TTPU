@@ -295,5 +295,6 @@
   "notif.markAll": "Mark all as read",
   "notif.notDelivered": "Not sent to Telegram — link the bot",
   "notif.deliveryFailed": "Not delivered",
-  "ops.escalationStuck": "Reminder not sent"
+  "ops.escalationStuck": "Reminder not sent",
+  "link.copy": "Copy"
 }

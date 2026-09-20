@@ -525,6 +525,8 @@ export type LinkIssued = {
   /** XOM TOKEN — faqat shu javobda. Qayta ko'rsatib bo'lmaydi. */
   token: string;
   url_path: string;
+  /** Korxonaga yuboriladigan TO'LIQ havola (server quradi). */
+  url: string;
 };
 export type AccessLog = {
   id: string;

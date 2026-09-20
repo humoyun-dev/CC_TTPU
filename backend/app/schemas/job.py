@@ -110,6 +110,13 @@ class JobOut(TimestampedOut):
     headcount: int | None = None
     deadline: date | None = None
     work_mode: WorkMode | None = None
+    # KO'RUVCHINING o'z holati: shu talaba ariza berganmi.
+    #
+    # `FORBIDDEN_FOR_STUDENT` ga zid EMAS — u vakansiyaning YASHIRIN
+    # xossalari haqida (`visibility`, `owner_id`), bu esa talabaning
+    # o'zi haqida. Busiz sahifa yangilangandan keyin tugma yana "Ariza
+    # topshirish" deb turardi va talaba bosib 409 olardi.
+    applied: bool = False
 
 
 # Talaba javobida HECH QACHON bo'lmasligi kerak bo'lgan maydonlar.

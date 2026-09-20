@@ -53,6 +53,29 @@ async def list_my_requests(user: ActingUser, db: DB, pg: Paginate) -> list[Reque
     )
 
 
+@router.get("/me/draft/{req_type}", response_model=DraftOut | None)
+async def peek_draft(
+    req_type: RequestType, user: ActingUser, db: DB
+) -> DraftOut | None:
+    """Mavjud qoralamani qaytaradi. HECH NARSA YARATMAYDI.
+
+    WEB shu yo'ldan foydalanadi: forma ochilishi DB'ga yozmasligi kerak.
+    Botda boshlangan qoralama shu yerda ham QAYTADI, ya'ni reja §6 qabul
+    mezoni ("botda boshlangan qoralamani web'da davom ettirish") saqlanadi.
+
+    Qoralama bo'lmasa `null` — forma bo'sh ochiladi va qator ARIZA
+    YUBORILGANDA yaratiladi (`POST /requests/me` o'zi `get_or_create`
+    qiladi).
+    """
+    student = await student_service.get_by_user(db, user.id)
+    request = await request_service.find_open_draft(db, student, req_type)
+    return _draft_out(request) if request is not None else None
+
+
+# DIQQAT: "/me/{request_id}" marshruti SHUNDAN KEYIN e'lon qilinadi.
+# FastAPI marshrutlarni E'LON TARTIBIDA solishtiradi, ya'ni u yuqorida
+# bo'lsa "/me/draft/JOB" ni ham tutib olib "draft" ni UUID deb o'qishga
+# urinardi va 422 qaytarardi.
 @router.get("/me/{request_id}", response_model=RequestOut)
 async def get_my_request(request_id: uuid.UUID, user: ActingUser, db: DB) -> RequestOut:
     student = await student_service.get_by_user(db, user.id)
@@ -61,10 +84,11 @@ async def get_my_request(request_id: uuid.UUID, user: ActingUser, db: DB) -> Req
 
 @router.post("/me/draft/{req_type}", response_model=DraftOut)
 async def open_draft(req_type: RequestType, user: ActingUser, db: DB) -> DraftOut:
-    """Qoralamani ochadi yoki MAVJUDINI davom ettiradi.
+    """Qoralamani ochadi yoki MAVJUDINI davom ettiradi (GET-OR-CREATE).
 
-    GET-OR-CREATE: botda boshlangan qoralama web'da shu endpoint orqali davom
-    etadi (reja §6 qabul mezoni).
+    BOT shu yo'ldan foydalanadi (`app/bot/api_client.py`): botda talaba
+    anketani ATAYLAB boshlaydi ("yozishni boshlash"), ya'ni yaratish
+    to'g'ri. Web esa yuqoridagi `GET` ni ishlatadi.
     """
     student = await student_service.get_by_user(db, user.id)
     request = await request_service.get_or_create_draft(

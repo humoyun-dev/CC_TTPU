@@ -167,7 +167,7 @@ async def _escalate_overdue(now: datetime) -> dict:
                     template_key="notify.followup_overdue",
                     dedup_key=f"followup_overdue:{task.id}:{user.id}",
                     payload={
-                        "stage": task.stage.value,
+                        "stage": f"@followup.stage.{task.stage.value}",
                         "reason": task.flag_reason or "—",
                     },
                     language=user.language,

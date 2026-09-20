@@ -53,6 +53,8 @@ export function Jobs() {
   }, [programs]);
   const [f, setF] = useState<JobBody & { skillsText: string }>({ ...empty, skillsText: "" });
   const [err, setErr] = useState("");
+  // Qator darajasidagi xatolar: kalit — vakansiya ID'si.
+  const [rowErr, setRowErr] = useState<Record<string, string>>({});
   const set = (patch: Partial<typeof f>) => setF((p) => ({ ...p, ...patch }));
 
   const create = async () => {
@@ -76,13 +78,21 @@ export function Jobs() {
   // Kanalga joylash. Xato MATNI ko'rsatiladi: backend 409/502/503 ni sabab
   // bilan qaytaradi ("yopiq vakansiya", "allaqachon joylangan", "kanal
   // sozlanmagan") va xodim nima qilishini bilishi kerak.
+  //
+  // XATO O'SHA QATOR OSTIDA chiziladi, formaning `err` ida EMAS:
+  // brauzer sinovida 503 xabari ro'yxatdan YUQORIDAGI yaratish formasida
+  // chiqdi va uzun ro'yxatda xodim uni umuman ko'rmasdi — tugma
+  // "ishlamayapti" degan taassurot qolardi.
   const publish = async (id: string) => {
-    setErr("");
+    setRowErr((p) => ({ ...p, [id]: "" }));
     try {
       await api.publishJob(id);
       await reload();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : t("common.error"));
+      setRowErr((p) => ({
+        ...p,
+        [id]: e instanceof ApiError ? e.message : t("common.error"),
+      }));
     }
   };
   const changeStatus = async (id: string, status: string) => {
@@ -287,6 +297,9 @@ export function Jobs() {
               </Button>
             )}
             {j.channel_message_id && <Badge variant="green">{t("jobs.posted")}</Badge>}
+            {rowErr[j.id] && (
+              <span className="w-full text-xs text-danger">{rowErr[j.id]}</span>
+            )}
             <Link to={`/jobs/${j.id}/candidates`}>
               <Button size="sm" variant="outline">
                 {t("jobs.candidates")}

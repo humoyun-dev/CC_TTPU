@@ -2356,6 +2356,22 @@ turgan bo'lsa (u qatorni `FOR UPDATE` bilan ushlaydi) migratsiya testi
 QULFDA KUTIB QOLADI va butun to'plam osiladi. To'plamni ishga tushirishdan
 oldin `docker compose stop worker beat` qilish kerak.
 
+### Tuzatish rejasi bajarildi (2026-09-20)
+
+`docs/tuzatish-rejasi.md` ning yetti bandi yopildi. Qarorlar: spec §4.15
+(DY–EI). Testlar: `test_m24.py` (8 test).
+
+Bajarish paytida rejada KO'RINMAGAN uchta tuzoq topildi va tuzatildi:
+marshrut tartibi (`/me/draft/JOB` detal marshrutiga tushib 422 berardi);
+yuborish tugmasining `!draftId` bloki (§6 tuzatishi arizani umuman
+yubormas qilib qo'yardi); "botda boshlangan ariza" eslatmasining yolg'on
+sharti.
+
+Brauzerda tekshirilgan: `applied` belgisi sahifa yangilangandan keyin
+saqlanadi; ariza sahifasini ochish **0 qator** yaratadi; bildirishnoma
+tarjima qilinadi va til almashtirilganda yangi tilda ko'rinadi; Markdown
+to'g'ri chiziladi.
+
 ### Hali ochiq
 
 - **Fon saralashda foiz ko'rsatkichi yo'q** — holat endpointi

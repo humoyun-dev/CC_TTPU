@@ -1,5 +1,15 @@
 # Tuzatish rejasi — brauzer sinovidan qolgan bandlar
 
+> **HOLAT: BARCHA YETTI BAND BAJARILDI (2026-09-20).**
+> Qarorlar: spec §4.15 (DY–EI). Testlar: `backend/tests/test_m24.py`.
+> Tanlangan variantlar: §1 uchun **(c)** i18n kaliti, §2 uchun **(b)**
+> minimal renderer.
+>
+> Bajarish paytida rejada KO'RINMAGAN uchta tuzoq topildi (marshrut
+> tartibi â 422; yuborish tugmasining `draftId` bloki; "botda
+> boshlangan" eslatmasining yolg'on sharti) — ular ham tuzatildi, spec
+> §4.15 da yozilgan.
+
 Manba: `docs/brauzer-sinov-hisoboti.md` ning "Tuzatilmagan — qaror kerak"
 bo'limi. Tartib QIYMAT bo'yicha: avval foydalanuvchi har kuni ko'radigan
 narsalar, keyin ichki tartib.

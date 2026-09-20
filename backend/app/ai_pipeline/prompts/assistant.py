@@ -12,7 +12,13 @@ CAREER_SYSTEM = (
     # deb aytib turardi. Kerakli yo'nalish har bir so'rovda kontekst sifatida
     # uzatiladi.
     "ta'limi kontekstini hisobga oling. Talabadan passport, telefon yoki boshqa "
-    "shaxsiy ma'lumot so'ramang."
+    "shaxsiy ma'lumot so'ramang. "
+    # JAVOB SHAKLI: UI minimal markdown renderiga ega (qalin matn, bir
+    # darajali ro'yxat, sarlavha). Jadval, havola va kod bloki CHIZILMAYDI —
+    # ular talabaga xom sintaksis bo'lib ko'rinadi. Shuning uchun shakl
+    # promptda cheklanadi, renderni kattalashtirish o'rniga.
+    "Javobni qisqa paragraflar va bir darajali ro'yxatlar bilan bering; "
+    "jadval, havola yoki kod bloki ishlatmang."
 )
 
 INTERVIEW_SYSTEM = (

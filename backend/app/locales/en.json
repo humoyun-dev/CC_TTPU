@@ -170,5 +170,13 @@
   "employer.no_documents": "Consent to share documents was not given. Contact the placement centre if needed.",
   "employer.no_candidates": "No candidates to show yet. The student may have revoked consent.",
   "employer.interest_button": "Express interest",
-  "employer.link_expires": "link expires"
+  "employer.link_expires": "link expires",
+  "request.type.JOB": "Job",
+  "request.type.INTERNSHIP": "Internship",
+  "request.type.TRAINEESHIP": "Traineeship",
+  "followup.stage.CONTACT": "contact",
+  "followup.stage.INTERVIEW": "interview",
+  "followup.stage.OFFER": "job offer",
+  "followup.stage.START": "start of work",
+  "followup.stage.DONE": "done"
 }

@@ -333,8 +333,11 @@ function LinkPanel({ listId }: { listId: string }) {
   const act = (fn: () => Promise<unknown>) => async () => {
     setErr("");
     try {
-      const r = (await fn()) as { url_path?: string };
-      if (r?.url_path) setFresh(r.url_path);
+      // TO'LIQ havolani ko'rsatamiz: xodim uni korxonaga AYNAN shu
+      // holda yuboradi. Nisbiy yo'l bo'lsa hostni o'zi qo'shishi kerak
+      // edi va bir martalik token uchun xato qilish oson.
+      const r = (await fn()) as { url?: string; url_path?: string };
+      if (r?.url ?? r?.url_path) setFresh(r.url ?? r.url_path ?? null);
       reload();
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : "error");
@@ -365,6 +368,14 @@ function LinkPanel({ listId }: { listId: string }) {
         <div className="rounded border border-accent-500/50 bg-accent-500/10 p-2">
           <p className="text-xs font-medium">{t("link.copyOnce")}</p>
           <code className="mt-1 block break-all text-xs">{fresh}</code>
+          <Button
+            size="sm"
+            variant="outline"
+            className="mt-2"
+            onClick={() => void navigator.clipboard?.writeText(fresh)}
+          >
+            {t("link.copy")}
+          </Button>
         </div>
       )}
 

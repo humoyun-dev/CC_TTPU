@@ -465,6 +465,48 @@ SMTP yo'q bo'lgani uchun aynan shu holat yuz berdi (CW).
 
 ---
 
+### 4.15. Tuzatish rejasi bajarilishida qotirilgan (2026-09-20)
+
+`docs/tuzatish-rejasi.md` ning yettita bandi bajarildi. Reja ikki joyda
+QAROR talab qilardi; tanlangan variantlar va sabablari:
+
+| # | Qaror | Qanday xavfni yopadi |
+|---|---|---|
+| **DY** | Bildirishnoma payloadida i18n KALITI (`@request.type.JOB`), `render()` uni O'QISH PAYTIDA tarjima qiladi | Uch variantdan shu tanlandi. (a) turni matndan olib tashlash ma'lumot yo'qotardi; (b) har tur uchun shablon 27 kalit va yangi tur qo'shilsa yana 9 ta. (c) esa qaror DA ni saqlaydi (matn o'quvchining HOZIRGI tilida) va enum ko'taradigan BARCHA payloadni bir marta yopadi |
+| **DZ** | `@` prefiksi ATAYLAB | Korxona nomi yoki lavozim tasodifan kalit deb talqin qilinmasligi kerak; hech bir haqiqiy nom `@` bilan boshlanmaydi |
+| **EA** | Mavjud bo'lmagan `@kalit` — render MUVAFFAQIYATSIZ (`None`) | Xom `request.type.YOQ` ni foydalanuvchiga ko'rsatgandan ko'ra xato deb qayd etish yaxshi: qator xato bilan belgilanadi va operator `ops/health` da ko'radi. Shablon kaliti bilan AYNI qattiqlik |
+| **EB** | Har enum qiymati uchun kalit borligini test tekshiradi | Qo'shilgan zahoti ish berdi: `FollowUpStage.DONE` uchun kalit yozilmagan edi va test uni TUTDI. Busiz xabar jimgina yetkazilmasdan qolardi |
+| **EC** | Markdown uchun MINIMAL renderer, kutubxona emas | `react-markdown` + `rehype-sanitize` ikki yangi bog'liqlik; loyihada markdown boshqa joyda ishlatilmaydi. Renderer REACT ELEMENTLARINI quradi, HTML satrini EMAS — `dangerouslySetInnerHTML` yo'q, ya'ni model javobi qanday bo'lsa ham XSS yuzasi TUG'ILMAYDI |
+| **ED** | Javob SHAKLI promptda cheklanadi (jadval/havola/kod bloki yo'q) | Renderni kattalashtirish o'rniga kirishni cheklash arzon: qo'llab-quvvatlanmagan sintaksis talabaga xom ko'rinardi |
+| **EE** | `applied` — KO'RUVCHINING holati, `JobOut` da | `FORBIDDEN_FOR_STUDENT` ga zid emas: u vakansiyaning YASHIRIN xossalari haqida (`visibility`, `owner_id`), bu esa talabaning o'zi haqida. Test boshqa talabada `false` ekanini qulflaydi |
+| **EF** | Qator darajasidagi xato holati (`rowErr`) | Bitta umumiy `err` bilan ro'yxatdagi tugmaning xatosi yuqoridagi formada chiqardi va uzun ro'yxatda ko'rinmasdi |
+| **EG** | Korxona havolasining TO'LIQ URL'ini SERVER quradi | Admin paneli API bilan boshqa originda ishlaydi, ya'ni frontend `window.location.origin` bilan taxmin qilsa XATO manzil chiqadi. Yo'l `_EMPLOYER_PATH` da bitta joyda — `url` va `url_path` ajralib ketmasin |
+| **EH** | Qoralama: web `GET` (yaratmaydi), bot `POST` (yaratadi) | O'qish DB'ga yozmasligi kerak. Bot uchun yaratish TO'G'RI: u yerda talaba anketani ATAYLAB boshlaydi. Shu sababli bot kodiga tegilmadi |
+| **EI** | `find_open_draft` tahrirlanmaydigan holat uchun 409 beradi va `get_or_create_draft` SHU funksiyani chaqiradi | Qoida ikki joyda ajralib ketmasin: `SUBMITTED` arizada bo'sh forma ko'rsatish talabani chalg'itardi |
+
+**REJA YOZILGANDA KO'RINMAGAN UCHTA TUZOQ** (bajarish paytida topildi):
+
+1. **Marshrut tartibi.** `GET /me/{request_id}` yangi `GET /me/draft/{type}`
+   dan OLDIN e'lon qilingan edi. FastAPI e'lon tartibida solishtiradi, ya'ni
+   `/me/draft/JOB` detal marshrutiga tushib "draft" ni UUID deb o'qishga
+   urinardi va **422** qaytardi. Tartib to'g'rilandi va test bilan qulflandi.
+
+2. **Yuborish tugmasi `!draftId` bilan bloklangan edi.** `GET` `null`
+   qaytarsa `draftId` `null` qolib, tugma ABADIY o'chiq bo'lardi — ya'ni
+   §6 tuzatishi arizani umuman yubormas qilib qo'yardi. Gate olib tashlandi
+   (`submit` qoralamani o'zi yaratadi), `draftId` holati esa o'lik kod
+   bo'lib qolgani uchun butunlay o'chirildi.
+
+3. **"Botda boshlangan ariza" eslatmasi `form.interests` ga bog'langan edi**
+   — ya'ni talaba matnni O'ZI yozganda ham chiqib, YOLG'ON gapirardi. Endi
+   `fromDraft` (server qoralama qaytardimi) bilan.
+
+Yo'l-yo'lakay: bildirishnoma ro'yxati til o'zgarganda QAYTA so'raladi
+(`[i18n.language]`) — matn serverda renderlangani uchun avval eski tilda
+qolib ketardi.
+
+---
+
 ---
 
 ---

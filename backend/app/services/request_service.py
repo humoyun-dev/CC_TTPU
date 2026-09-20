@@ -103,7 +103,9 @@ async def _notify_student(
         # Bitta mantiqiy hodisa -> bitta xabar. Takroriy amal yangi ichki
         # hodisa yaratmaydi (reja §9).
         dedup_key=f"request:{request.id}:{dedup_suffix}",
-        payload={"type": request.type.value},
+        # Xom enum EMAS, tarjima kaliti (`outbox_service._KEY_PREFIX`):
+        # talaba "(JOB)" emas, "(Ish)" deb ko'radi — va o'z tilida.
+        payload={"type": f"@request.type.{request.type.value}"},
         language=user.language,
     )
 
@@ -197,6 +199,31 @@ async def _return_fresh(
     await db.refresh(request, ["created_at", "updated_at"])
     return request
 
+async def find_open_draft(
+    db: AsyncSession, student: Student, req_type: RequestType
+) -> EmploymentRequest | None:
+    """Mavjud ochiq arizani qaytaradi. HECH NARSA YARATMAYDI.
+
+    O'QISH YOZMASLIGI KERAK. Ilgari web forma ochilganda
+    `get_or_create_draft` chaqirilardi va sahifani KO'RISHNING O'ZI DB'ga
+    qator yozardi — har tur uchun bittadan. Natijada talabaning "mening
+    arizalarim" ro'yxati u yaratmagan qoralamalar bilan to'lardi (brauzer
+    sinovida aynan shu ko'rindi) va har sahifa ko'rishda INSERT bo'lardi.
+
+    Tahrirlanmaydigan holat (masalan `SUBMITTED`, `IN_REVIEW`) uchun 409 —
+    `get_or_create_draft` dagi bilan AYNI qoida, shuning uchun u ham shu
+    funksiyani chaqiradi (qoida ikki joyda ajralib ketmasin).
+    """
+    existing = await _find_open(db, student.id, req_type)
+    if existing is not None and existing.status not in _EDITABLE:
+        raise HTTPException(
+            status_code=409,
+            detail="Bu turdagi arizangiz ko'rib chiqilmoqda — yangisini "
+                   "ochib bo'lmaydi",
+        )
+    return existing
+
+
 async def get_or_create_draft(
     db: AsyncSession, student: Student, req_type: RequestType, *, created_by: uuid.UUID
 ) -> EmploymentRequest:
@@ -210,14 +237,8 @@ async def get_or_create_draft(
     Ochiq ariza allaqachon tahrirlanmaydigan holatda bo'lsa (masalan
     `IN_REVIEW`) — 409, chunki uni qoralama sifatida davom ettirib bo'lmaydi.
     """
-    existing = await _find_open(db, student.id, req_type)
+    existing = await find_open_draft(db, student, req_type)
     if existing is not None:
-        if existing.status not in _EDITABLE:
-            raise HTTPException(
-                status_code=409,
-                detail="Bu turdagi arizangiz ko'rib chiqilmoqda — yangisini "
-                       "ochib bo'lmaydi",
-            )
         return existing
 
     # Identifikator ROLLBACKDAN OLDIN mahalliy o'zgaruvchiga olinadi.

@@ -202,6 +202,12 @@ function CompanyCard({ company, onChange }: { company: Company; onChange: () => 
           <Badge className="ml-auto">{t(`companies.status_${company.partnership_status}`)}</Badge>
           {company.archived_at && <Badge>{t("companies.archived")}</Badge>}
         </CardTitle>
+        {/* Yuridik nom formada so'raladi va bazada saqlanadi, lekin hech
+            qayerda chizilmasdi — xodim kiritgan ma'lumotni qayta
+            ko'rmasdi (brauzer sinovida aniqlandi). */}
+        {company.legal_name && (
+          <p className="text-xs text-muted">{company.legal_name}</p>
+        )}
       </CardHeader>
       <CardContent className="space-y-2 text-sm">
         {company.website && <p className="text-muted">{company.website}</p>}

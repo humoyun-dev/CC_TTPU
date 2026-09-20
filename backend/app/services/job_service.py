@@ -231,6 +231,28 @@ async def update(db: AsyncSession, viewer: User, job_id, payload: JobUpdate) -> 
     return job
 
 
+async def applied_job_ids(
+    db: AsyncSession, student: Student | None, job_ids: list[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Shu talaba ariza bergan vakansiyalar to'plami.
+
+    BITTA so'rov (N+1 emas) va faqat ko'rsatilayotgan sahifa uchun.
+    `student` bo'lmasa bo'sh to'plam — xodim lentani ko'rsa "ariza
+    berilgan" belgisi ma'nosiz.
+    """
+    if student is None or not job_ids:
+        return set()
+    rows = (
+        await db.execute(
+            select(Application.job_id).where(
+                Application.student_id == student.id,
+                Application.job_id.in_(job_ids),
+            )
+        )
+    ).scalars()
+    return set(rows)
+
+
 async def list_active(db: AsyncSession, *, limit: int = 50, offset: int = 0) -> list[Job]:
     """Talabaga ko'rinadigan vakansiyalar — FAQAT ommaviy va faol.
 

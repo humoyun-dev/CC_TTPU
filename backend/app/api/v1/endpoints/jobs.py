@@ -20,7 +20,20 @@ DB = Annotated[AsyncSession, Depends(get_db)]
 
 @router.get("", response_model=list[JobOut])
 async def list_active_jobs(user: ActingUser, db: DB, pg: Paginate) -> list[JobOut]:
-    return await job_service.list_active(db, limit=pg.limit, offset=pg.offset)
+    """Talaba lentasi. Har qatorda "ariza berilganmi" belgisi ham keladi.
+
+    Belgisiz UI faqat brauzer xotirasiga tayanardi: sahifa yangilangandan
+    keyin tugma yana faol bo'lib, talaba bosib 409 olardi.
+    """
+    jobs = await job_service.list_active(db, limit=pg.limit, offset=pg.offset)
+    # `required=False`: xodim yoki profilsiz foydalanuvchi lentani ko'rsa
+    # xato bermaydi — belgi shunchaki `false` bo'ladi.
+    student = await student_service.get_by_user(db, user.id, required=False)
+    applied = await job_service.applied_job_ids(db, student, [j.id for j in jobs])
+    return [
+        JobOut.model_validate(j).model_copy(update={"applied": j.id in applied})
+        for j in jobs
+    ]
 
 
 @router.get("/{job_id}", response_model=JobOut)

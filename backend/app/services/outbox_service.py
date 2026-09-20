@@ -36,6 +36,20 @@ logger = logging.getLogger("ttpu.outbox")
 SENDABLE = (NotificationChannel.TELEGRAM, NotificationChannel.EMAIL)
 
 
+# Payload qiymati SHU BELGI bilan boshlansa — u MATN emas, TARJIMA KALITI.
+#
+# NEGA KERAK: payload bazada SAQLANADI va matn o'qish PAYTIDA, o'quvchining
+# HOZIRGI tilida renderlanadi (qaror DA). Enum qiymatini (`JOB`, `CONTACT`)
+# to'g'ridan-to'g'ri qo'ysak, talaba "Arizangiz qabul qilindi (JOB)" deb
+# ko'radi. Tarjimani `enqueue` paytida yozib qo'ysak esa TIL MUZLAYDI:
+# talaba tilini o'zgartirsa eski xabar eski tilda qoladi.
+#
+# Kalit sifatida saqlash ikkisini ham yechadi. `@` ATAYLAB: oddiy matn
+# (korxona nomi, lavozim) tasodifan kalit deb talqin qilinmasligi kerak,
+# va hech bir haqiqiy nom `@` bilan boshlanmaydi.
+_KEY_PREFIX = "@"
+
+
 def render(template_key: str, language: UserLanguage, payload: dict | None) -> str | None:
     """Qator matnini renderlaydi. Kalit topilmasa `None`.
 
@@ -49,8 +63,25 @@ def render(template_key: str, language: UserLanguage, payload: dict | None) -> s
     chunki kalitda `{}` yo'q). Shuning uchun tekshiruv shu yerda: qiymat
     kalitga teng bo'lsa render MUVAFFAQIYATSIZ.
     """
-    text = t(template_key, language, **(payload or {}))
+    data = {}
+    for key, value in (payload or {}).items():
+        if isinstance(value, str) and value.startswith(_KEY_PREFIX):
+            i18n_key = value[len(_KEY_PREFIX):]
+            rendered = t(i18n_key, language)
+            if rendered == i18n_key:
+                # Kalit topilmadi. Shablon kaliti bilan BIR XIL qattiqlik:
+                # xom `request.type.JOB` ni foydalanuvchiga ko'rsatgandan
+                # ko'ra render MUVAFFAQIYATSIZ deb hisoblaymiz — chaqiruvchi
+                # buni xato sifatida qayd etadi va operator ko'radi.
+                logger.warning("payload tarjima kaliti topilmadi: %s", i18n_key)
+                return None
+            data[key] = rendered
+        else:
+            data[key] = value
+
+    text = t(template_key, language, **data)
     return None if text == template_key else text
+
 
 async def enqueue(
     db: AsyncSession,

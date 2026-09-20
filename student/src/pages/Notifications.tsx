@@ -14,8 +14,14 @@ import { Badge, Card, CardContent } from "@/components/ui/card";
  * ko'rsatsak, ro'yxat aynan kerak bo'lgan paytda bo'sh bo'lardi.
  */
 export function Notifications() {
-  const { t } = useTranslation();
-  const { data, loading, error, reload } = useApi(() => api.notifications(), []);
+  const { t, i18n } = useTranslation();
+  const { data, loading, error, reload } = useApi(
+    () => api.notifications(),
+    // TIL o'zgarsa QAYTA so'raladi: matn SERVERDA renderlanadi
+    // (foydalanuvchining profil tilida). Bo'sh bog'liqlik bilan til
+    // almashtirilganda ro'yxat eski tilda qolib ketardi.
+    [i18n.language],
+  );
   const unread = data?.filter((n) => !n.read).length ?? 0;
 
   async function markAll() {

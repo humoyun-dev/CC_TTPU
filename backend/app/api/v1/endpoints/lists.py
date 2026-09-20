@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import ClientIP
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.pagination import Paginate
 from app.core.permissions import Perm, require_perm
@@ -45,6 +46,9 @@ from app.schemas.candidate_list import (
     ShareResult,
 )
 from app.services import candidate_list_service, consent_service, employer_link_service
+
+# Yo'l BITTA joyda: `url_path` va `url` ajralib ketmasligi uchun.
+_EMPLOYER_PATH = "/api/v1/employer/{token}"
 
 router = APIRouter()
 
@@ -241,7 +245,8 @@ async def issue_link(
     return LinkIssuedOut(
         link=LinkOut.model_validate(link),
         token=raw,
-        url_path=f"/api/v1/employer/{raw}",
+        url_path=_EMPLOYER_PATH.format(token=raw),
+        url=f"{settings.PUBLIC_BASE_URL.rstrip('/')}{_EMPLOYER_PATH.format(token=raw)}",
     )
 
 
@@ -282,7 +287,8 @@ async def rotate_link(
     return LinkIssuedOut(
         link=LinkOut.model_validate(new_link),
         token=raw,
-        url_path=f"/api/v1/employer/{raw}",
+        url_path=_EMPLOYER_PATH.format(token=raw),
+        url=f"{settings.PUBLIC_BASE_URL.rstrip('/')}{_EMPLOYER_PATH.format(token=raw)}",
     )
 
 

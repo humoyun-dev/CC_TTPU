@@ -28,6 +28,16 @@ const GUARDS = [
       "  foydalanuvchiga \"botni bog'lang\" degan YOLG'ON maslahat chiqadi:\n" +
       "  u botni bog'lab ham hech narsa o'zgarmaydi.",
   },
+  {
+    file: "pages/Assistant.tsx",
+    must: "<Markdown text={m.content} />",
+    why:
+      "AI javobi Markdown bilan keladi (`**qalin**`, `* ro'yxat`). Xom\n" +
+      "  matn sifatida chizilsa talaba har javobda yulduzchalarni ko'radi.\n" +
+      "  Markdown komponenti React ELEMENTLARINI quradi, HTML satrini emas —\n" +
+      "  ya'ni `dangerouslySetInnerHTML` yo'q va XSS yuzasi tug'ilmaydi.",
+    optional: true,
+  },
 ];
 
 let failed = false;
@@ -36,6 +46,9 @@ for (const g of GUARDS) {
   try {
     src = readFileSync(`${dir}/${g.file}`, "utf8");
   } catch {
+    // `optional` — bu qo'riqchi FAQAT fayl bor ilovada tekshiriladi
+    // (masalan `Assistant.tsx` talaba ilovasida bor, adminda yo'q).
+    if (g.optional) continue;
     console.error(`qo'riqchi: ${g.file} topilmadi`);
     failed = true;
     continue;
