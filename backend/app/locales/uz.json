@@ -111,6 +111,7 @@
   "consent.docs_confirm": "✅ Tasdiqlash",
   "consent.docs_shared": "Ulashilgan hujjatlar: {n} ta.",
   "consent.docs_none": "Hujjat ulashilmadi — korxona faqat maydonlarni ko'radi.",
+  "consent.docs_expired": "Tanlov eskirdi. «Arizalarim» bo'limidan taklifni qayta oching.",
   "menu.consents": "Roziliklarim",
   "consent.ask": "📋 <b>{company}</b> korxonasi «{job}» lavozimi bo'yicha sizni nomzod sifatida ko'rib chiqmoqda.\nMa'lumotlaringizni korxonaga yuborishga rozimisiz?",
   "consent.yes": "✅ Roziman",

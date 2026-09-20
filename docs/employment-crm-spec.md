@@ -551,6 +551,12 @@ qolib ketardi.
 | **FN** | Hujjatlarni ULASHISHNI TALABA tanlaydi, standart — BO'SH | `allowed_document_ids` ustuni bor va korxona yo'li uni tekshiradi, lekin uni HECH KIM to'ldirmasdi: hujjat ulashish yo'li o'lik edi. Rozilik berish bilan "CV'mni ham bering" degani BIR XIL EMAS (reja §10) |
 | **FO** | Tanlash sharti korxona yo'li bilan BIR XIL: `AI_VERIFIED` + xodim tasdig'i | Ikki joyda ikki xil shart bo'lsa, talaba tanlay oladigan, lekin korxona ocha olmaydigan hujjat paydo bo'lardi. Yaroqsiz hujjat tanlansa 422 — jimgina tashlab ketilmaydi |
 | **FP** | Talabaning hujjatlari ariza TAFSILOTIDA ko'rinadi, navbatda emas | Xodim CV'ni umuman ko'rmasdi (hujjat alohida navbatda yotardi) va "qiziqishlar" matniga qarab qaror qabul qilardi. Navbatda esa har qator uchun presigned havola yasash keraksiz sekinlik |
+| **FQ** | Hujjat tugmasi ID emas, RO'YXAT INDEKSINI olib yuradi | Telegram `callback_data` uchun 64 BAYT chek qo'yadi va undan oshgan tugmani BUTUN xabar bilan rad etadi. `cdoc:<candidacy UUID>:<document UUID>` 78 bayt edi — ya'ni ulashadigan hujjati BOR talabaga klaviatura umuman yuborilmasdi |
+| **FR** | Holat yo'qolsa tugma JIMGINA o'tkazib yuborilmaydi | Ro'yxat FSM holatida (redis); redis restartidan keyin indeks hech narsani anglatmaydi. Talaba tugmani bosaverib, hech narsa o'zgarmaganini ko'rardi — endi "qayta oching" deyiladi |
+| **FS** | Dinamik `callback_data` byudjeti TEST bilan qulflanadi | Mock testlar qisqa soxta ID ishlatardi ("CAND1") va cheklovni yashirib qo'ygan edi. Endi haqiqiy UUID/token uzunliklari sinaladi, manba esa ro'yxatga kiritilmagan yangi prefiks uchun skanerlanadi |
+| **FT** | ATAYLAB yuborilgan bo'sh qiymat qoralamadan USTUN (`model_fields_set`) | `payload.X or draft.get(X)` sharti bo'sh qiymatni "yuborilmagan" bilan aralashtirardi: talaba izohni o'chirsa ham arizada eski izoh qayta paydo bo'lardi. Bot yo'li (maydon umuman yuborilmagan) qoralamadan olishda davom etadi |
+| **FU** | Web faqat O'ZGARGAN maydonni yuboradi, bo'shatilganini HAM | Hamma maydonni shartsiz yuborish talaba orada BOTDA bergan javobni eskirgan bo'sh qiymat bilan bosib ketardi; teginilmagan bo'sh maydonni yuborish esa uni "so'raldi va o'tkazib yuborildi" deb belgilab, bot boshqa so'ramay qo'yardi |
+| **FV** | HTML xato sahifasi asl sarlavhalarni SAQLAYDI, xavfsizlik sarlavhalari ustun | 429 javobidagi `Retry-After` yo'qolardi: korxona xodimi "keyinroq urinib ko'ring" matnini olib, QACHON ekanini bilmasdi; avtomatik mijoz esa darhol qayta urinib limitni yana urardi |
 
 ---
 

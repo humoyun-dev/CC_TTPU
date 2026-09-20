@@ -138,13 +138,34 @@ async def my_apps(msg: Message, state: FSMContext) -> None:
         )
 
 
+# Telegram `callback_data` uchun QAT'IY 64 BAYT chegara qo'yadi va undan
+# oshgan tugmani BUTUN xabar bilan birga rad etadi (`Message` yuborilmaydi).
+# Shuning uchun har dinamik qiymat shu byudjetga sig'ishi HISOBLANADI, taxmin
+# qilinmaydi — `tests/test_m28.py` uni haqiqiy UUID'lar bilan tekshiradi.
+CALLBACK_DATA_LIMIT = 64
+
+
 def _doc_picker(candidacy_id: str, docs: list[dict], chosen: set[str], lang) -> object:
-    """Hujjat tanlash klaviaturasi: har hujjat — YOQISH/O'CHIRISH tugmasi."""
+    """Hujjat tanlash klaviaturasi: har hujjat — YOQISH/O'CHIRISH tugmasi.
+
+    Hujjat tugmasi ID EMAS, RO'YXATDAGI TARTIB RAQAMINI olib yuradi.
+
+    NEGA: `cdoc:<candidacy UUID>:<document UUID>` 78 BAYT chiqardi va
+    Telegram 64 baytdan oshgan `callback_data` ni rad etadi — ya'ni
+    ulashadigan hujjati BOR talabaga klaviatura UMUMAN yuborilmasdi
+    (oqim aynan hujjati borlar uchun buzilardi). Tartib raqami bilan
+    tugma ~7 bayt.
+
+    Ro'yxatning o'zi FSM holatida (`consent_docs`) — u klaviatura
+    chizilgan PAYTDA saqlanadi, ya'ni indeks siljib ketmaydi.
+    """
     kb = InlineKeyboardBuilder()
-    for d in docs:
+    for i, d in enumerate(docs):
         mark = "☑️" if d["id"] in chosen else "⬜️"
         label = _DOC_LABELS.get(d["doc_type"], d["doc_type"])
-        kb.button(text=f"{mark} {label}", callback_data=f"cdoc:{candidacy_id}:{d['id']}")
+        kb.button(text=f"{mark} {label}", callback_data=f"cdoc:{i}")
+    # Tasdiqlash tugmasi nomzodlikni O'ZI olib yuradi (41 bayt): yakuniy
+    # amal qaysi nomzodlikka tegishli ekani holatga emas, TUGMAGA bog'liq.
     kb.button(text=tr("consent.docs_confirm", lang), callback_data=f"cdok:{candidacy_id}")
     kb.adjust(1)
     return kb.as_markup()
@@ -177,17 +198,28 @@ async def _finish_consent(cb: CallbackQuery, state: FSMContext, candidacy_id: st
         await cb.message.answer(tr(key, lang) + "\n" + tr("consent.docs_none", lang))
     else:
         await cb.message.answer(tr(key, lang))
-    await state.update_data(consent_docs=None, consent_pick=None)
+    await state.update_data(consent_docs=None, consent_pick=None, consent_cand=None)
     await cb.answer()
 
 
 @router.callback_query(F.data.startswith("cdoc:"))
 async def consent_doc_toggle(cb: CallbackQuery, state: FSMContext) -> None:
-    """Hujjatni tanlash/bekor qilish — klaviatura joyida yangilanadi."""
-    _, candidacy_id, doc_id = cb.data.split(":", 2)
+    """Hujjatni tanlash/bekor qilish — klaviatura joyida yangilanadi.
+
+    Tugma TARTIB RAQAMINI beradi, ro'yxat esa holatda. Holat yo'qolgan
+    bo'lsa (redis restarti) indeks hech narsani anglatmaydi: JIMGINA
+    o'tkazib yubormaymiz, aks holda talaba tugmani bosaveradi va hech
+    narsa o'zgarmaydi.
+    """
+    _, raw_idx = cb.data.split(":", 1)
     lang = await lang_of(state, cb.from_user.id)
     data = await state.get_data()
     docs = data.get("consent_docs") or []
+    candidacy_id = data.get("consent_cand")
+    if not raw_idx.isdigit() or int(raw_idx) >= len(docs) or candidacy_id is None:
+        await cb.answer(tr("consent.docs_expired", lang), show_alert=True)
+        return
+    doc_id = docs[int(raw_idx)]["id"]
     chosen = set(data.get("consent_pick") or [])
     chosen.symmetric_difference_update({doc_id})
     await state.update_data(consent_pick=sorted(chosen))
@@ -235,7 +267,9 @@ async def consent_answer(cb: CallbackQuery, state: FSMContext) -> None:
             # etamiz (maydonlar baribir ulashiladi).
             docs = []
         if docs:
-            await state.update_data(consent_docs=docs, consent_pick=[])
+            await state.update_data(
+                consent_docs=docs, consent_pick=[], consent_cand=candidacy_id
+            )
             await cb.message.edit_reply_markup(reply_markup=None)
             await cb.message.answer(
                 tr("consent.docs_ask", lang),

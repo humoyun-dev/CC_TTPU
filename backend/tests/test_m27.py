@@ -623,6 +623,7 @@ class _FakeCb:
 
     async def answer(self, text=None, show_alert=False):
         self.answered = True
+        self.alert = text
 
 
 class _FakeState:
@@ -644,17 +645,25 @@ async def test_bot_consent_waits_for_document_choice(monkeypatch) -> None:
     Avval hujjat tanlovi ko'rsatiladi va rozilik faqat "Tasdiqlash" dan
     keyin yoziladi — tanlangan hujjatlar BILAN. Ilgari rozilik tugma
     bosilishi bilan yozilar va hujjat ro'yxati hamisha bo'sh qolardi.
+
+    ID'lar HAQIQIY UUID: qisqa soxta ID ("CAND1", "d1") Telegramning 64
+    baytlik `callback_data` chegarasini yashirib qo'ygan edi (tashqi
+    tekshiruv topilmasi). Hajmning o'zini `tests/test_m28.py` qo'riqlaydi.
     """
+    import uuid as _uuid
+
     from app.bot import api_client
     from app.bot.handlers import actions
 
+    cand_id = str(_uuid.uuid4())
+    d1, d2 = str(_uuid.uuid4()), str(_uuid.uuid4())
     calls: list[dict] = []
 
     async def fake_docs(tg):
         return [
-            {"id": "d1", "doc_type": "RESUME_CV", "is_shareable": True},
+            {"id": d1, "doc_type": "RESUME_CV", "is_shareable": True},
             # Ulashib bo'lmaydigan hujjat tanlovda KO'RINMASLIGI kerak.
-            {"id": "d2", "doc_type": "LANGUAGE_CERTIFICATE", "is_shareable": False},
+            {"id": d2, "doc_type": "LANGUAGE_CERTIFICATE", "is_shareable": False},
         ]
 
     async def fake_respond(tg, candidacy_id, accept, document_ids=None):
@@ -667,23 +676,39 @@ async def test_bot_consent_waits_for_document_choice(monkeypatch) -> None:
     monkeypatch.setattr(api_client, "respond_consent", fake_respond)
 
     state = _FakeState()
-    cb = _FakeCb("cons:y:CAND1")
+    cb = _FakeCb(f"cons:y:{cand_id}")
     await actions.consent_answer(cb, state)
     assert calls == [], "rozilik hujjat tanlovidan OLDIN yozildi"
-    # Tanlovda faqat ulashsa bo'ladigan hujjat bor.
     buttons = [
         b.callback_data
         for row in cb.message.last_markup.inline_keyboard
         for b in row
     ]
-    assert "cdoc:CAND1:d1" in buttons
-    assert "cdoc:CAND1:d2" not in buttons, "ulashib bo'lmaydigan hujjat tanlovda"
-    assert "cdok:CAND1" in buttons, "tasdiqlash tugmasi yo'q"
+    # Tanlovda FAQAT ulashsa bo'ladigan hujjat bor (bittasi + tasdiqlash).
+    assert buttons == ["cdoc:0", f"cdok:{cand_id}"], buttons
+    for b in buttons:
+        assert len(b.encode()) <= 64, f"{len(b.encode())} bayt: {b}"
 
     # Hujjatni belgilaymiz va tasdiqlaymiz.
-    await actions.consent_doc_toggle(_FakeCb("cdoc:CAND1:d1"), state)
-    await actions.consent_doc_confirm(_FakeCb("cdok:CAND1"), state)
-    assert calls == [{"candidacy": "CAND1", "accept": True, "docs": ["d1"]}]
+    await actions.consent_doc_toggle(_FakeCb("cdoc:0"), state)
+    await actions.consent_doc_confirm(_FakeCb(f"cdok:{cand_id}"), state)
+    assert calls == [{"candidacy": cand_id, "accept": True, "docs": [d1]}]
+
+
+@pytest.mark.asyncio
+async def test_bot_doc_toggle_tells_the_student_when_state_is_gone() -> None:
+    """Holat yo'qolsa tugma JIMGINA o'tkazib yuborilmaydi.
+
+    Tugma endi tartib raqamini olib yuradi, ro'yxat esa FSM holatida
+    (redis). Redis restart bo'lsa indeks hech narsani anglatmaydi —
+    talaba tugmani bosaverib, hech narsa o'zgarmaganini ko'rardi.
+    """
+    from app.bot.handlers import actions
+
+    cb = _FakeCb("cdoc:0")
+    await actions.consent_doc_toggle(cb, _FakeState())
+    assert cb.answered, "talabaga hech narsa aytilmadi"
+    assert cb.message.markup_edits == 0, "bo'sh holatda klaviatura qayta chizildi"
 
 
 @pytest.mark.asyncio
@@ -707,7 +732,7 @@ async def test_bot_consent_skips_picker_without_documents(monkeypatch) -> None:
     monkeypatch.setattr(api_client, "get_documents", fake_docs)
     monkeypatch.setattr(api_client, "respond_consent", fake_respond)
 
-    await actions.consent_answer(_FakeCb("cons:y:CAND2"), _FakeState())
+    await actions.consent_answer(_FakeCb(f"cons:y:{__import__('uuid').uuid4()}"), _FakeState())
     assert calls == [{"accept": True, "docs": None}]
 
 
@@ -729,5 +754,129 @@ async def test_bot_decline_never_asks_for_documents(monkeypatch) -> None:
     monkeypatch.setattr(api_client, "get_documents", boom)
     monkeypatch.setattr(api_client, "respond_consent", fake_respond)
 
-    await actions.consent_answer(_FakeCb("cons:n:CAND3"), _FakeState())
+    await actions.consent_answer(_FakeCb(f"cons:n:{__import__('uuid').uuid4()}"), _FakeState())
     assert calls == [{"accept": False}]
+
+
+# ── Tashqi tekshiruv, 2-aylanma: bo'shatilgan maydon saqlanishi ──────────
+
+@pytest.mark.asyncio
+async def test_cleared_draft_field_is_really_cleared() -> None:
+    """Qoralamadagi qiymatni BO'SHATIB saqlash mumkin.
+
+    TASHQI TEKSHIRUVDA TOPILGAN: frontend bo'sh maydonlarni so'rovdan
+    chiqarib tashlardi, server esa `patch` ni mavjud qoralama bilan
+    QO'SHADI — natijada o'chirilgan izoh bazada qolar va sahifa qayta
+    ochilganda yana chiqardi.
+
+    Server tomoni bo'sh satrni ALLAQACHON to'g'ri saqlaydi (bot "o'tkazib
+    yuborish" tugmasi ham shuni yuboradi); bu test o'sha shartnomani
+    qulflaydi, frontend endi shunga amal qiladi.
+    """
+    from app.core.database import AsyncSessionLocal
+    from app.models.enums import RequestType
+    from app.services import request_service, student_service
+
+    tag = __import__("uuid").uuid4().hex[:8]
+    try:
+        w = await _invited_world(tag)
+        async with AsyncSessionLocal() as db:
+            student = await student_service.get_by_user(db, w["user_id"])
+            draft = await request_service.get_or_create_draft(
+                db, student, RequestType.JOB, created_by=w["user_id"]
+            )
+            draft = await request_service.save_draft(db, draft, {"note": "eski izoh"})
+            assert draft.draft_data["note"] == "eski izoh"
+
+            draft = await request_service.save_draft(db, draft, {"note": ""})
+            await db.commit()
+            assert draft.draft_data["note"] == "", "bo'shatish saqlanmadi"
+    finally:
+        await _purge_docs(tag)
+
+
+@pytest.mark.asyncio
+async def test_submit_keeps_explicitly_emptied_field_empty() -> None:
+    """ATAYLAB bo'shatilgan maydon qoralamadan QAYTA TIKLANMAYDI.
+
+    `_resolve_fields` ilgari `payload.X or draft.get(X)` qilardi, ya'ni
+    bo'sh qiymat "yuborilmagan" bilan bir xil sanalardi. Talaba izohni
+    o'chirib yuborsa ham, arizada eski izoh paydo bo'lardi.
+
+    Bot yo'li (maydon UMUMAN yuborilmagan) esa qoralamadan olishda davom
+    etadi — pastdagi test shuni tekshiradi.
+    """
+    from app.core.database import AsyncSessionLocal
+    from app.models.enums import RequestType
+    from app.models.user import User
+    from app.schemas.request import RequestSubmitIn
+    from app.services import request_service, student_service
+
+    tag = __import__("uuid").uuid4().hex[:8]
+    try:
+        w = await _invited_world(tag)
+        async with AsyncSessionLocal() as db:
+            student = await student_service.get_by_user(db, w["user_id"])
+            user = await db.get(User, w["user_id"])
+            draft = await request_service.get_or_create_draft(
+                db, student, RequestType.JOB, created_by=w["user_id"]
+            )
+            await request_service.save_draft(
+                db, draft, {"interests": "CAD", "note": "eski izoh"}
+            )
+            await db.commit()
+
+        async with AsyncSessionLocal() as db:
+            student = await student_service.get_by_user(db, w["user_id"])
+            user = await db.get(User, w["user_id"])
+            req = await request_service.submit(
+                db, student,
+                # `note=None` ATAYLAB yuborilgan (web formasi shunday qiladi)
+                RequestSubmitIn(type=RequestType.JOB, interests="CAD", note=None),
+                actor=user, source="web",
+            )
+            await db.commit()
+            assert req.note is None, f"o'chirilgan izoh qaytib keldi: {req.note!r}"
+    finally:
+        await _purge_docs(tag)
+
+
+@pytest.mark.asyncio
+async def test_submit_without_field_still_uses_the_draft() -> None:
+    """Maydon UMUMAN yuborilmasa — qoralamadan olinadi (BOT yo'li).
+
+    Bot anketani bosqichma-bosqich to'ldirib, yuborishda qisman payload
+    beradi. Yuqoridagi tuzatish bu xatti-harakatni BUZMASLIGI kerak.
+    """
+    from app.core.database import AsyncSessionLocal
+    from app.models.enums import RequestType
+    from app.models.user import User
+    from app.schemas.request import RequestSubmitIn
+    from app.services import request_service, student_service
+
+    tag = __import__("uuid").uuid4().hex[:8]
+    try:
+        w = await _invited_world(tag)
+        async with AsyncSessionLocal() as db:
+            student = await student_service.get_by_user(db, w["user_id"])
+            draft = await request_service.get_or_create_draft(
+                db, student, RequestType.JOB, created_by=w["user_id"]
+            )
+            await request_service.save_draft(
+                db, draft, {"interests": "CAD", "note": "botdagi izoh"}
+            )
+            await db.commit()
+
+        async with AsyncSessionLocal() as db:
+            student = await student_service.get_by_user(db, w["user_id"])
+            user = await db.get(User, w["user_id"])
+            req = await request_service.submit(
+                db, student,
+                RequestSubmitIn(type=RequestType.JOB),  # `note` YO'Q
+                actor=user, source="bot",
+            )
+            await db.commit()
+            assert req.note == "botdagi izoh", "qoralamadan olinmadi"
+            assert req.interests == "CAD"
+    finally:
+        await _purge_docs(tag)

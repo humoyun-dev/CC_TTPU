@@ -145,6 +145,65 @@ async def test_employer_endpoint_returns_429_with_retry_after(monkeypatch) -> No
         await tokens.client().delete(f"rl:employer_token:{key[:12]}")
 
 
+@pytest.mark.asyncio
+async def test_retry_after_survives_the_html_error_page(monkeypatch) -> None:
+    """BRAUZER uchun HTML xato sahifasida ham `Retry-After` QOLADI.
+
+    TASHQI TEKSHIRUVDA TOPILGAN: HTML handleri o'z sarlavhalarini
+    tayinlab, asl javobnikini TASHLAB YUBORARDI. Yuqoridagi test buni
+    tutmagan — u `Accept: text/html` yubormaydi, ya'ni JSON yo'lidan
+    o'tadi. Korxona xodimi esa aynan BRAUZERDAN keladi: u "keyinroq
+    urinib ko'ring" matnini olib, QACHON ekanini bilmasdi.
+
+    Xavfsizlik sarlavhalari USTUN qolishi ham tekshiriladi: HTML sahifa
+    keshlanmasligi va indekslanmasligi kerak.
+    """
+    import httpx
+
+    from main import app
+
+    monkeypatch.setattr(settings, "EMPLOYER_RATE_LIMIT", 1)
+    key = "y" * 40
+    h = {"Accept": "text/html,application/xhtml+xml"}
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://t/api/v1"
+        ) as c:
+            first = await c.get(f"/employer/{key}", headers=h)
+            assert first.status_code == 404
+            second = await c.get(f"/employer/{key}", headers=h)
+        assert second.status_code == 429
+        assert second.headers["content-type"].startswith("text/html")
+        assert second.headers.get("Retry-After") == str(
+            settings.EMPLOYER_RATE_WINDOW_SECONDS
+        ), "HTML sahifada `Retry-After` yo'qoldi"
+        assert second.headers.get("Cache-Control") == "no-store"
+        assert second.headers.get("X-Robots-Tag") == "noindex, nofollow"
+    finally:
+        await tokens.client().delete(f"rl:employer_token:{key[:12]}")
+
+
+def test_html_error_handler_keeps_headers_when_translating() -> None:
+    """`@kalit` tarjimasi paytida xato QAYTA QURILADI — sarlavhalar bilan.
+
+    Tarjima shoxida `StarletteHTTPException` yangidan yasaladi. `headers`
+    uzatilmasa har qanday sarlavha (kelajakdagi `Retry-After`, `Location`)
+    JIMGINA yo'qolardi — bu yo'l hozir 429 bermaydi, lekin qoida
+    qulflangani ma'qul.
+    """
+    import inspect
+
+    import main
+
+    src = inspect.getsource(main.employer_html_errors)
+    assert "headers=exc.headers" in src, (
+        "tarjima shoxida `headers` ko'chirilmayapti"
+    )
+    assert "**(exc.headers or {})" in src, (
+        "HTML javobi asl sarlavhalarni ko'chirmayapti"
+    )
+
+
 # ── 2. Kechikkan vazifa eskalatsiyasi ─────────────────────────────────────
 
 @pytest.mark.asyncio

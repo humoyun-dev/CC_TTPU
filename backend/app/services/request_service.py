@@ -374,13 +374,30 @@ def _resolve_fields(payload: RequestSubmitIn, draft: dict[str, Any]) -> dict[str
         except ValueError:
             return None
 
+    # ATAYLAB YUBORILGAN qiymat ustun — BO'SH bo'lsa ham.
+    #
+    # Ilgari shart `payload.X or draft.get(X)` edi, ya'ni bo'sh qiymat
+    # "yuborilmagan" bilan bir xil sanalardi va qoralamadan ESKI qiymat
+    # qaytib kelardi. Talaba izohni O'CHIRIB yuborsa, o'chirilgan izoh
+    # arizada qayta paydo bo'lardi (tashqi tekshiruv topilmasi).
+    #
+    # Farq `model_fields_set` orqali: bot qoralamani bosqichma-bosqich
+    # to'ldirib, YUBORISHDA qisman payload beradi — o'sha maydonlar
+    # qoralamadan olinishi kerak. Web esa formadagi HAMMA maydonni
+    # yuboradi, ya'ni u ko'rsatgan holat AYNAN saqlanadi.
+    sent = payload.model_fields_set
+
+    def pick(name: str, from_draft):
+        return getattr(payload, name) if name in sent else from_draft
+
     return {
-        "interests": payload.interests or (draft.get("interests") or None),
-        "preferred_region_id": payload.preferred_region_id
-        or _uuid(draft.get("preferred_region_id")),
-        "work_mode": payload.work_mode or _mode(draft.get("work_mode")),
-        "available_from": payload.available_from or _date(draft.get("available_from")),
-        "note": payload.note or (draft.get("note") or None),
+        "interests": pick("interests", draft.get("interests")) or None,
+        "preferred_region_id": pick(
+            "preferred_region_id", _uuid(draft.get("preferred_region_id"))
+        ),
+        "work_mode": pick("work_mode", _mode(draft.get("work_mode"))),
+        "available_from": pick("available_from", _date(draft.get("available_from"))),
+        "note": pick("note", draft.get("note")) or None,
     }
 
 

@@ -111,6 +111,7 @@
   "consent.docs_confirm": "✅ Confirm",
   "consent.docs_shared": "Documents shared: {n}.",
   "consent.docs_none": "No documents shared — the employer sees only the fields.",
+  "consent.docs_expired": "This selection has expired. Open the invitation again from “My applications”.",
   "menu.consents": "My consents",
   "consent.ask": "📋 <b>{company}</b> is considering you for “{job}”.\nDo you agree to share your details with this employer?",
   "consent.yes": "✅ I agree",

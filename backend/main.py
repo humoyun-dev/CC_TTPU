@@ -130,7 +130,14 @@ async def employer_html_errors(request: Request, exc: StarletteHTTPException):
     # busiz API mijozi `@employer.link_revoked` degan xom kalitni olardi.
     if detail.startswith("@"):
         detail = t(detail[1:], lang)
-        exc = StarletteHTTPException(status_code=exc.status_code, detail=detail)
+        # `headers` KO'CHIRILADI. Busiz 429 javobidagi `Retry-After`
+        # yo'qolardi: xatoni qayta qurish paytida u tushib qolar va
+        # korxona xodimi "keyinroq urinib ko'ring" degan matnni olib,
+        # QACHON ekanini bilmasdi. Avtomatik mijoz esa darhol qayta
+        # urinib, limitni yana urardi.
+        exc = StarletteHTTPException(
+            status_code=exc.status_code, detail=detail, headers=exc.headers
+        )
 
     wants_html = "text/html" in (request.headers.get("accept") or "")
     if not (wants_html and request.url.path.startswith(_EMPLOYER_PREFIX)):
@@ -144,7 +151,14 @@ async def employer_html_errors(request: Request, exc: StarletteHTTPException):
             detail=html.escape(detail),
             help=html.escape(t("employer.error_help", lang)),
         ),
-        headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow"},
+        # Asl sarlavhalar (masalan `Retry-After`) SAQLANADI, lekin
+        # xavfsizlik sarlavhalari USTUN: HTML sahifa hech qachon
+        # keshlanmasligi va indekslanmasligi kerak.
+        headers={
+            **(exc.headers or {}),
+            "Cache-Control": "no-store",
+            "X-Robots-Tag": "noindex, nofollow",
+        },
     )
 
 
