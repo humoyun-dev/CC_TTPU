@@ -111,6 +111,12 @@ services:
       - "8080:80"
     volumes:
       - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+      # Umumiy server tanasi — :80 ham, TLS serveri ham shuni include qiladi
+      # (ikki nusxa bir-biridan uzoqlashib ketmasin).
+      - ./gateway/app.conf:/etc/nginx/snippets/app.conf:ro
+      # TLS serverlari. Katalogda faqat `.example` bo'lsa glob bo'sh qoladi
+      # va nginx TLS'siz ko'tariladi.
+      - ./gateway/tls:/etc/nginx/tls:ro
       # Prod TLS: - ./gateway/certs:/etc/nginx/certs:ro
     depends_on:
       api: { condition: service_started }

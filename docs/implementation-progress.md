@@ -2348,6 +2348,71 @@ yopildi.
 - `scripts/pilot.py` — **41 qadam**, bo'shatish oqimi ham ichida;
 - nginx maskalashi ishlab turgan nginx ustida jonli tekshirildi.
 
+## Sig'im va tezlik (2026-09-21)
+
+Talab: "bitta yaratish buyrug'i — tizim hammasini bajaradi, lekin O'SHA
+PAYTDA emas", 100 000 foydalanuvchi bosganda qotmasin, TLS orqali doim
+yetib borsin.
+
+### 1. Og'ir ish so'rovdan chiqarildi
+
+`profile_embedding` va `job_embedding` HTTP so'rovi ICHIDA hisoblanardi —
+ya'ni har anketa saqlash va vakansiya tahriri tashqi AI xizmatiga tarmoq
+chaqiruvi qilar va foydalanuvchi o'sha javobni kutib turardi.
+
+    Vakansiya yaratish (AI kechikishi 200 ms deb olingan):
+      AI so'rov ICHIDA (eski):  p50=219 ms  p95=224 ms
+      AI NAVBATDA    (yangi):   p50= 12 ms  p95= 15 ms      ~18x
+
+Navbat DB'da (`embedding_stale_at`, migratsiya 0013), redisda emas: belgi
+ma'lumot bilan bir tranzaksiyada yoziladi, ya'ni navbat o'chsa ham vazifa
+yo'qolmaydi. Vektorni `embedding_tasks` worker'i har 60 sekundda
+to'ldiradi; navbat chuqurligi `admin/ops/health` da ko'rinadi.
+
+### 2. CPU va ulanishlar
+
+| Nima | Oldin | Endi | Nega |
+|---|---|---|---|
+| Uvicorn ishchilari | 1 jarayon | `UVICORN_WORKERS` (4) | Bitta jarayon bitta yadroni ishlatadi (GIL) |
+| DB havzasi | 5 + 10 (standart) | 10 + 5, timeout 10 s, recycle 30 min | 15 ta so'rovdan keyin qolganlari havzada navbatga turardi |
+| Thread havzasi | 40 (standart) | `THREADPOOL_SIZE` (64) | Hujjat yuklash, parol xeshlash va SMTP bitta havzani bo'lishadi |
+| Nginx -> uvicorn | har so'rovga yangi TCP | keepalive 64 | Yuqori yuklamada TIME_WAIT portlari tugaydi |
+| JSON javoblari | siqilmasdi (shlyuzda) | gzip | Sekin mobil ulanishda 4-5 barobar kam trafik |
+
+Umumiy ulanish hisobi: `4 × (10 + 5) = 60` — PostgreSQL `max_connections`
+(100) ichida, celery va zaxira uchun joy qoladi. Yadrolari ko'p serverda
+ikkala sonni BIRGA oshirish kerak.
+
+### 3. TLS
+
+Ilgari TLS konfiguratsiyasi IZOHDA turgan namuna edi va uni yoqish uchun
+`location` bloklarini qo'lda nusxalash kerak edi. Endi:
+
+- umumiy server tanasi — `gateway/app.conf` (ikkala server ham include qiladi);
+- TLS serveri — `gateway/tls/ttpu.conf.example` (nusxalang va `server_name` yozing);
+- fayl bo'lmasa `include` bo'sh qoladi, ya'ni TLS'siz ishga tushirish buzilmaydi.
+
+Ichida: HTTP -> HTTPS redirect (ACME yo'li redirectdan oldin), HSTS
+(`preload`siz — qaytarib bo'lmaydigan qadam), sessiya keshi, OCSP
+stapling, HTTP/2, TLSv1.2+1.3.
+
+Jonli tekshirildi (o'z-o'zini imzolagan sertifikat bilan):
+
+    HTTPS /health          -> HTTP/2 200
+    HTTP  /api/v1/jobs     -> 301 https://...
+    strict-transport-security: max-age=31536000; includeSubDomains
+
+### 4. Nima O'LCHANDI va nima QILINMADI
+
+So'rovga ketadigan SQL soni tekshirildi — **N+1 yo'q**: 3 qator va 30
+qatorda so'rov soni BIR XIL (`/jobs` 7, `/admin/jobs` 4, `/notifications`
+2). Ya'ni ma'lumot qatlami optimizatsiya talab qilmaydi.
+
+OCHIQ QOLDI: SMTP hamon so'rov ichida yuboriladi (`auth` yo'llari). Uni
+fonga ko'chirish "xat ketmadi -> 503" shartnomasini buzadi (talaba botda
+kodni kutib turadi — qaror N atrofidagi izohlarga qarang). Thread havzasi
+kengaytirildi, ya'ni sekin SMTP boshqa ishlarni to'xtatmaydi.
+
 ## Pilot tekshiruv — uchdan-uchga oqim
 
     docker compose exec -T api python scripts/pilot.py

@@ -49,6 +49,7 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     LANG=en_US.utf8 \
+    UVICORN_WORKERS=4 \
     PGDATA=/var/lib/postgresql/data \
     PATH=/usr/lib/postgresql/16/bin:$PATH
 

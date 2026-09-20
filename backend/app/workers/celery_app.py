@@ -30,6 +30,7 @@ celery_app = Celery(
         # chiqmaydi — xabar jimgina yo'qoladi.
         "app.workers.notification_tasks",
         "app.workers.followup_tasks",
+        "app.workers.embedding_tasks",
     ],
 )
 
@@ -64,6 +65,12 @@ celery_app.conf.update(
         "tick-followups": {
             "task": "app.workers.followup_tasks.tick_followups",
             "schedule": settings.FOLLOWUP_TICK_SECONDS,
+        },
+        # Embedding navbati (migratsiya 0013): AI chaqiruvi HTTP so'rovidan
+        # CHIQARILGAN, vektorni shu tik hisoblaydi.
+        "refresh-embeddings": {
+            "task": "app.workers.embedding_tasks.refresh_embeddings",
+            "schedule": settings.EMBEDDING_TICK_SECONDS,
         },
     },
 )

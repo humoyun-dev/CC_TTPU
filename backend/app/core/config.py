@@ -106,6 +106,41 @@ class Settings(BaseSettings):
     FOLLOWUP_STAFF_DUE_DAYS: int = 3
     # Beat har qancha vaqtda navbatni tekshiradi.
     FOLLOWUP_TICK_SECONDS: int = 3600
+    # Embedding navbatini qanchalik tez-tez bo'shatish (migratsiya 0013).
+    # 60 s — yangi profil bir daqiqada saralashga tushadi, AI xizmatiga
+    # esa portlash bo'lmaydi (bir tikda 50 qator).
+    EMBEDDING_TICK_SECONDS: int = 60
+
+    # ── Sig'im: ulanishlar havzasi ──────────────────────────────────────
+    # SQLAlchemy standarti 5 + 10 overflow. Bu bitta jarayon uchun ham kam:
+    # 15 ta bir vaqtdagi so'rovdan keyin qolganlari HAVZADA navbatga turadi
+    # va foydalanuvchi buni "sayt sekin" deb ko'radi, garchi DB bo'sh bo'lsa
+    # ham.
+    #
+    # UMUMIY ulanish = DB_POOL_SIZE + DB_MAX_OVERFLOW, har uvicorn ishchisiga.
+    # PostgreSQL `max_connections` (standart 100) dan OSHMASLIGI kerak:
+    #   ishchilar × (pool + overflow) + celery + beat + zaxira < max_connections
+    # Standart qiymatlar 4 ishchi uchun hisoblangan: 4 × 15 = 60.
+    DB_POOL_SIZE: int = 10
+    DB_MAX_OVERFLOW: int = 5
+    # Havza bo'sh bo'lmasa qancha kutiladi. Cheksiz kutish YOMON: so'rov
+    # osilib qoladi va mijoz uzilgandan keyin ham ish davom etadi.
+    DB_POOL_TIMEOUT: int = 10
+    # Ulanishni qayta ishlatish muddati. Oradagi proksi/NAT jim uzilgan
+    # ulanishni bersa so'rov "server javob bermadi" bilan yiqilardi.
+    DB_POOL_RECYCLE: int = 1800
+
+    # Bloklovchi (sinxron) ishlar uchun THREAD havzasi. Starlette standarti —
+    # 40 ta. Bu yerda uchta narsa shu havzani bo'lishadi:
+    #   - hujjat yuklash (MinIO'ga yozish),
+    #   - parol xeshlash (CPU),
+    #   - SMTP xat yuborish (tarmoq, sekin bo'lishi mumkin).
+    # Sekin SMTP server 40 ta slotni band qilsa, hujjat yuklash ham to'xtaydi
+    # — ular bir-biriga aloqasiz bo'lsa ham. Shuning uchun zaxira kengroq.
+    #
+    # Cheksiz oshirish YARAMAYDI: parol xeshlash CPU ishi va ortiqcha thread
+    # faqat kontekst almashtirishni ko'paytiradi.
+    THREADPOOL_SIZE: int = 64
 
     @property
     def followup_intervals(self) -> list[int]:

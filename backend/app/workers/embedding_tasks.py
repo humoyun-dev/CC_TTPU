@@ -1,0 +1,137 @@
+"""Embedding worker'i — vektorlarni SO'ROVDAN TASHQARIDA hisoblaydi.
+
+Yozish yo'li (`student_service`, `job_service`) endi faqat BELGI qo'yadi
+(`embedding_stale_at`, migratsiya 0013); vektorni shu worker hisoblaydi.
+
+NEGA: embedding TASHQI AI xizmatiga tarmoq chaqiruvi. U HTTP so'rovi
+ichida qolsa har anketa saqlash o'sha xizmat qancha javob bersa shuncha
+kutar, kutayotgan so'rov esa worker'ni va DB ulanishini band qilib
+turardi — ommaviy kunda navbat aynan shu yerda to'planadi.
+
+NAVBAT DB'DA, redisda emas: belgi ma'lumot bilan BIR tranzaksiyada
+yoziladi, ya'ni navbat o'chsa yoki worker qayta ishga tushsa ham vazifa
+yo'qolmaydi. Bu `notification_outbox` bilan bir xil dizayn.
+
+POYGA HIMOYASI: `FOR UPDATE SKIP LOCKED` — ikki worker parallel ishlasa
+bitta qator ikki marta hisoblanmaydi (keraksiz AI sarfi).
+
+ZAHARLI QATOR: xato bo'lsa belgi TOZALANMAYDI, lekin `now()` ga
+SURILADI. Shunda qator navbat OXIRIGA tushadi va boshqalar och qolmaydi
+(starvation), ayni paytda cheksiz issiq sikl ham bo'lmaydi.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import UTC, datetime
+from time import monotonic
+
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
+
+from app.core.config import settings
+from app.core.database import AsyncSessionLocal
+from app.models.job import Job
+from app.models.student import Student
+from app.services import job_service, student_service
+from app.workers.celery_app import celery_app, run_async
+
+logger = logging.getLogger("ttpu.embedding.worker")
+
+# Har tikda nechta qator. AI xizmatining rate-limiti bor, shuning uchun
+# butun navbatni bir tikda yutishga urinmaymiz — qolgani keyingi tikda.
+_BATCH = 50
+# Celery `task_soft_time_limit` dan KICHIK: task o'ldirilmasdan tugasin.
+_TIME_BUDGET_SECONDS = 180
+
+
+async def _claim(db, model, options):
+    """Eng uzoq kutgan ESKIRGAN qatorni BLOKLAB oladi (bo'lmasa `None`).
+
+    `options` — matn quruvchiga kerak bo'ladigan EAGER yuklamalar. Ular
+    bo'lmasa `student.skills` ga murojaat sinxron lazy load chaqirib
+    `MissingGreenlet` berardi: worker async sessiyada ishlaydi.
+
+    `FOR UPDATE ... SKIP LOCKED` bog'langan jadvalga TEGMAYDI
+    (`of_=model`): aks holda PostgreSQL talaba ko'nikmalarini ham
+    bloklab, keraksiz raqobat yaratardi.
+    """
+    q = select(model).where(model.embedding_stale_at.is_not(None))
+    if options:
+        q = q.options(*options)
+    return (
+        await db.execute(
+            q.order_by(model.embedding_stale_at.asc())
+            .limit(1)
+            .with_for_update(skip_locked=True, of=model)
+        )
+    ).scalar_one_or_none()
+
+
+async def _drain(model, build, field: str, done: dict, options=()) -> None:
+    deadline = monotonic() + _TIME_BUDGET_SECONDS
+    processed = 0
+    while processed < _BATCH:
+        if monotonic() > deadline:
+            logger.info("embedding: vaqt budjeti tugadi (%s ta ishlandi)", processed)
+            return
+        async with AsyncSessionLocal() as db:
+            row = await _claim(db, model, options)
+            if row is None:
+                return
+            processed += 1
+            vec = await build(db, row)
+            if vec is None:
+                # AI javob bermadi — belgi QOLADI, lekin navbat oxiriga
+                # suriladi. Eski vektor saqlanib qoladi (bo'lsa).
+                row.embedding_stale_at = datetime.now(UTC)
+                done["failed"] += 1
+            else:
+                setattr(row, field, vec)
+                row.embedding_stale_at = None
+                done["ok"] += 1
+            await db.commit()
+
+
+async def _tick_once() -> dict:
+    done = {"ok": 0, "failed": 0}
+    await _drain(
+        Student, student_service.build_embedding, "profile_embedding", done,
+        options=(selectinload(Student.skills),),
+    )
+    # Vakansiya matni FAQAT o'z ustunlaridan quriladi (`required_skills` —
+    # massiv ustun, munosabat emas), shuning uchun eager yuklama kerak emas.
+    await _drain(Job, job_service.build_embedding, "job_embedding", done)
+    if done["ok"] or done["failed"]:
+        logger.info("embedding: %s yangilandi, %s qayta navbatga", done["ok"], done["failed"])
+    return done
+
+
+@celery_app.task(name="app.workers.embedding_tasks.refresh_embeddings")
+def refresh_embeddings() -> dict:
+    return run_async(_tick_once())
+
+
+async def pending_count() -> dict:
+    """Navbatda nechta qator turibdi — `ops/health` uchun."""
+    async with AsyncSessionLocal() as db:
+        from sqlalchemy import func
+
+        return {
+            "students": (
+                await db.execute(
+                    select(func.count())
+                    .select_from(Student)
+                    .where(Student.embedding_stale_at.is_not(None))
+                )
+            ).scalar_one(),
+            "jobs": (
+                await db.execute(
+                    select(func.count())
+                    .select_from(Job)
+                    .where(Job.embedding_stale_at.is_not(None))
+                )
+            ).scalar_one(),
+        }
+
+
+__all__ = ["refresh_embeddings", "pending_count", "settings"]

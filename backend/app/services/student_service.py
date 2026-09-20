@@ -8,6 +8,7 @@ chaqirig'i best-effort — Gemini yo'q/ishlamasa profil baribir saqlanadi
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 
 from fastapi import HTTPException
 from sqlalchemy import func, or_, select
@@ -66,14 +67,34 @@ async def _safe_embed(text: str) -> list[float] | None:
         return None
 
 
-async def _refresh_embedding(db: AsyncSession, student: Student) -> None:
-    """Embedding'ni yangilaydi — XATO bo'lsa ESKI vektor saqlanadi (None qilinmaydi;
-    aks holда rate-limit paytida bio tahrirlansa talaba pgvector saralashдан tushib
-    qolardi)."""
+async def build_embedding(db: AsyncSession, student: Student) -> list[float] | None:
+    """Vektorni HISOBLAYDI — faqat WORKER chaqiradi (`embedding_tasks`)."""
     name = await _program_name(db, student.program_id)
-    vec = await _safe_embed(_profile_text(student, name))
-    if vec is not None:
-        student.profile_embedding = vec
+    return await _safe_embed(_profile_text(student, name))
+
+
+def _refresh_embedding(student: Student) -> None:
+    """Vektorni ESKIRGAN deb belgilaydi. AI chaqiruvi YO'Q.
+
+    NEGA SO'ROV ICHIDA HISOBLANMAYDI: embedding TASHQI AI xizmatiga
+    tarmoq chaqiruvi (odatda 200-800 ms). Uni yozish yo'lida qoldirish
+    uch narsani buzardi:
+
+      - TEZLIK: eng tez saqlash ham AI qancha javob bersa shuncha kutadi;
+      - SIG'IM: kutayotgan so'rov worker'ni va DB ulanishini band qiladi,
+        ommaviy kunda navbat shu yerda to'planadi;
+      - ISHONCHLILIK: AI sekinlashsa yoki rate-limit bersa TALABA ko'radi,
+        garchi vektor uning ishiga aloqador bo'lmasa ham (u faqat
+        saralash uchun).
+
+    Belgi ma'lumot bilan BIR tranzaksiyada yoziladi, ya'ni navbat (redis)
+    o'chsa ham vazifa DB'da turaveradi (migratsiya 0013).
+
+    ESKI VEKTOR O'CHIRILMAYDI: yangisi hisoblanguncha talaba pgvector
+    saralashida qoladi. Aks holda har bio tahriridan keyin u bir necha
+    daqiqaga ro'yxatdan tushib ketardi.
+    """
+    student.embedding_stale_at = datetime.now(UTC)
 
 
 async def get_by_user(db: AsyncSession, user_id, *, required: bool = True) -> Student | None:
@@ -150,7 +171,7 @@ async def onboard(db: AsyncSession, user: User, payload: StudentOnboarding) -> S
         source=SurveySource.REGISTRATION,
     )
 
-    await _refresh_embedding(db, student)
+    _refresh_embedding(student)
     await db.flush()
     return await get_by_user(db, user.id)  # server-default vaqt maydonlari + skills bilan
 
@@ -188,7 +209,7 @@ async def update_profile(
     for field, value in data.items():
         setattr(student, field, value)
     await db.flush()
-    await _refresh_embedding(db, student)
+    _refresh_embedding(student)
     await db.flush()
     return await get_by_user(db, user.id)
 
@@ -206,7 +227,7 @@ async def add_skill(db: AsyncSession, user: User, payload: SkillIn) -> Student:
         )
     )
     await db.flush()
-    await _refresh_embedding(db, student)
+    _refresh_embedding(student)
     await db.flush()
     return await get_by_user(db, user.id)
 

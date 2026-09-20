@@ -32,6 +32,7 @@ from app.models.application import Application
 from app.models.enums import CEFR_RANK, CandidacyStatus, JobStatus
 from app.models.job import Job
 from app.models.student import Student
+from app.services import job_service
 from app.workers.celery_app import celery_app, run_async
 
 logger = logging.getLogger("ttpu.shortlist")
@@ -237,6 +238,25 @@ async def run_shortlist(
             logger.info("shortlist: %s vakansiyasi %s — o'tkazib yuborildi",
                         job_id, job.status.value)
             return {"job_id": job_id, "error": "job_not_open", "status": job.status.value}
+
+        # Vektor ESKIRGAN bo'lsa SHU YERDA hisoblanadi.
+        #
+        # Vakansiya yaratilgandan so'ng vektorni `embedding_tasks` worker'i
+        # to'ldiradi (so'rov yo'lidan AI chaqiruvi olib tashlangan,
+        # migratsiya 0013). Lekin xodim vakansiyani yaratib DARHOL saralashni
+        # bosishi mumkin — o'sha payt vektor hali yo'q va prefiltr GPA'ga
+        # tushib qolardi (`_filter_candidates` ga qarang), ya'ni saralash
+        # sifati jimgina pasayardi.
+        #
+        # Bu yer — ALLAQACHON fon vazifasi, ya'ni AI chaqiruvi hech kimni
+        # kuttirmaydi. Xato bo'lsa `build_embedding` `None` qaytaradi va
+        # eski xatti-harakat (GPA bo'yicha tartib) saqlanadi.
+        if job.embedding_stale_at is not None:
+            vec = await job_service.build_embedding(db, job)
+            if vec is not None:
+                job.job_embedding = vec
+                job.embedding_stale_at = None
+                await db.commit()
 
         limit = max(top_n, top_n * settings.SHORTLIST_PREFILTER_MULTIPLIER)
         candidates = await _filter_candidates(db, job, limit)
