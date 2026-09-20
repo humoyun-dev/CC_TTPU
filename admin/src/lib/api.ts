@@ -315,6 +315,8 @@ export const api = {
     const qs = p.toString();
     return req<StaffRequest[]>(`/admin/requests${qs ? `?${qs}` : ""}`);
   },
+  // Koordinator ish joyi (reja 2-bosqich) — "bugungi ish" bitta so'rovda.
+  workbench: () => req<Workbench>("/admin/workbench"),
   // Tafsilot — hujjatlar bilan. Navbat javobida `documents` bo'sh bo'ladi.
   requestDetail: (id: string) => req<StaffRequest>(`/admin/requests/${id}`),
   claimRequest: (id: string) =>
@@ -671,6 +673,29 @@ export const PARTNERSHIP_STATUSES = [
 ] as const;
 
 // ── Bandlik arizalari navbati ──────────────────────────────────────────────
+export type WorkbenchItem = {
+  id: string;
+  keyingi_qadam: string;
+  talaba?: string | null;
+  tur?: string;
+  holat?: string;
+  muddat?: string | null;
+  kechikkan?: boolean;
+  bosqich?: string;
+  vakansiya?: string | null;
+  korxona?: string | null;
+  taqdim_etilgan?: string | null;
+};
+export type Workbench = {
+  vaqt: string;
+  arizalarim: { jami: number; kechikkan: number; elementlar: WorkbenchItem[] };
+  egasiz_navbat: { jami: number; keyingi_qadam: string };
+  kuzatuv: { jami: number; menikilar: number; elementlar: WorkbenchItem[] };
+  hujjatlar: { jami: number; keyingi_qadam: string };
+  korxona_javobi_kutilmoqda: { kunlar: number; jami: number; elementlar: WorkbenchItem[] };
+  // Panelning YAGONA soni: nol bo'lmasa bugun ish bor.
+  e_tibor: number;
+};
 export type StaffRequest = {
   id: string;
   student_id: string;

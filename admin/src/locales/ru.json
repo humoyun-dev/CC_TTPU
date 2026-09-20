@@ -302,5 +302,18 @@
   "requests.documents": "Документы студента",
   "requests.docShareable": "можно передать компании",
   "requests.docOpen": "Открыть",
-  "requests.docUnavailable": "ссылка недоступна"
+  "requests.docUnavailable": "ссылка недоступна",
+  "nav.workbench": "Рабочее место",
+  "workbench.title": "Работа на сегодня",
+  "workbench.subtitle": "Ежедневный экран координатора",
+  "workbench.needsAttention": "требует внимания",
+  "workbench.allClear": "открытых задач нет",
+  "workbench.myRequests": "Мои заявки",
+  "workbench.unassigned": "Очередь без ответственного",
+  "workbench.followups": "Переданные сотруднику",
+  "workbench.documents": "Проверка документов",
+  "workbench.awaitingEmployer": "Ждём ответ компании",
+  "workbench.overdue": "просрочено: {{n}}",
+  "workbench.silence": "нет ответа {{n}} дней",
+  "workbench.open": "Открыть"
 }

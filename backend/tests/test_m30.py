@@ -361,3 +361,87 @@ async def test_pilot_report_flags_a_download_without_consent() -> None:
                 await db.execute(text(q), {"p": f"%{tag}"})
             await db.commit()
         await _purge(tag)
+
+
+# ── Koordinator ish joyi (reja 2-bosqich prototipi) ─────────────────────
+
+@pytest.mark.asyncio
+async def test_workbench_shows_todays_work_with_next_step() -> None:
+    """Ish joyi bugungi ishni KO'RSATADI va har elementda keyingi qadam bor.
+
+    Reja qabul mezoni: "koordinator bugungi ishlarini BITTA ekrandan
+    boshqaradi; har nomzod va vakansiyaning KEYINGI QADAMI aniq".
+    """
+    from app.models.enums import RequestType
+    from app.services import request_service, workbench_service
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        w = await _world(tag, None)
+        async with AsyncSessionLocal() as db:
+            officer = (
+                await db.execute(
+                    select(User).where(User.corporate_email == f"m30.o.{tag}@turin.uz")
+                )
+            ).scalar_one()
+            student = await student_service.get_by_user(db, w["user_id"])
+            user = await db.get(User, w["user_id"])
+            req = await request_service.submit(
+                db, student,
+                __import__("app.schemas.request", fromlist=["RequestSubmitIn"]).RequestSubmitIn(
+                    type=RequestType.JOB, interests="CAD"
+                ),
+                actor=user, source="web",
+            )
+            req.assigned_to = officer.id
+            # Muddati O'TGAN: ish joyi buni alohida belgilashi kerak.
+            req.due_at = datetime.now(UTC) - timedelta(days=1)
+            await db.commit()
+            officer_id = officer.id
+
+        async with AsyncSessionLocal() as db:
+            wb = await workbench_service.workbench(db, officer_id)
+
+        mine = wb["arizalarim"]
+        assert mine["jami"] >= 1, "biriktirilgan ariza ko'rinmadi"
+        assert mine["kechikkan"] >= 1, "muddati o'tgani belgilanmadi"
+        first = mine["elementlar"][0]
+        assert first["keyingi_qadam"], "keyingi qadam yo'q"
+        assert first["kechikkan"] is True
+        # Panelning yagona soni ish borligini ko'rsatadi.
+        assert wb["e_tibor"] >= 1
+
+        # Barcha bloklar mavjud — nol bo'lsa ham KO'RSATILADI (blok
+        # yashirilsa koordinator uni tekshirdimmi yo'qmi bilmay qolardi).
+        for blok in (
+            "arizalarim", "egasiz_navbat", "kuzatuv", "hujjatlar",
+            "korxona_javobi_kutilmoqda",
+        ):
+            assert blok in wb, f"{blok} bloki yo'q"
+    finally:
+        async with AsyncSessionLocal() as db:
+            await db.execute(
+                text(
+                    "DELETE FROM status_events WHERE entity_id IN (SELECT id FROM"
+                    " employment_requests WHERE student_id IN (SELECT id FROM students"
+                    " WHERE user_id IN (SELECT id FROM users WHERE corporate_email LIKE :u)))"
+                ),
+                {"u": f"%{tag}@turin.uz"},
+            )
+            await db.execute(
+                text(
+                    "DELETE FROM employment_requests WHERE student_id IN (SELECT id"
+                    " FROM students WHERE user_id IN (SELECT id FROM users WHERE"
+                    " corporate_email LIKE :u))"
+                ),
+                {"u": f"%{tag}@turin.uz"},
+            )
+            await db.execute(
+                text(
+                    "DELETE FROM notification_outbox WHERE recipient_user_id IN"
+                    " (SELECT id FROM users WHERE corporate_email LIKE :u)"
+                ),
+                {"u": f"%{tag}@turin.uz"},
+            )
+            await db.commit()
+        await _purge(tag)

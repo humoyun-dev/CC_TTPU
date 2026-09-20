@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from "@/lib/auth";
 import { AppShell, useNavItems } from "@/components/AppShell";
 import { Login } from "@/pages/Login";
 import { Jobs } from "@/pages/Jobs";
+import { Workbench } from "@/pages/Workbench";
 import { Pipeline } from "@/pages/Pipeline";
 import { Candidates } from "@/pages/Candidates";
 import { Review } from "@/pages/Review";
@@ -58,6 +59,7 @@ function Shell() {
   return (
     <AppShell>
       <Routes>
+        <Route path="/workbench" element={<Workbench />} />
         <Route path="/pipeline" element={<Pipeline />} />
         <Route path="/jobs" element={<Jobs />} />
         <Route path="/jobs/:jobId/candidates" element={<Candidates />} />

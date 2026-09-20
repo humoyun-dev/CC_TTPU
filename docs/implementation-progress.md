@@ -2402,6 +2402,25 @@ yopildi: `idle_in_transaction_session_timeout = 60 s` va ulanishga
 Ikkinchisi muhimroq: u faqat mening xatoimga emas, HAR QANDAY
 o'ldirilgan taskka tegishli edi.
 
+### 5. Koordinator paneli prototipi
+
+`GET /admin/workbench` + admin sahifasi (`/workbench`, endi BOSH sahifa).
+Besh blok, har birida `keyingi_qadam`:
+
+| Blok | Savol |
+|---|---|
+| Menga biriktirilgan arizalar | Ish bormi va qaysi biri KECHIKKAN? |
+| Egasiz navbat | Nechta ariza hech kim olmagan holda kutmoqda? |
+| Xodimga o'tgan kuzatuvlar | Qaysi vazifalar urinishlardan keyin menga o'tdi? |
+| Hujjat tekshiruvi | Nechta hujjat qo'lda tekshiruv kutmoqda? |
+| Korxona javobi kutilmoqda | Qaysi nomzoddan 7 kundan beri javob yo'q? |
+
+`e_tibor` — panelning yagona soni: nol bo'lmasa bugun ish bor.
+
+"Korxona javobi kutilmoqda" ta'rifi `pilot_report` dagi bilan BIR XIL
+(bosqich o'zgarishi yoki INTEREST) — aks holda ish joyidagi son
+hisobotdagi son bilan mos kelmasdi.
+
 ### 4. Boshlang'ich ko'rsatkichlar
 
 `GET /admin/reports/pilot` + `scripts/baseline.py` (`--save`,

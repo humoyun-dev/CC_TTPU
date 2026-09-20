@@ -47,3 +47,4 @@ async def ops_health(reader: OpsReader, db: DB) -> dict:
             + embeddings["needs_attention"]
         ),
     }
+

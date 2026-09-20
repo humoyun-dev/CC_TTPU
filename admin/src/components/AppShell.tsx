@@ -5,6 +5,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   Activity,
   BarChart3,
+  ClipboardList,
   Bell, BellRing,
   Briefcase,
   Building2,
@@ -47,6 +48,11 @@ export function useNavItems(): NavItem[] {
     ? `${t("nav.notifications")} (${unread.unread})`
     : t("nav.notifications");
   const items: NavItem[] = [
+    // BIRINCHI: `home` shu ro'yxatning birinchi elementidan olinadi, ya'ni
+    // koordinator kirgach darhol "bugungi ish" ekranini ko'radi. Ilgari
+    // bosh sahifa "pipeline" edi — u holat ko'rinishi, VAZIFA ro'yxati emas.
+    // GET /admin/workbench -> REQUEST_REVIEW (arizalar navbati bilan bir xil)
+    { to: "/workbench", label: t("nav.workbench"), icon: ClipboardList, perm: "REQUEST_REVIEW" },
     // GET /admin/pipeline -> REPORT_READ
     { to: "/pipeline", label: t("nav.pipeline"), icon: GitBranch, perm: "REPORT_READ" },
     // GET /admin/jobs -> CANDIDATE_READ (yozish JOB_WRITE, forma ichida)

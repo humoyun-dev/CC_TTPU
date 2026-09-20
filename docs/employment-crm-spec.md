@@ -581,6 +581,11 @@ qolib ketardi.
 | **GR** | Ulanishda `application_name` beriladi | Bloklanish tahlilida `pg_stat_activity` dagi birinchi savol — "qaysi jarayon?". Nomsiz ulanishda bunga javob yo'q |
 | **GS** | Pilot ko'rsatkichlari javobida `manba` maydoni bor, o'lchanmaganlar `noma_lum` | Reja qabul mezoni: "har raqam boshlang'ich yozuvlarga bog'langan; noma'lum natijalar alohida". Saralanmagan vakansiyani 0 deb sanash o'rtachani buzardi |
 | **GT** | Zaxira/tiklash — SKRIPT, runbook buyruqlari emas | Zaxira hodisa paytida, shoshilib olinadi; bitta unutilgan bayroqni faqat TIKLASH kuni bilib qolasan. Runbookdagi `minio/mc` usuli tekshiruvda ishlamadi (obraz tortilmadi) — skript volume arxivini ishlatadi |
+| **GU** | Koordinator ish joyi ALOHIDA router (`/admin/workbench`), `ops` ichida emas | `ops` — texnik holat paneli, `AUDIT_READ` (rahbar/texnik admin). Ish joyi esa koordinatorning kundalik ekrani va `REQUEST_REVIEW` bilan ishlaydi — arizalar navbati bilan bir xil ruxsat, chunki mazmuni ham o'sha ish |
+| **GV** | Ish joyi BOSH SAHIFA bo'ldi (navigatsiyada birinchi) | Ilgari bosh sahifa `pipeline` edi — u HOLAT ko'rinishi, vazifa ro'yxati emas. Koordinator kirgach "bugun nima qilay?" degan savolga javob ko'rishi kerak |
+| **GW** | Bo'sh bloklar ham KO'RSATILADI (nol bilan) | Blok yashirilsa koordinator uni tekshirdimmi yo'qmi bilmay qolardi. "Ish yo'q" — bu ham javob |
+| **GX** | Ish joyi ro'yxatlari QISQA (10 ta), har blokda to'liq ro'yxatga havola | Bu ish joyi, arxiv emas: uzun ro'yxat qarorni osonlashtirmaydi, qiyinlashtiradi |
+| **GY** | "Korxona javobi kutilmoqda" ta'rifi `pilot_report` dagi bilan BIR XIL | Aks holda ish joyidagi son hisobotdagi son bilan mos kelmasdi va ikkalasiga ham ishonch yo'qolardi |
 
 ---
 
