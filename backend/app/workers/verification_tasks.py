@@ -50,6 +50,22 @@ def name_matches(extracted_name: str | None, first_name: str, last_name: str) ->
     return len(want) >= 2 and want.issubset(_tokens(extracted_name))
 
 
+def _cv_criteria(res, ats: float | None) -> dict:
+    """CV uchun uchta mezon. Shaxsga tegishlilik CV'da TEKSHIRILMAYDI.
+
+    Sabab: CV'ni talabaning o'zi yuklaydi va undagi ism har xil yozilishi
+    mumkin (taxallus, qisqartma). Sertifikatda esa ism MOSLIGI muhim —
+    u boshqa odamning hujjati bo'lishi mumkin. Shuning uchun CV'da
+    `person_match` `None` ("tekshirilmadi"), `False` EMAS.
+    """
+    return {
+        "ats_score": ats,
+        "person_match": None,
+        "authenticity": {"tampered": False, "reason": None},
+        "confidence": ats,
+    }
+
+
 def decide_document_status(
     *, confidence: float | None, name_ok: bool, tampered: bool
 ) -> tuple[DocStatus, str | None]:
@@ -77,6 +93,14 @@ class _Outcome:
     extracted: dict
     confidence: float | None = None
     anomaly: bool = False
+    # UCHTA MEZON ALOHIDA (reja §13: "ATS sifati, shaxsga tegishlilik va
+    # sertifikat haqiqiyligini alohida mezon qil").
+    #
+    # `decide_document_status` ularni allaqachon alohida KIRISH sifatida
+    # oladi, lekin natija bitta status + bitta sababga yig'ilardi. Ya'ni
+    # ism mos kelmagan hujjatda tekshiruvchi ATS ballini KO'RMASDI va
+    # "sifati qanday ekan?" degan savolga javob topmasdi.
+    criteria: dict = field(default_factory=dict)
     new_skills: list[str] = field(default_factory=list)  # is_verified=False bilan qo'shiladi
     verified_skill: str | None = None                    # is_verified=True
     cefr: str | None = None                              # CEFRLevel.value
@@ -96,6 +120,18 @@ async def _analyze(doc: StudentDocument, student: Student, lang: str) -> _Outcom
     try:
         if doc.doc_type == DocType.RESUME_CV:
             res = await provider.parse_resume(file_bytes=data, mime_type=mime, language=lang)
+            # CV'dan chiqarilgan ALOQA MA'LUMOTLARI SAQLANMAYDI (reja §13:
+            # "faqat minimal zarur ma'lumotni yubor" — saqlashga ham shu
+            # tegishli).
+            #
+            # `emails`/`phones` butun kodda HECH QAYERDA o'qilmaydi
+            # (grep: nol chaqiruvchi), lekin `ai_extracted_data` ga tushib
+            # `DocumentOut` da chiqardi. Ya'ni talabaning aloqa ma'lumoti
+            # rozilik doirasidan TASHQARIDA, JSONB ichida ikkinchi nusxa
+            # bo'lib yotardi — kelajakdagi har qanday yangi ko'rinish uni
+            # bilmasdan oshkor qilishi mumkin edi.
+            res.emails = []
+            res.phones = []
             ats = res.ats_score
             # past sifatli / CV bo'lmagan fayl -> qo'lда ko'rib chiqish, ko'nikma import qilinmaydi
             if ats is None or ats < settings.DOC_VERIFY_REVIEW_THRESHOLD:
@@ -104,6 +140,7 @@ async def _analyze(doc: StudentDocument, student: Student, lang: str) -> _Outcom
                     reason=t("verify.low_confidence", lang),
                     extracted=res.model_dump(mode="json"),
                     confidence=ats,
+                    criteria=_cv_criteria(res, ats),
                 )
             return _Outcome(
                 status=DocStatus.AI_VERIFIED,
@@ -111,6 +148,7 @@ async def _analyze(doc: StudentDocument, student: Student, lang: str) -> _Outcom
                 extracted=res.model_dump(mode="json"),
                 confidence=ats,
                 new_skills=[s for s in res.skills if s.strip()][:30],
+                criteria=_cv_criteria(res, ats),
             )
 
         res = await provider.verify_document(
@@ -131,6 +169,17 @@ async def _analyze(doc: StudentDocument, student: Student, lang: str) -> _Outcom
             extracted=res.raw or res.model_dump(mode="json"),
             confidence=res.confidence_score,
             anomaly=bool(res.is_visually_tampered),
+            criteria={
+                # ATS sertifikatga tegishli EMAS — `None`, 0 emas: "o'lchanmadi"
+                # va "past" boshqa narsalar.
+                "ats_score": None,
+                "person_match": name_ok,
+                "authenticity": {
+                    "tampered": bool(res.is_visually_tampered),
+                    "reason": res.anomaly_reason,
+                },
+                "confidence": res.confidence_score,
+            },
         )
         if status == DocStatus.AI_VERIFIED:
             if doc.doc_type == DocType.ENGINEERING_CERTIFICATE and res.certificate_type:
@@ -201,7 +250,12 @@ async def run_verification(document_id: str) -> dict:
 
         doc.status = out.status
         doc.review_notes = out.reason
-        doc.ai_extracted_data = out.extracted
+        # Uchta mezon `_criteria` kalitida — model xom javobidan AJRATIB.
+        # Prefiks `_` ataylab: bu bizning hisoblagan qiymatimiz, modelning
+        # chiqargani emas.
+        extracted = dict(out.extracted or {})
+        extracted["_criteria"] = out.criteria
+        doc.ai_extracted_data = extracted
         doc.ai_confidence_score = out.confidence
         doc.ai_anomaly_detected = out.anomaly
         _apply_side_effects(student, out)

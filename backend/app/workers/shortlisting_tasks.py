@@ -1,27 +1,34 @@
 """2-oqim (Path B): vakansiya bo'yicha gibrid saralash.
 
-(1) Qat'iy SQL filtr: target_department, current_gpa >= min_gpa,
-    language_level >= min_language_level (PG enum tartibi).
+(1) Qat'iy SQL filtr: program_id (katalog, TENGLIK), current_gpa >= min_gpa,
+    language_level >= min_language_level (`cefr_level` PG enum TARTIBI — enum
+    haqiqatan kerak bo'lgan yagona joy).
 (2) pgvector kosinus: job_embedding <=> profile_embedding bo'yicha prefiltr
     (embedding bo'lmasa — GPA bo'yicha, cheklangan son).
 (3) Anonim kontekstda score_candidate (PII maskalangan, bounded concurrency).
 (4) Yakuniy ball = w1*GPA + w2*skills + w3*semantic + w4*til  -> applications
-    (match_score, ai_reasoning, status=SHORTLISTED).
+    (match_score, ai_reasoning, ai_shortlisted_at). Biznes holati
+    (`candidacy_status`) O'ZGARMAYDI — AI nomzodni ilgari surmaydi (reja §5).
 """
 from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.ai_pipeline.factory import get_ai_provider
-from app.ai_pipeline.pii_masker import build_anon_token, mask_student_profile
+from app.ai_pipeline.pii_masker import (
+    build_anon_token,
+    mask_job_context,
+    mask_student_profile,
+)
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.models.application import Application
-from app.models.enums import CEFR_RANK, AppStatus
+from app.models.enums import CEFR_RANK, CandidacyStatus, JobStatus
 from app.models.job import Job
 from app.models.student import Student
 from app.workers.celery_app import celery_app, run_async
@@ -75,11 +82,24 @@ def composite_score(
 
 
 async def _filter_candidates(db, job: Job, limit: int) -> list[Student]:
+    """Qat'iy SQL filtri.
+
+    Yo'nalish `program_id` (UUID) bo'yicha TENGLIK bilan solishtiriladi — ilgari
+    `department` enumi ishlatilardi. Diqqat: SQL'da `NULL = NULL` -> NULL, ya'ni
+    filtr ustuni NULL bo'lib qolsa so'rov XATOSIZ nol qator qaytaradi va
+    saralash jimgina bo'sh natija beradi. Shu sababli ikkala ustun ham DB'da
+    NOT NULL (0006) va quyida qo'shimcha qo'riqchi bor.
+    """
+    if job.target_program_id is None:  # pragma: no cover — DB'da NOT NULL
+        raise ValueError(
+            f"job {job.id}: target_program_id yo'q — saralash bo'sh natija "
+            "berishi mumkin edi, shuning uchun to'xtatildi"
+        )
     q = (
         select(Student)
-        .options(selectinload(Student.skills))
+        .options(selectinload(Student.skills), selectinload(Student.program))
         .where(
-            Student.department == job.target_department,
+            Student.program_id == job.target_program_id,
             Student.current_gpa >= job.min_gpa,
         )
     )
@@ -98,28 +118,41 @@ async def _filter_candidates(db, job: Job, limit: int) -> list[Student]:
     return list((await db.execute(q)).scalars())
 
 
-def _job_context(job: Job) -> dict:
-    return {
-        "title": job.title,
-        "company": job.company_name,
-        "department": job.target_department.value,
-        "required_skills": list(job.required_skills),
-        "min_gpa": float(job.min_gpa),
-        "min_language_level": job.min_language_level.value if job.min_language_level else None,
-        "description": job.description,
-    }
+def _job_context(job: Job, program_name: str) -> dict:
+    """LLM baholovchisiga ketadigan vakansiya konteksti.
+
+    Yo'nalish INSON TILIDAGI nom bilan uzatiladi (`Kompyuter injiniringi`),
+    ilgarigi enum kodi (`COMPUTER_ENGINEERING`) emas — model uni matn sifatida
+    o'qiydi va kod undan ko'ra yomon kontekst berardi.
+
+    `mask_job_context` — reja §9: nomzod tomoni allaqachon `mask_student_profile`
+    bilan anonimlashtirilgan, vakansiya tomoni esa korxona nomini va to'liq
+    tavsifni o'z holicha yuborardi. Ball uchun MAZMUN kerak, korxona KIMLIGI
+    kerak emas.
+    """
+    return mask_job_context(
+        {
+            "title": job.title,
+            "company": job.company_name,
+            "program": program_name,
+            "required_skills": list(job.required_skills),
+            "min_gpa": float(job.min_gpa),
+            "min_language_level": job.min_language_level.value if job.min_language_level else None,
+            "description": job.description,
+        }
+    )
 
 
 async def _score_candidates(students: list[Student], job: Job, language: str):
     """[(student, semantic|None, reasoning|None)] — bounded concurrency."""
     provider = get_ai_provider()
-    job_ctx = _job_context(job)
+    job_ctx = _job_context(job, job.target_program.name_uz)
     sem = asyncio.Semaphore(settings.SHORTLIST_LLM_CONCURRENCY)
 
     async def _one(student: Student):
         cand_ctx = mask_student_profile(
             {
-                "department": student.department.value,
+                "program": student.program.name_uz,
                 "current_gpa": student.current_gpa,
                 "graduation_year": student.graduation_year,
                 "bio": student.bio,
@@ -151,9 +184,29 @@ async def run_shortlist(
     ip: str | None = None,
 ) -> dict:
     async with AsyncSessionLocal() as db:
-        job = (await db.execute(select(Job).where(Job.id == job_id))).scalar_one_or_none()
+        job = (
+            await db.execute(
+                # `target_program` LLM konteksti uchun kerak; yuklanmasa async
+                # sessiyada lazy load -> MissingGreenlet.
+                select(Job)
+                .options(selectinload(Job.target_program))
+                .where(Job.id == job_id)
+            )
+        ).scalar_one_or_none()
         if job is None:
             return {"job_id": job_id, "error": "not_found"}
+
+        # Yakunlangan vakansiyani saralash — behuda AI chaqiruvi va chalkash
+        # ma'lumot: o'lik vakansiya uchun nomzodlik qatorlari yaratilardi.
+        # Ilgari bu yerda holat sharti UMUMAN yo'q edi.
+        #
+        # KO'RINISH (`visibility`) esa bu yerda ATAYLAB tekshirilmaydi: yopiq
+        # vakansiya uchun nomzod saralash — aynan kerakli xatti-harakat
+        # (reja §7/§8: yopiq vakansiya ro'yxat orqali to'ldiriladi).
+        if job.status in (JobStatus.CLOSED, JobStatus.ARCHIVED):
+            logger.info("shortlist: %s vakansiyasi %s — o'tkazib yuborildi",
+                        job_id, job.status.value)
+            return {"job_id": job_id, "error": "job_not_open", "status": job.status.value}
 
         limit = max(top_n, top_n * settings.SHORTLIST_PREFILTER_MULTIPLIER)
         candidates = await _filter_candidates(db, job, limit)
@@ -188,6 +241,10 @@ async def run_shortlist(
                 await db.execute(select(Application).where(Application.job_id == job.id))
             ).scalars()
         }
+        # AI natijasi BIZNES holatini o'zgartirmaydi (reja §5): saralash faqat
+        # `ai_shortlisted_at` + ball + izohni yozadi. Nomzodlik `INTERNAL` bo'lib
+        # qoladi — ya'ni talabaga hech narsa aytilmaydi va korxona ko'rmaydi.
+        now = datetime.now(UTC)
         for student, score, reasoning in top:
             app = existing.get(student.id)
             if app is None:
@@ -195,15 +252,16 @@ async def run_shortlist(
                     Application(
                         job_id=job.id,
                         student_id=student.id,
-                        status=AppStatus.SHORTLISTED,
+                        candidacy_status=CandidacyStatus.INTERNAL,
+                        ai_shortlisted_at=now,
                         match_score=score,
                         ai_reasoning=reasoning,
                     )
                 )
-            elif app.status in (AppStatus.APPLIED, AppStatus.SHORTLISTED):
-                # RECOMMENDED / ACCEPTED / REJECTED — hech narsa yozmaymiz
-                # (re-shortlist paytida 503 degradatsiyasi eski ballни buzmasin)
-                app.status = AppStatus.SHORTLISTED
+            elif app.candidacy_status == CandidacyStatus.INTERNAL:
+                # Jarayon boshlangan nomzodga (INVITED va undan keyin) tegilmaydi:
+                # re-shortlist paytidagi 503 degradatsiyasi eski ballni buzmasin.
+                app.ai_shortlisted_at = now
                 app.match_score = score
                 app.ai_reasoning = reasoning
 

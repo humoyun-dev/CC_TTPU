@@ -74,6 +74,19 @@ services:
       redis: { condition: service_healthy }
       minio: { condition: service_healthy }
 
+  beat:
+    # Celery beat — outbox drenajini davriy chaqiradi. BUSIZ navbat jimgina
+    # to'planaveradi. FAQAT BITTA nusxa: ikkita beat har vazifani ikki marta
+    # rejalashtiradi.
+    build: .
+    command: celery -A app.workers.celery_app.celery_app beat -l info --schedule /tmp/celerybeat-schedule
+    env_file: .env
+    volumes:
+      - .:/app
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
   bot:
     build: .
     command: python -m app.bot.bot_instance

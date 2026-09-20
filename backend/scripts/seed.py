@@ -21,9 +21,19 @@ from sqlalchemy import select
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.core.security import hash_password
-from app.models.enums import CEFRLevel, DepartmentType, UserLanguage, UserRole
+from app.models.catalog import CatalogItem
+from app.models.enums import (
+    CatalogItemType,
+    CEFRLevel,
+    EmploymentStatus,
+    SurveySource,
+    UserLanguage,
+    UserRole,
+)
 from app.models.student import Student
 from app.models.user import User
+from app.schemas.survey import SurveyIn
+from app.services import survey_service
 
 _DEV_DEFAULT = "ttpu-dev-parol"
 
@@ -65,6 +75,15 @@ STAFF = [
         "role": UserRole.PLACEMENT_OFFICER,
     },
     {
+        # Bo'lim rahbari (0005): hisobotlar va yopish tasdiqlari. Vakansiya
+        # yaratish/saralash huquqi YO'Q — app/core/permissions.py ga qarang.
+        "corporate_email": "rahbar@turin.uz",
+        "username": "rahbar",
+        "language": UserLanguage.UZ,
+        "role": UserRole.DEPARTMENT_HEAD,
+    },
+    {
+        # TEXNIK administrator. Biznes amallarini BAJARA OLMAYDI (reja §5).
         "corporate_email": "super@turin.uz",
         "username": "super",
         "language": UserLanguage.UZ,
@@ -80,7 +99,7 @@ STUDENTS = [
         "first_name": "Alisher",
         "last_name": "Karimov",
         "phone_number": "+998901112233",
-        "department": DepartmentType.AUTOMOTIVE_ENGINEERING,
+        "program_code": "AUTOMOTIVE_ENGINEERING",
         "current_gpa": 3.6,
         "graduation_year": 2026,
         "language_level": CEFRLevel.B2,
@@ -92,7 +111,7 @@ STUDENTS = [
         "first_name": "Dilnoza",
         "last_name": "Yusupova",
         "phone_number": "+998901112244",
-        "department": DepartmentType.MECHANICAL_ENGINEERING,
+        "program_code": "MECHANICAL_ENGINEERING",
         "current_gpa": 3.9,
         "graduation_year": 2026,
         "language_level": CEFRLevel.C1,
@@ -104,12 +123,59 @@ STUDENTS = [
         "first_name": "Sardor",
         "last_name": "Rakhimov",
         "phone_number": "+998901112255",
-        "department": DepartmentType.COMPUTER_ENGINEERING,
+        "program_code": "COMPUTER_ENGINEERING",
         "current_gpa": 3.4,
         "graduation_year": 2027,
         "language_level": CEFRLevel.B2,
     },
 ]
+
+
+def _program_id(programs: dict[str, object], code: str):
+    """Katalogdagi yo'nalish ID'si — topilmasa BALAND OVOZDA to'xtaydi.
+
+    `.get()` ishlatilmaydi: u `None` qaytarib, `program_id` NOT NULL bo'lgani
+    uchun xom `NotNullViolation` berardi. TTPU'ning haqiqiy ro'yxati
+    joylashtirilganda namunadagi kodlar mos kelmasligi ANIQ, shuning uchun
+    xabar nima qilish kerakligini aytadi.
+    """
+    try:
+        return programs[code]
+    except KeyError:
+        # Qiymat f-string DAN TASHQARIDA tayyorlanadi: Python 3.11 f-string
+        # ifodasida teskari chiziqqa ruxsat bermaydi (PEP 701 faqat 3.12 dan).
+        available = ", ".join(sorted(programs)) or "(bo'sh)"
+        raise SystemExit(
+            f"seed: '{code}' kodli faol yo'nalish katalogda yo'q.\n"
+            f"Mavjud kodlar: {available}\n"
+            "scripts/seed.py dagi STUDENTS[*]['program_code'] ni katalogdagi "
+            "kodlarga moslang."
+        ) from None
+
+
+async def _ensure_survey(db, user: User, row: dict) -> bool:
+    """Talabada ro'yxatdan o'tish so'rovnomasi bo'lishini KAFOLATLAYDI.
+
+    `True` qaytarsa — yaratildi (ya'ni oldin yo'q edi).
+    """
+    student = (
+        await db.execute(select(Student).where(Student.user_id == user.id))
+    ).scalar_one_or_none()
+    if student is None:
+        return False
+    if await survey_service.latest(db, student.id) is not None:
+        return False
+    await survey_service.record(
+        db,
+        student.id,
+        SurveyIn(
+            status=row.get("employment_status", EmploymentStatus.SEEKING),
+            seeking_goal=row.get("seeking_goal"),
+            idempotency_key=f"{student.id}:reg",
+        ),
+        source=SurveySource.REGISTRATION,
+    )
+    return True
 
 
 async def _get_user(db, email: str) -> User | None:
@@ -146,6 +212,26 @@ async def main() -> None:
             repaired += changed
             skipped += not changed
 
+        # Yo'nalish katalogi: kod -> id. FAQAT FAOL yozuvlar — nofaol (o'tgan
+        # yildagi) yo'nalishga yangi talaba biriktirilmasin.
+        programs = {
+            code: cid
+            for code, cid in (
+                await db.execute(
+                    select(CatalogItem.code, CatalogItem.id).where(
+                        CatalogItem.type == CatalogItemType.PROGRAM,
+                        CatalogItem.is_active.is_(True),
+                    )
+                )
+            ).all()
+        }
+        if not programs:
+            raise SystemExit(
+                "seed: catalog_items ichida faol PROGRAM yozuvi yo'q.\n"
+                "Avval yo'nalish katalogini to'ldiring "
+                "(POST /api/v1/catalog yoki alembic upgrade head)."
+            )
+
         for row in STUDENTS:
             user = await _get_user(db, row["corporate_email"])
             if user is not None:
@@ -156,6 +242,15 @@ async def main() -> None:
                 if not user.email_verified:
                     user.email_verified = True
                     changed = True
+                # So'rovnomasi yo'q talabani TUZATAMIZ.
+                #
+                # Nega kerak: `tests/test_m9.py` dagi migratsiya testi sxemani
+                # 0004 ga tushiradi va `employment_surveys` jadvalini
+                # O'CHIRADI. Ya'ni seed qilingan bazada testlar ishlatilsa,
+                # talabalar so'rovnomasiz qolib ketadi va hech qaysi
+                # "ish izlovchi" filtriga tushmaydi. Seed ISHLASHNI DAVOM
+                # ETTIRISH uchun holatni to'g'ri holatga keltiradi.
+                changed |= await _ensure_survey(db, user, row)
                 repaired += changed
                 skipped += not changed
                 continue
@@ -169,18 +264,37 @@ async def main() -> None:
             )
             db.add(user)
             await db.flush()  # user.id
-            db.add(
-                Student(
-                    user_id=user.id,
-                    student_id_number=row["student_id_number"],
-                    first_name=row["first_name"],
-                    last_name=row["last_name"],
-                    phone_number=row["phone_number"],
-                    department=row["department"],
-                    current_gpa=row["current_gpa"],
-                    graduation_year=row["graduation_year"],
-                    language_level=row["language_level"],
-                )
+            student = Student(
+                user_id=user.id,
+                student_id_number=row["student_id_number"],
+                first_name=row["first_name"],
+                last_name=row["last_name"],
+                phone_number=row["phone_number"],
+                # `department` ATAYLAB yozilmaydi: 0006 dan keyin u muzlatilgan
+                # tarixiy snapshot — faqat 0006 dan OLDINGI qatorlarda qiymat
+                # bo'lishi kerak.
+                program_id=_program_id(programs, row["program_code"]),
+                current_gpa=row["current_gpa"],
+                graduation_year=row["graduation_year"],
+                language_level=row["language_level"],
+            )
+            db.add(student)
+            await db.flush()  # student.id
+
+            # Qaror K: ro'yxatdan o'tgan talabada so'rovnoma HAR DOIM bo'ladi.
+            # Seed `onboard()` ni chetlab o'tadi, shuning uchun so'rovnoma shu
+            # yerda aniq yaratiladi — aks holda seed talabalari hech qaysi
+            # "ish izlovchi" filtriga tushmasdi va bandlik hisoboti bo'sh
+            # ko'rinardi.
+            await survey_service.record(
+                db,
+                student.id,
+                SurveyIn(
+                    status=row.get("employment_status", EmploymentStatus.SEEKING),
+                    seeking_goal=row.get("seeking_goal"),
+                    idempotency_key=f"{student.id}:reg",
+                ),
+                source=SurveySource.REGISTRATION,
             )
             created += 1
 
@@ -192,7 +306,7 @@ async def main() -> None:
             f"  DIQQAT: standart dev paroli ishlatildi ('{_DEV_DEFAULT}').\n"
             "  Prodda SEED_STAFF_PASSWORD / SEED_STUDENT_PASSWORD bering."
         )
-    print("  xodim: admin / super (username)   talaba: <pochta>@turin.uz")
+    print("  xodim: admin / rahbar / super (username)   talaba: <pochta>@turin.uz")
 
 
 if __name__ == "__main__":

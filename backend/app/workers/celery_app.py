@@ -25,6 +25,11 @@ celery_app = Celery(
     include=[
         "app.workers.verification_tasks",
         "app.workers.shortlisting_tasks",
+        # Ro'yxatda bo'lmasa task worker'da RO'YXATDAN O'TMAYDI: `.delay()`
+        # chaqiruvi brokerga ketadi, lekin uni hech kim bajarmaydi va xato ham
+        # chiqmaydi — xabar jimgina yo'qoladi.
+        "app.workers.notification_tasks",
+        "app.workers.followup_tasks",
     ],
 )
 
@@ -41,6 +46,25 @@ celery_app.conf.update(
     task_routes={
         "app.workers.verification_tasks.*": {"queue": "verification"},
         "app.workers.shortlisting_tasks.*": {"queue": "shortlisting"},
+        "app.workers.notification_tasks.*": {"queue": "default"},
+        "app.workers.followup_tasks.*": {"queue": "default"},
+    },
+    # Outbox drenaji. Beat BO'LMASA navbatga qo'yilgan xabarlar hech qachon
+    # yetkazilmaydi — va bu jimgina sodir bo'ladi: qatorlar `PENDING` bo'lib
+    # to'planaveradi, hech kim xato ko'rmaydi. Shuning uchun beat jarayoni
+    # deploy bilan BIRGA keladi (docker/supervisord.conf: [program:beat]).
+    beat_schedule={
+        "drain-outbox": {
+            "task": "app.workers.notification_tasks.drain_outbox",
+            "schedule": settings.OUTBOX_DRAIN_SECONDS,
+        },
+        # Kuzatuv (reja §11): muddati kelgan savollarni navbatga qo'yadi.
+        # Yetkazishni `drain-outbox` bajaradi — ikki bosqich ataylab ajratilgan,
+        # shunda kuzatuv reja §9 ishonchlilik apparatidan foydalanadi.
+        "tick-followups": {
+            "task": "app.workers.followup_tasks.tick_followups",
+            "schedule": settings.FOLLOWUP_TICK_SECONDS,
+        },
     },
 )
 
