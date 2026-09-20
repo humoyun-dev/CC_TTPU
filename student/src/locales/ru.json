@@ -94,6 +94,8 @@
   "requests.mode_ANY": "Не важно",
   "requests.availableFrom": "Дата начала",
   "requests.note": "Комментарий",
+  "requests.saveDraft": "Сохранить черновик",
+  "requests.draftSaved": "Черновик сохранён — можно продолжить позже.",
   "requests.submit": "Отправить заявку",
   "requests.none": "У вас пока нет заявок.",
   "requests.continued": "Продолжается заявка, начатая в боте.",

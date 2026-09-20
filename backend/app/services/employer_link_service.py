@@ -295,8 +295,21 @@ async def resolve(db: AsyncSession, raw_token: str) -> EmployerAccessLink:
 
 async def _member_or_deny(
     db: AsyncSession, link: EmployerAccessLink, student_id: uuid.UUID
-) -> tuple[CandidateListMember, str | None]:
-    """A'zolik + taqdim etish holati. `(a'zo, rad_sababi)`."""
+) -> tuple[CandidateListMember | None, str | None]:
+    """A'zolik + taqdim etish holati. `(a\'zo, rad_sababi)`.
+
+    `removed_at IS NULL` filtri SO'ROVDA, Python'da emas. Olib tashlangan
+    a'zolik DELETE qilinmaydi — u tarix bo'lib qoladi (reja §8) — va shu
+    talaba ro'yxatga QAYTA qo'shilishi mumkin. Ya'ni (ro'yxat, talaba)
+    juftligida bir nechta qator bo'ladi va filtrsiz `scalar_one_or_none()`
+    `MultipleResultsFound` bilan portlab, korxonaning BUTUN sahifasini 500
+    qilardi (tashqi tekshiruv topilmasi).
+
+    Bazadagi `uq_list_member_active` (qismli UNIQUE, `WHERE removed_at IS
+    NULL`) bu yerda YETARLI EMAS: u ikki FAOL qatorni to'xtatadi, lekin
+    "olib tashlangan + faol" juftligiga ruxsat beradi — nuqson aynan
+    shundan chiqadi.
+    """
     member = (
         await db.execute(
             select(CandidateListMember)
@@ -307,11 +320,12 @@ async def _member_or_deny(
             .where(
                 CandidateListMember.candidate_list_id == link.candidate_list_id,
                 CandidateListMember.student_id == student_id,
+                CandidateListMember.removed_at.is_(None),
             )
         )
     ).scalar_one_or_none()
-    if member is None or member.removed_at is not None:
-        return member, DENY_NOT_MEMBER
+    if member is None:
+        return None, DENY_NOT_MEMBER
     if member.candidacy is None or member.candidacy.candidacy_status not in _VISIBLE:
         return member, DENY_NOT_SHARED
     return member, None

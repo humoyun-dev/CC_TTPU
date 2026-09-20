@@ -50,6 +50,12 @@ export function Requests() {
   const [fromDraft, setFromDraft] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  // Qoralama saqlandimi — "saqlandi" belgisi uchun. Tur almashsa yoki
+  // forma yana tahrirlansa TOZALANADI (eskirgan belgi yolg'on gapirardi).
+  const [saved, setSaved] = useState(false);
+  // Serverdagi qoralamaning id'si (bo'lsa). Saqlashda qator YO'Q bo'lsa
+  // avval ochiladi, keyin yoziladi.
+  const draftIdRef = useRef<string | null>(null);
 
   // Tur o'zgarganda serverdagi qoralamani OLIB KELAMIZ — botda boshlangan
   // ariza shu yerda davom etadi.
@@ -59,6 +65,8 @@ export function Requests() {
     // kerak, shuning uchun belgi shu yerda TOZALANADI.
     dirtyRef.current = false;
     setFromDraft(false);
+    setSaved(false);
+    draftIdRef.current = null;
     void api
       .peekDraft(type)
       .then((d) => {
@@ -76,6 +84,7 @@ export function Requests() {
         }
         // `null` = bu tur bo'yicha qoralama YO'Q -> forma bo'sh.
         setFromDraft(d != null);
+        draftIdRef.current = d?.request_id ?? null;
         const saved = (d?.draft_data ?? {}) as Record<string, string | undefined>;
         setForm({
           interests: saved.interests ?? "",
@@ -97,7 +106,48 @@ export function Requests() {
 
   const set = (patch: Partial<typeof form>) => {
     dirtyRef.current = true;
+    setSaved(false);
     setForm((p) => ({ ...p, ...patch }));
+  };
+
+  /**
+   * Qoralamani SERVERGA saqlaydi.
+   *
+   * NEGA KERAK: web formasi faqat React state'da yashardi — sahifa
+   * yangilansa yoki brauzer yopilsa yozilgan hamma narsa YO'QOLARDI.
+   * Bot esa har javobdan keyin saqlaydi, ya'ni ikki kanal bir xil
+   * emas edi (tashqi tekshiruv topilmasi).
+   *
+   * NEGA AVTOMATIK EMAS: forma ochilishi DB'ga yozmasligi kerak (bo'sh
+   * qator yaratmaydi), va har tugma bosilishida so'rov yuborish talaba
+   * bilmagan holda qator ochishga olib kelardi. Saqlash ATAYLAB bo'ladi.
+   *
+   * Arizani yuborish ham qoralamani o'zi oladi — bu tugma yuborishga
+   * TAYYOR BO'LMAGAN, keyinroq davom ettiriladigan holat uchun.
+   */
+  const saveDraft = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      if (draftIdRef.current == null) {
+        // Qator hali yo'q — ochamiz (bot ham shu endpointni ishlatadi;
+        // mavjud bo'lsa yangisi YARATILMAYDI, mavjudi qaytadi).
+        const opened = await api.openDraft(type);
+        draftIdRef.current = opened.request_id;
+      }
+      // Bo'sh maydonlar YUBORILMAYDI: server `patch` ni mavjud qoralama
+      // bilan QO'SHADI, ya'ni bo'sh qiymat botda berilgan javobni
+      // o'chirib yuborardi.
+      const patch = Object.fromEntries(
+        Object.entries(form).filter(([, v]) => v !== ""),
+      ) as Record<string, string>;
+      await api.saveDraft(draftIdRef.current, patch);
+      setSaved(true);
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : t("common.error"));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const submit = async () => {
@@ -114,6 +164,17 @@ export function Requests() {
       });
       dirtyRef.current = false;
       setFromDraft(false);
+      setSaved(false);
+      // Yuborilgan ariza endi qoralama EMAS: eski id bilan saqlashga
+      // urinish serverda 409 berardi ("tahrirlab bo'lmaydi").
+      draftIdRef.current = null;
+      setForm({
+        interests: "",
+        preferred_region_id: "",
+        work_mode: "",
+        available_from: "",
+        note: "",
+      });
       reload();
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : t("common.error"));
@@ -197,13 +258,24 @@ export function Requests() {
           </div>
 
           {err && <p className="text-xs text-danger">{err}</p>}
-          <Button
-            className="w-full"
-            onClick={submit}
-            disabled={busy || !form.interests.trim()}
-          >
-            {t("requests.submit")}
-          </Button>
+          {saved && <p className="text-xs text-muted">{t("requests.draftSaved")}</p>}
+          <div className="flex gap-2">
+            <Button
+              className="flex-1"
+              variant="secondary"
+              onClick={saveDraft}
+              disabled={busy || !Object.values(form).some((v) => v !== "")}
+            >
+              {t("requests.saveDraft")}
+            </Button>
+            <Button
+              className="flex-1"
+              onClick={submit}
+              disabled={busy || !form.interests.trim()}
+            >
+              {t("requests.submit")}
+            </Button>
+          </div>
         </CardContent>
       </Card>
 

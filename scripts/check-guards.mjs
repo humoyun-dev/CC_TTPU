@@ -62,6 +62,16 @@ const GUARDS = [
       "  qaytarardi. Sxema tomonini backend testi qulflaydi\n" +
       "  (`test_onboarding_required_fields_are_known`).",
   },
+  {
+    file: "pages/Requests.tsx",
+    apps: ["student"],
+    must: "await api.saveDraft(",
+    why:
+      "Web formasi FAQAT React state'da yashardi: sahifa yangilansa yoki\n" +
+      "  brauzer yopilsa talaba yozgan hamma narsa yo'qolardi. Bot esa har\n" +
+      "  javobdan keyin serverga saqlaydi — ikki kanal bir xil bo'lishi\n" +
+      "  kerak (reja §6). `saveDraft` tugmasi o'sha yo'l.",
+  },
 ];
 
 let failed = false;

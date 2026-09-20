@@ -94,6 +94,8 @@
   "requests.mode_ANY": "Farqi yo'q",
   "requests.availableFrom": "Boshlash sanasi",
   "requests.note": "Izoh",
+  "requests.saveDraft": "Qoralamani saqlash",
+  "requests.draftSaved": "Qoralama saqlandi — keyinroq davom ettirishingiz mumkin.",
   "requests.submit": "Arizani yuborish",
   "requests.none": "Hozircha arizangiz yo'q.",
   "requests.continued": "Botda boshlangan arizangiz davom etmoqda.",
