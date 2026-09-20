@@ -2280,6 +2280,40 @@ ko'rsatsak, ro'yxat aynan kerak bo'lgan paytda bo'sh bo'lardi.
 yuborish kerak emas". ZAXIRA kanal sifatida ishlatilmaydi — push yo'q,
 foydalanuvchi ilovani o'zi ochmaguncha xabarni ko'rmaydi.
 
+### Ko'zdan kechirish (2026-09-20)
+
+Qarzlar yopilgandan keyin kod ko'zdan kechirildi. **Uchta nuqson topildi,
+uchchalasi ham shu sessiyada o'zim yozgan kodda.** Qarorlar: spec §4.13
+(DG–DO).
+
+1. **Eskalatsiya xotirasi noto'g'ri joyda edi.** "Xabar ketdimi?" savoliga
+   javob faqat outbox `dedup_key` ida edi. Outbox — navbat, arxiv emas:
+   tozalash kunida barcha eski kechikkan vazifa QAYTA eskalatsiya qilib,
+   bir necha yuz xabar bir tikda ketardi. Yechim: `escalated_at` ustuni
+   (0012). Yon foyda — so'rovni cheklash imkoni paydo bo'ldi (ustunsiz
+   cheklov starvation berardi).
+
+2. **Bir tranzaksiya, cheklovsiz so'rov.** Barcha kechikkan vazifa bitta
+   tranzaksiyada ko'rilardi — kodning o'z qoidasiga
+   (`notification_tasks` docstringi: "har birini alohida commit qiladi")
+   teskari. Endi cheklangan partiya + qator-ba-qator commit +
+   `SKIP LOCKED`.
+
+3. **Foydalanuvchiga yolg'on maslahat.** Bildirishnoma ekrani
+   `SKIPPED` qator uchun "Telegramga yuborilmadi — botni bog'lang"
+   deb yozardi. `PLATFORM` qatori ham `SKIPPED` bo'ladi (yuborish
+   kerak emas), ya'ni platforma xabari uchun bu MA'NOSIZ maslahat edi:
+   foydalanuvchi botni bog'lab ham hech narsa o'zgarmasdi.
+
+Yana ikkita kichik narsa: `unreadCount` o'lik kod edi (nav yorlig'iga
+son qo'shildi — aks holda Telegramsiz foydalanuvchi yangi xabar borligini
+bilmaydi), va `_escalate_overdue` izohi `ops/health` haqida YOLG'ON
+da'vo qilardi (yetishmayotgan `escalation_stuck` maydoni qo'shildi).
+
+Frontend manba qo'riqchisi uchun `scripts/check-guards.mjs` qo'shildi —
+ikkala ilovaning `npm run build` ida ishlaydi va buzilganda nima
+sinishini MATN bilan aytadi (sinab ko'rildi: EXIT=1).
+
 ### Hali ochiq
 
 - **Fon saralashda foiz ko'rsatkichi yo'q** — holat endpointi
@@ -2290,5 +2324,14 @@ foydalanuvchi ilovani o'zi ochmaguncha xabarni ko'rmaydi.
   tomonidan o'chirilgan (2026-09-18). Yuqoridagi bo'limlar reja §15 talab
   qilgan ishga tushirish, worker/scheduler va rollback ko'rsatmalarini
   qoplaydi; alohida fayl ATAYLAB yaratilmadi.
+- **Cheksiz o'sadigan jadvallar uchun tozalash (retention) ishi yo'q.**
+  Qo'shib boriladigan jadvallar: `audit_log`, `notification_outbox`,
+  `employer_access_logs`, `status_events`. Hozircha kichik (audit 168 kB),
+  shuning uchun ish YOZILMADI — lekin hajm o'sganda kerak bo'ladi.
+  DIQQAT: `notification_outbox` ni tozalash endi XAVFSIZ (eskalatsiya
+  holati 0012 dan keyin `followup_tasks.escalated_at` da), lekin
+  `dedup_key` ga tayangan BOSHQA takroriylik himoyalari bor —
+  tozalashdan oldin ular ko'rib chiqilishi kerak (masalan
+  `interest:{link}:{student}` korxona qiziqishi).
 - **Reja §15 1-bandi** — push va PR. Ish `feature/employment-crm` da
   commit qilingan, lekin push qilinmagan.

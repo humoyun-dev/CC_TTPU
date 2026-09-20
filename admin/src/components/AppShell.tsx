@@ -15,6 +15,8 @@ import {
   ShieldCheck,
   Users,
 } from "lucide-react";
+import { api } from "@/lib/api";
+import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
 import { LangSwitcher } from "@/components/LangSwitcher";
 
@@ -32,6 +34,18 @@ export type NavItem = { to: string; label: string; icon: LucideIcon; perm: strin
 export function useNavItems(): NavItem[] {
   const { t } = useTranslation();
   const { me } = useAuth();
+  // O'QILMAGANLAR SONI YORLIQDA. Nishon (badge) o'rniga yorliq matni:
+  // navigatsiya IKKI joyda renderlanadi (desktop rail + mobil panel), ya'ni
+  // nishon uchun ikki joyni o'zgartirish kerak bo'lardi. Yorliq esa shu
+  // yerda bir marta quriladi va ikkalasida ham ko'rinadi.
+  //
+  // Nega umuman kerak: Telegram bog'lamagan foydalanuvchi uchun ilova
+  // ichidagi ro'yxat YAGONA kanal. Sonsiz u yangi xabar borligini
+  // BILMAYDI va sahifani o'zi ochib ko'rishi kerak bo'lardi.
+  const { data: unread } = useApi(() => api.unreadCount(), []);
+  const notifLabel = unread?.unread
+    ? `${t("nav.notifications")} (${unread.unread})`
+    : t("nav.notifications");
   const items: NavItem[] = [
     // GET /admin/pipeline -> REPORT_READ
     { to: "/pipeline", label: t("nav.pipeline"), icon: GitBranch, perm: "REPORT_READ" },
@@ -53,7 +67,7 @@ export function useNavItems(): NavItem[] {
     // Bildirishnomalar -> RUXSAT KERAK EMAS: har kim FAQAT o'zining
     // xabarini ko'radi (`recipient_user_id = user.id`). Ruxsat matritsasi
     // ROLLARGA tegishli, bu esa egalikка — shuning uchun `perm` bo'sh.
-    { to: "/notifications", label: t("nav.notifications"), icon: Bell, perm: "" },
+    { to: "/notifications", label: notifLabel, icon: Bell, perm: "" },
     // Katalog -> CATALOG_WRITE (rahbar + texnik admin)
     { to: "/catalog", label: t("nav.catalog"), icon: ListTree, perm: "CATALOG_WRITE" },
   ];

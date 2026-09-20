@@ -52,7 +52,12 @@ export function Notifications() {
               {new Date(n.created_at).toLocaleString()}
               {/* Yetkazilmagan bo'lsa SABABI aytiladi: talaba botni
                   bog'lashi kerakligini shu yerdan tushunadi. */}
-              {n.delivery_status === "SKIPPED" && (
+              {/* FAQAT Telegram uchun. `PLATFORM` qatori ham `SKIPPED`
+                  bo'ladi (yuborish kerak emas — u shu ro'yxatda ko'rinishi
+                  bilan yetkazilgan), ya'ni kanalni tekshirmasak
+                  foydalanuvchiga "botni bog'lang" degan YOLG'ON maslahat
+                  chiqardi. */}
+              {n.channel === "TELEGRAM" && n.delivery_status === "SKIPPED" && (
                 <span className="ml-2 text-warning">{t("notif.notDelivered")}</span>
               )}
               {n.delivery_status === "FAILED" && (

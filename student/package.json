@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "npm run check:locales && tsc --noEmit && vite build",
+    "build": "npm run check:locales && npm run check:guards && tsc --noEmit && vite build",
     "preview": "vite preview",
-    "check:locales": "node ../scripts/check-locales.mjs src/locales"
+    "check:locales": "node ../scripts/check-locales.mjs src/locales",
+    "check:guards": "node ../scripts/check-guards.mjs src"
   },
   "dependencies": {
     "class-variance-authority": "^0.7.1",

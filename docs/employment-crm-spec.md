@@ -408,6 +408,31 @@ o'zim loyihalagan `__bool__` qulayligining teskari tomoni.
 
 ---
 
+### 4.13. Ko'zdan kechirishda tuzatilgan (2026-09-20)
+
+Qarzlar yopilgandan KEYINGI ko'zdan kechirish. Uchtasi shu sessiyada
+o'zim yozgan koddagi nuqson.
+
+| # | Qaror | Qanday xavfni yopadi |
+|---|---|---|
+| **DG** | "Eskalatsiya yuborildi" holati `followup_tasks.escalated_at` da (0012), outbox `dedup_key` ida EMAS | Outbox — NAVBAT, arxiv emas. Jadval cheksiz o'sadi va bir kun tozalash (retention) kerak bo'ladi; tozalash kunida esa BARCHA eski kechikkan vazifa qayta eskalatsiya qilib, bir necha yuz xabar bir tikda ketardi. Holatni navbatda saqlash mumkin emas |
+| **DH** | Eskalatsiya so'rovi CHEKLANGAN (`_ESCALATE_BATCH`) va qator-ba-qator commit | Ilgari barcha kechikkan vazifa BITTA tranzaksiyada, cheklovsiz ko'rilardi (+ har biri uchun `db.get(User)`). Bu kodning o'z qoidasiga (`notification_tasks` docstringi) teskari edi |
+| **DI** | Cheklov FAQAT `escalated_at` bilan xavfsiz | Ustunsiz cheklov qo'ysak, allaqachon eskalatsiya qilingan qatorlar birinchi N o'rinni ABADIY egallab, keyingilari hech qachon navbatga kelmasdi (starvation) |
+| **DJ** | `flag_for_staff` `escalated_at` ni `NULL` ga QAYTARADI | Vazifa qayta belgilansa (yangi bosqich, yangi sabab) yangi eskalatsiya kerak — aks holda bir marta xabar ketgan vazifa keyin hech qachon eslatma bermasdi |
+| **DK** | Oluvchi topilmasa ham `escalated_at` yoziladi | Aks holda shu vazifa har tikda birinchi bo'lib olinib navbatni BLOKLARDI. Jimgina yo'qolmaydi: `ops/health` dagi `unassigned` sonida turadi va log ogohlantiradi |
+| **DL** | `ops/health` da `escalation_stuck` (`STUCK_AFTER` bilan) | Beat o'chgan yoki tik xato bilan tushayotgan bo'lsa xodimlar eslatma OLMAYDI va buni boshqa hech narsa aytmaydi. `STUCK_AFTER` kerak: bir tik oynasi ichidagi normal kechikish shovqin bo'lmasin (`due_but_not_sent` bilan bir xil naqsh) |
+| **DM** | "Telegramga yuborilmadi" maslahati FAQAT `channel === TELEGRAM` da | `PLATFORM` qatori ham `SKIPPED` bo'ladi (yuborish kerak emas). Kanalni tekshirmasak foydalanuvchiga YOLG'ON maslahat chiqardi: u botni bog'lab ham hech narsa o'zgarmasdi |
+| **DN** | O'qilmaganlar soni nav YORLIQIDA, nishon (badge) emas | Navigatsiya IKKI joyda renderlanadi (desktop rail + mobil panel) — nishon uchun ikki joyni o'zgartirish kerak bo'lardi. Yorliq esa `useNavItems` da bir marta quriladi. Sonsiz Telegramsiz foydalanuvchi yangi xabar borligini BILMAYDI, ya'ni `unreadCount` o'lik kod bo'lib qolardi |
+| **DO** | Frontend manba qo'riqchilari — `scripts/check-guards.mjs`, ikkala build'da | Backend konteyneri faqat `backend/` ni mount qiladi, ya'ni `tests/` frontend manbasini o'qiy olmaydi; frontend uchun test freymvorki esa yo'q va bitta tekshiruv uchun uni kiritish ortiqcha. `check-locales.mjs` naqshi qayta ishlatildi |
+
+**TUZATILGAN YOLG'ON IZOH:** `_escalate_overdue` da "holat `ops/health` da
+ko'rinadi (kechikkan, lekin eskalatsiya qilingan)" deb yozganman — o'sha
+paytda `ops/health` eskalatsiya holatini KO'RSATMASDI. Izoh mavjud
+`unassigned` maydoniga ishora qiladigan qilib tuzatildi va yetishmayotgan
+`escalation_stuck` maydoni qo'shildi (DL).
+
+---
+
 ---
 
 ---

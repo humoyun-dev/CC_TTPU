@@ -3,6 +3,8 @@ import { NavLink } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { LucideIcon } from "lucide-react";
 import { Bell, Briefcase, FileCheck2, FileText, HandHelping, LogOut, Sparkles, User, ShieldCheck } from "lucide-react";
+import { api } from "@/lib/api";
+import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
 import { LangSwitcher } from "@/components/LangSwitcher";
 
@@ -10,11 +12,23 @@ export type NavItem = { to: string; label: string; icon: LucideIcon };
 
 export function useNavItems(): NavItem[] {
   const { t } = useTranslation();
+  // O'QILMAGANLAR SONI YORLIQDA. Nishon (badge) o'rniga yorliq matni:
+  // navigatsiya IKKI joyda renderlanadi (desktop rail + mobil panel), ya'ni
+  // nishon uchun ikki joyni o'zgartirish kerak bo'lardi. Yorliq esa shu
+  // yerda bir marta quriladi va ikkalasida ham ko'rinadi.
+  //
+  // Nega umuman kerak: Telegram bog'lamagan foydalanuvchi uchun ilova
+  // ichidagi ro'yxat YAGONA kanal. Sonsiz u yangi xabar borligini
+  // BILMAYDI va sahifani o'zi ochib ko'rishi kerak bo'lardi.
+  const { data: unread } = useApi(() => api.unreadCount(), []);
+  const notifLabel = unread?.unread
+    ? `${t("nav.notifications")} (${unread.unread})`
+    : t("nav.notifications");
   return [
     { to: "/jobs", label: t("nav.jobs"), icon: Briefcase },
     { to: "/requests", label: t("nav.requests"), icon: HandHelping },
     { to: "/applications", label: t("nav.applications"), icon: FileText },
-    { to: "/notifications", label: t("nav.notifications"), icon: Bell },
+    { to: "/notifications", label: notifLabel, icon: Bell },
     { to: "/consents", label: t("nav.consents"), icon: ShieldCheck },
     { to: "/documents", label: t("nav.documents"), icon: FileCheck2 },
     { to: "/profile", label: t("nav.profile"), icon: User },

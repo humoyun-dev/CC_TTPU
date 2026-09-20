@@ -485,6 +485,7 @@ export type OpsHealth = {
     overdue: number;
     unassigned: number;
     due_but_not_sent: number;
+    escalation_stuck: number;
     needs_attention: number;
   };
 };

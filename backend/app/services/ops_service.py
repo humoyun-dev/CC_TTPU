@@ -175,6 +175,24 @@ async def followup_health(db: AsyncSession) -> dict:
         )
     ).scalar_one()
 
+    # Muddati o'tgan, lekin ESKALATSIYA XABARI ketmagan (0012). `STUCK_AFTER`
+    # bilan: bir tik oynasi ichidagi normal kechikish shovqin bo'lmasin.
+    # Bu son o'sib borsa beat o'chgan yoki tik xato bilan tushayotgan —
+    # ya'ni xodimlar eslatma OLMAYAPTI va buni boshqa hech narsa aytmaydi.
+    escalation_stuck = (
+        await db.execute(
+            select(func.count())
+            .select_from(FollowUpTask)
+            .where(
+                FollowUpTask.flagged_for_staff.is_(True),
+                FollowUpTask.stopped_at.is_(None),
+                FollowUpTask.escalated_at.is_(None),
+                FollowUpTask.due_at.is_not(None),
+                FollowUpTask.due_at < now - STUCK_AFTER,
+            )
+        )
+    ).scalar_one()
+
     return {
         "tick_every_seconds": settings.FOLLOWUP_TICK_SECONDS,
         "intervals_days": settings.followup_intervals,
@@ -184,5 +202,6 @@ async def followup_health(db: AsyncSession) -> dict:
         # Egasiz vazifa jimgina yo'qolmasligi kerak: uni hech kim ko'rmaydi.
         "unassigned": unassigned,
         "due_but_not_sent": due_not_sent,
-        "needs_attention": overdue + unassigned + due_not_sent,
+        "escalation_stuck": escalation_stuck,
+        "needs_attention": overdue + unassigned + due_not_sent + escalation_stuck,
     }

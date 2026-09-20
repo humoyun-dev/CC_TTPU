@@ -483,3 +483,170 @@ async def test_http_notifications_path() -> None:
             assert only.json() == []
     finally:
         await _purge(tag)
+
+
+# ── 4. Ko'zdan kechirishda topilgan nuqsonlar (2026-09-20) ────────────────
+
+@pytest.mark.asyncio
+async def test_escalation_survives_outbox_cleanup() -> None:
+    """ENG MUHIM: outbox TOZALANSA ham eslatma QAYTA ketmaydi.
+
+    Ilgari "xabar ketdimi?" savoliga javob faqat outbox qatorining
+    `dedup_key` ida edi. Outbox — NAVBAT, arxiv emas: jadval cheksiz
+    o'sadi va bir kun tozalash kerak bo'ladi. Tozalash kunida esa barcha
+    eski kechikkan vazifa qayta eskalatsiya qilib, bir necha yuz xabar
+    bir tikda ketardi.
+
+    Endi holat `followup_tasks.escalated_at` da (0012).
+    """
+    from _helpers import program_id
+    from app.models.application import Application
+    from app.models.enums import CandidacyStatus, EmploymentStatus, FollowUpStage
+    from app.models.job import Job
+    from app.models.placement import FollowUpTask
+    from app.schemas.student import StudentOnboarding
+    from app.services import student_service
+    from app.workers import followup_tasks
+
+    tag = uuid.uuid4().hex[:8]
+    async with AsyncSessionLocal() as db:
+        officer = User(
+            corporate_email=f"m22.e.{tag}@turin.uz", email_verified=True,
+            role=UserRole.PLACEMENT_OFFICER,
+        )
+        st_user = User(corporate_email=f"m22.es.{tag}@turin.uz", email_verified=True)
+        db.add_all([officer, st_user])
+        await db.flush()
+        student = await student_service.onboard(
+            db, st_user,
+            StudentOnboarding(
+                student_id_number=f"M22E{tag}", first_name="A", last_name="B",
+                program_id=await program_id(db), current_gpa=3.0,
+                graduation_year=2027, employment_status=EmploymentStatus.SEEKING,
+            ),
+        )
+        job = Job(
+            created_by=officer.id, owner_id=officer.id, company_name=f"M22E {tag}",
+            title=f"Ish-{tag}", target_program_id=await program_id(db),
+            description="tavsif",
+        )
+        db.add(job)
+        await db.flush()
+        cand = Application(
+            student_id=student.id, job_id=job.id,
+            candidacy_status=CandidacyStatus.SHARED, shared_at=datetime.now(UTC),
+        )
+        db.add(cand)
+        await db.flush()
+        task = FollowUpTask(
+            candidacy_id=cand.id, stage=FollowUpStage.CONTACT,
+            flagged_for_staff=True, assigned_to=officer.id,
+            due_at=datetime.now(UTC) - timedelta(days=1),
+            flag_reason="javob kelmadi",
+        )
+        db.add(task)
+        await db.commit()
+        oid, task_id = officer.id, task.id
+
+    try:
+        await followup_tasks._escalate_overdue(datetime.now(UTC))
+
+        async with AsyncSessionLocal() as db:
+            t = await db.get(FollowUpTask, task_id)
+            assert t.escalated_at is not None, "`escalated_at` yozilmadi"
+
+        # OUTBOX TOZALANDI (retention) — eskalatsiya xotirasi yo'qolmasligi kerak.
+        async with AsyncSessionLocal() as db:
+            await db.execute(
+                text("DELETE FROM notification_outbox WHERE recipient_user_id = :u"),
+                {"u": str(oid)},
+            )
+            await db.commit()
+
+        res = await followup_tasks._escalate_overdue(datetime.now(UTC))
+        assert res["escalated"] == 0, "outbox tozalangach eslatma QAYTA ketdi"
+
+        async with AsyncSessionLocal() as db:
+            n = (
+                await db.execute(
+                    text("SELECT count(*) FROM notification_outbox"
+                         " WHERE recipient_user_id = :u"),
+                    {"u": str(oid)},
+                )
+            ).scalar_one()
+        assert n == 0, "takroriy xabar yozildi"
+
+        # QAYTA belgilansa (yangi sabab) eskalatsiya YANGILANADI.
+        from app.services import followup_service
+
+        async with AsyncSessionLocal() as db:
+            t = await db.get(FollowUpTask, task_id)
+            await followup_service.flag_for_staff(db, t, reason="qayta belgilandi")
+            await db.commit()
+            assert t.escalated_at is None, "qayta belgilanganda tozalanmadi"
+    finally:
+        async with AsyncSessionLocal() as db:
+            for q in (
+                "DELETE FROM followup_tasks WHERE candidacy_id IN"
+                " (SELECT id FROM applications WHERE job_id IN"
+                " (SELECT id FROM jobs WHERE company_name LIKE :p))",
+                "DELETE FROM applications WHERE job_id IN"
+                " (SELECT id FROM jobs WHERE company_name LIKE :p)",
+                "DELETE FROM jobs WHERE company_name LIKE :p",
+            ):
+                await db.execute(text(q), {"p": f"M22E {tag}%"})
+            for q in (
+                "DELETE FROM employment_surveys WHERE student_id IN"
+                " (SELECT id FROM students WHERE user_id IN"
+                " (SELECT id FROM users WHERE corporate_email LIKE :u))",
+                "DELETE FROM student_skills WHERE student_id IN"
+                " (SELECT id FROM students WHERE user_id IN"
+                " (SELECT id FROM users WHERE corporate_email LIKE :u))",
+                "DELETE FROM students WHERE user_id IN"
+                " (SELECT id FROM users WHERE corporate_email LIKE :u)",
+            ):
+                await db.execute(text(q), {"u": f"%{tag}@turin.uz"})
+            await db.commit()
+        await _purge(tag)
+
+
+@pytest.mark.asyncio
+async def test_escalation_is_batched_and_per_row_committed() -> None:
+    """Partiya chegarasi va qator-ba-qator commit — dizayn qulfi.
+
+    Chegara `escalated_at` bilan XAVFSIZ: belgilangan qator keyingi
+    so'rovga tushmaydi, ya'ni starvation yo'q. Ustunsiz chegara
+    qo'ysak, allaqachon eskalatsiya qilingan qatorlar birinchi N
+    o'rinni abadiy egallab, keyingilari hech qachon navbatga kelmasdi.
+    """
+    import inspect
+
+    from app.workers import followup_tasks
+
+    src = inspect.getsource(followup_tasks._escalate_overdue)
+    assert "_ESCALATE_BATCH" in src, "partiya chegarasi yo'q"
+    assert "escalated_at.is_(None)" in src, "belgilangan qator qayta olinadi"
+    assert "skip_locked=True" in src, "parallel worker bir qatorni ikki marta oladi"
+    # Commit HALQA ICHIDA: bitta xato boshqalarning natijasini bekor qilmasin.
+    body = src[src.index("for _ in range"):]
+    assert "await db.commit()" in body
+
+
+@pytest.mark.asyncio
+async def test_ops_health_reports_stuck_escalation() -> None:
+    """`ops/health` eskalatsiya KETMAGANINI ko'rsatishi kerak.
+
+    Bu son o'sib borsa beat o'chgan yoki tik xato bilan tushayotgan,
+    ya'ni xodimlar eslatma OLMAYAPTI — va buni boshqa hech narsa
+    aytmaydi. `due_but_not_sent` bilan bir xil naqsh: `STUCK_AFTER`
+    bilan, aks holda bir tik oynasi ichidagi normal kechikish shovqin
+    bo'lardi.
+    """
+    from app.services import ops_service
+
+    async with AsyncSessionLocal() as db:
+        health = await ops_service.followup_health(db)
+    assert "escalation_stuck" in health
+    # `needs_attention` ga kiritilgan bo'lishi kerak — aks holda panel
+    # "hammasi joyida" deb ko'rsatib turardi.
+    assert health["needs_attention"] >= health["escalation_stuck"]

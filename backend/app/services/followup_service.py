@@ -303,6 +303,10 @@ async def flag_for_staff(
     task.assigned_to = owner_id
     task.due_at = moment + timedelta(days=settings.FOLLOWUP_STAFF_DUE_DAYS)
     task.flag_reason = reason
+    # Vazifa QAYTA belgilansa (yangi bosqich, yangi sabab) yangi
+    # eskalatsiya kerak — aks holda bir marta xabar ketgan vazifa
+    # keyin hech qachon eslatma bermasdi.
+    task.escalated_at = None
     # Token bekor qilinadi: xodim qo'lga olgandan keyin eski tugma
     # bosqichni o'zgartirmasligi kerak.
     task.question_token = None

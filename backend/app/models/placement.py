@@ -347,6 +347,13 @@ class FollowUpTask(UUIDMixin, TimestampMixin, Base):
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     flag_reason: Mapped[str | None] = mapped_column(Text)
 
+    # Eskalatsiya xabari yuborilgan vaqt (0012). `NULL` = hali yuborilmagan.
+    #
+    # NEGA USTUN, outbox `dedup_key` EMAS: outbox — navbat, arxiv emas.
+    # Tozalash (retention) kunida barcha eski vazifa qayta eskalatsiya
+    # qilardi. Qo'shimcha foyda: so'rovni cheklash mumkin bo'ldi.
+    escalated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     # Nomzodlik yopilsa qolgan vazifalar to'xtatiladi (reja §11).
     stopped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     stop_reason: Mapped[str | None] = mapped_column(Text)

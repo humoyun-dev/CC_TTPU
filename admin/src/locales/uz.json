@@ -294,5 +294,6 @@
   "notif.new": "Yangi",
   "notif.markAll": "Hammasini o'qilgan deb belgilash",
   "notif.notDelivered": "Telegramga yuborilmadi — botni bog'lang",
-  "notif.deliveryFailed": "Yetkazilmadi"
+  "notif.deliveryFailed": "Yetkazilmadi",
+  "ops.escalationStuck": "Eslatma ketmagan"
 }

@@ -107,13 +107,19 @@ export function Ops() {
                 <Badge>
                   {t("ops.dueNotSent")}: {data.followups.due_but_not_sent}
                 </Badge>
+                {/* Eslatma ketmagan kechikkan vazifa: beat o'chgan yoki
+                    tik xato bilan tushayotgan bo'lsa shu son o'sadi */}
+                <Badge>
+                  {t("ops.escalationStuck")}: {data.followups.escalation_stuck}
+                </Badge>
               </div>
               <p className="text-xs text-muted">
                 {t("ops.tickEvery", { n: data.followups.tick_every_seconds })} ·{" "}
                 {t("ops.intervals")}: {data.followups.intervals_days.join(" / ")}{" "}
                 {t("ops.days")}
               </p>
-              {data.followups.due_but_not_sent > 0 && (
+              {(data.followups.due_but_not_sent > 0 ||
+                data.followups.escalation_stuck > 0) && (
                 <p className="text-xs text-danger">{t("ops.beatWarning")}</p>
               )}
             </CardContent>

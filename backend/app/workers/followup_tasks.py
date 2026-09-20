@@ -30,6 +30,10 @@ _BATCH = 100
 # Celery `task_soft_time_limit` = 240s. Har savol DB yozuvi (tarmoq yo'q —
 # yetkazish outbox worker'ida), shuning uchun budjet keng, lekin cheksiz emas.
 _TIME_BUDGET_SECONDS = 180
+# Bir tikda nechta vazifa eskalatsiya qilinadi. Cheklov `escalated_at`
+# (0012) bilan XAVFSIZ: belgilangan qator keyingi so'rovga TUSHMAYDI,
+# ya'ni qolganlari keyingi tikda olinadi va starvation yo'q.
+_ESCALATE_BATCH = 200
 
 
 async def _tick_once(now: datetime | None = None) -> dict:
@@ -96,47 +100,61 @@ async def _escalate_overdue(now: datetime) -> dict:
     vazifalar eng ko'p e'tibor talab qiladi, chunki ularni kutayotgan
     aniq odam YO'Q.
 
-    `dedup_key` da vazifa + oluvchi bor, ya'ni har vazifa uchun har
-    xodimga BITTA eslatma ketadi. Kunlik takroriy eslatma ATAYLAB yo'q:
-    "har tikda yana bir xabar" holatida xodim ularni o'qishni to'xtatadi.
+    `escalated_at` (0012) — "xabar ketdi" holatining YAGONA manbasi.
+    Uni outbox `dedup_key` ida saqlash mumkin emas: outbox navbat, arxiv
+    emas, va tozalash kunida barcha eski vazifa qayta eskalatsiya qilardi.
+
+    Kunlik takroriy eslatma ATAYLAB yo'q: "har tikda yana bir xabar"
+    holatida xodim ularni o'qishni to'xtatadi va keyingi HAQIQIY eslatma
+    ham e'tiborsiz qolardi.
     """
     with_owner = ownerless = 0
-    async with AsyncSessionLocal() as db:
-        tasks = (
-            await db.execute(
-                select(FollowUpTask).where(
-                    FollowUpTask.flagged_for_staff.is_(True),
-                    FollowUpTask.stopped_at.is_(None),
-                    FollowUpTask.due_at.is_not(None),
-                    FollowUpTask.due_at < now,
-                )
-            )
-        ).scalars().all()
-        if not tasks:
-            return {"escalated": 0, "escalated_ownerless": 0}
 
-        # Rahbarlar FAQAT egasiz vazifa bo'lsa va FAQAT BIR MARTA olinadi.
-        heads: list[User] = []
-        if any(t.assigned_to is None for t in tasks):
-            heads = list(
-                (
-                    await db.execute(
-                        select(User).where(
-                            User.role == UserRole.DEPARTMENT_HEAD,
-                            User.is_active.is_(True),
-                        )
+    # Rahbarlar BIR MARTA olinadi va faqat kerak bo'lganda — har vazifa
+    # uchun qayta so'rash N+1 bo'lardi.
+    heads: list[User] | None = None
+
+    for _ in range(_ESCALATE_BATCH):
+        # Qator-ba-qator tranzaksiya: `notification_tasks` dagi bilan bir
+        # xil sabab — bitta xato yoki taskning o'ldirilishi boshqalarning
+        # natijasini bekor qilmasligi kerak. Bu yerda bu AYNIQSA muhim:
+        # `escalated_at` yozilmasa xabar qayta ketadi.
+        async with AsyncSessionLocal() as db:
+            task = (
+                await db.execute(
+                    select(FollowUpTask)
+                    .where(
+                        FollowUpTask.flagged_for_staff.is_(True),
+                        FollowUpTask.stopped_at.is_(None),
+                        FollowUpTask.escalated_at.is_(None),
+                        FollowUpTask.due_at.is_not(None),
+                        FollowUpTask.due_at < now,
                     )
-                ).scalars().all()
-            )
+                    .order_by(FollowUpTask.due_at)
+                    .limit(1)
+                    .with_for_update(skip_locked=True)
+                )
+            ).scalar_one_or_none()
+            if task is None:
+                break
 
-        for task in tasks:
             if task.assigned_to is not None:
                 owner = await db.get(User, task.assigned_to)
                 targets = [owner] if owner is not None else []
-                with_owner += 1 if targets else 0
             else:
+                if heads is None:
+                    heads = list(
+                        (
+                            await db.execute(
+                                select(User).where(
+                                    User.role == UserRole.DEPARTMENT_HEAD,
+                                    User.is_active.is_(True),
+                                )
+                            )
+                        ).scalars().all()
+                    )
                 targets = heads
-                ownerless += 1 if targets else 0
+
             for user in targets:
                 await outbox_service.enqueue(
                     db,
@@ -154,5 +172,24 @@ async def _escalate_overdue(now: datetime) -> dict:
                     },
                     language=user.language,
                 )
-        await db.commit()
+
+            # Oluvchi TOPILMASA ham belgilanadi: aks holda shu vazifa har
+            # tikda birinchi bo'lib olinib navbatni BLOKLARDI.
+            #
+            # Bunday vazifa jimgina yo'qolmaydi: u `ops/health` dagi
+            # `unassigned` sonida turadi (egasiz vazifa alohida
+            # hisoblanadi) va bu yerda ogohlantirish logga tushadi.
+            task.escalated_at = now
+            if targets:
+                if task.assigned_to is not None:
+                    with_owner += 1
+                else:
+                    ownerless += 1
+            else:
+                logger.warning(
+                    "kechikkan vazifa %s: oluvchi topilmadi (egasi yo'q, rahbar ham yo'q)",
+                    task.id,
+                )
+            await db.commit()
+
     return {"escalated": with_owner, "escalated_ownerless": ownerless}
