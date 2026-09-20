@@ -18,6 +18,37 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Xato matnini O'QILADIGAN holga keltiradi.
+ *
+ * FastAPI VALIDATSIYA xatosida (422) `detail` — OBYEKTLAR MASSIVI:
+ * `[{loc:["body","student_id_number"], msg:"Field required"}, ...]`.
+ * Ilgari kod `String(detail)` qilardi va foydalanuvchi `[object Object]`
+ * ni ko'rardi — qaysi maydon xato ekani HAM aytilmasdi. Bu ikkala
+ * ilovaning BARCHA formalariga tegishli edi (brauzer sinovida
+ * onboarding formasida aniqlandi).
+ *
+ * Maydon nomlari texnik (`student_id_number`) — FastAPI xabarlarini
+ * tarjima qilish bu yerning ishi emas, lekin QAYSI maydon ekani
+ * ko'rinishi `[object Object]` dan beqiyos yaxshi.
+ */
+function detailToText(detail: unknown): string {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    const parts = detail.map((e) => {
+      const item = e as { loc?: unknown; msg?: unknown };
+      const loc = Array.isArray(item.loc)
+        ? item.loc.filter((p) => p !== "body").join(".")
+        : "";
+      const msg = typeof item.msg === "string" ? item.msg : "";
+      return loc && msg ? `${loc}: ${msg}` : msg || loc;
+    });
+    const text = parts.filter(Boolean).join("; ");
+    if (text) return text;
+  }
+  return String(detail);
+}
+
 async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   const t = token.get();
@@ -32,11 +63,11 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   const ct = res.headers.get("content-type") ?? "";
   const payload = ct.includes("application/json") ? await res.json() : await res.text();
   if (!res.ok) {
-    const detail =
+    const raw =
       typeof payload === "object" && payload && "detail" in payload
-        ? String((payload as { detail: unknown }).detail)
-        : String(payload);
-    throw new ApiError(res.status, detail);
+        ? (payload as { detail: unknown }).detail
+        : payload;
+    throw new ApiError(res.status, detailToText(raw));
   }
   return payload as T;
 }

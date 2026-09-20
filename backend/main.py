@@ -1,14 +1,19 @@
 """FastAPI kirish nuqtasi."""
 from __future__ import annotations
 
+import html
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.v1.api import api_router
 from app.core.config import settings
+from app.core.i18n import normalize_lang, t
 from app.core.storage import ensure_bucket
 
 logging.basicConfig(
@@ -46,6 +51,65 @@ if settings.BACKEND_CORS_ORIGINS:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+# Korxona yo'lidagi xatolar BRAUZERGA HTML bo'lib qaytadi.
+#
+# Muvaffaqiyatli javob `Accept: text/html` bo'lsa sahifa chizadi, xato esa
+# JSON qaytarardi — ya'ni bekor qilingan havolani ochgan korxona xodimi
+# `{"detail":"..."}` degan blobni ko'rardi. Bu mahsulotning ENG TASHQI
+# yuzasi (brauzer sinovida aniqlandi).
+#
+# Faqat `/employer/` prefiksi: qolgan API mijozlari JSON kutadi.
+_EMPLOYER_PREFIX = f"{settings.API_V1_PREFIX}/employer/"
+
+_ERROR_PAGE = """<!doctype html>
+<html lang={lang}><head><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<meta name=robots content="noindex,nofollow">
+<title>{title}</title>
+<style>
+body{{margin:0;padding:48px 16px;font:15px/1.6 system-ui,sans-serif;
+color:#0f172a;background:#f8fafc;text-align:center}}
+main{{max-width:420px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;
+border-radius:12px;padding:28px}}
+h1{{font-size:18px;margin:0 0 10px}}
+p{{margin:0;color:#64748b;font-size:14px}}
+</style></head><body><main>
+<h1>{title}</h1>
+<p>{detail}</p>
+<p style="margin-top:10px">{help}</p>
+</main></body></html>
+"""
+
+
+@app.exception_handler(StarletteHTTPException)
+async def employer_html_errors(request: Request, exc: StarletteHTTPException):
+    """Korxona yo'lidagi xatolarni brauzer uchun HTML qilib qaytaradi."""
+    lang = normalize_lang(request.headers.get("accept-language"))
+    detail = str(exc.detail or "")
+
+    # `@kalit` — matn emas, tarjima kaliti (`outbox_service.render` bilan
+    # bir xil konvensiya). Tarjima HAR IKKI javob turi uchun qilinadi:
+    # busiz API mijozi `@employer.link_revoked` degan xom kalitni olardi.
+    if detail.startswith("@"):
+        detail = t(detail[1:], lang)
+        exc = StarletteHTTPException(status_code=exc.status_code, detail=detail)
+
+    wants_html = "text/html" in (request.headers.get("accept") or "")
+    if not (wants_html and request.url.path.startswith(_EMPLOYER_PREFIX)):
+        return await http_exception_handler(request, exc)
+
+    return HTMLResponse(
+        status_code=exc.status_code,
+        content=_ERROR_PAGE.format(
+            lang=lang.value.lower(),
+            title=html.escape(t("employer.error_title", lang)),
+            detail=html.escape(detail),
+            help=html.escape(t("employer.error_help", lang)),
+        ),
+        headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow"},
+    )
+
 
 app.include_router(api_router, prefix=settings.API_V1_PREFIX)
 

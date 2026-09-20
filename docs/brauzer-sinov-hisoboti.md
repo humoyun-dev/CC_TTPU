@@ -120,6 +120,81 @@ Bu bandlar hisobot yozilganda qaror talab qilardi. Ular
 | Sahifani ochish qoralama yaratadi | Web endi `GET` ishlatadi (yaratmaydi); bot `POST` da qoladi. Brauzerda tekshirildi: sahifa ochildi, **0 qator** yaratildi |
 | Yuridik nom ko'rinmaydi | Korxona qatorida chiziladi |
 
+## Ikkinchi aylana (2026-09-20, kechqurun)
+
+Birinchi aylanada sinalmagan oqimlar bosib chiqildi. **To'rtta nuqson
+topildi**, bittasi BLOKLOVCHI.
+
+### 1. Web orqali ro'yxatdan o'tgan talaba profilni TUGATA OLMASDI 🔴
+
+Onboarding formasi `employment_status` maydonini umuman yubormasdi (u
+so'rovnoma javobi — qaror K), backend esa uni MAJBURIY deb talab qiladi.
+Natija: har bir yangi talaba 422 olardi.
+
+**Nuqson YASHIRIN edi**, chunki UI xatoni `[object Object]` deb
+ko'rsatardi (pastdagi 2-band). Sabab ko'rinmagani uchun uni faqat
+oqimni oxirigacha bosib ko'rish bilan topish mumkin edi.
+
+Tuzatildi: formaga bandlik holati savoli qo'shildi (6 variant), va
+`EMPLOYED`/`SELF_EMPLOYED` da korxona+lavozim, `SEEKING` da "qanday ish
+izlayapsiz" maydonlari shartli chiqadi. Tekshirildi: yangi talaba
+onboardingni tugatdi va `employment_surveys` qatori `SEEKING` +
+`REGISTRATION` manbasi bilan yaratildi.
+
+### 2. Har qanday validatsiya xatosi `[object Object]` bo'lib chiqardi 🔴
+
+FastAPI 422 javobida `detail` — OBYEKTLAR MASSIVI
+(`[{loc:[...], msg:"Field required"}]`), UI esa `String(detail)` qilardi.
+Bu IKKALA ilovaning BARCHA formalariga tegishli edi: foydalanuvchi qaysi
+maydon xato ekanini bilmasdi.
+
+Tuzatildi: `detailToText()` massivni `"maydon: sabab"` ko'rinishiga
+o'giradi. Endi `employment_status: Field required` deb chiqadi.
+
+### 3. Korxona xatolari brauzerda XOM JSON ko'rsatardi 🟠
+
+Bekor qilingan havolani ochgan korxona xodimi
+`{"detail":"Havola bekor qilingan"}` degan blobni ko'rardi. Muvaffaqiyatli
+javob `Accept: text/html` bo'lsa sahifa chizardi — nomuvofiqlik faqat
+XATO yo'lida edi, ya'ni mahsulotning eng tashqi yuzasida.
+
+Tuzatildi: korxona yo'lidagi xatolar brauzer uchun HTML sahifa bo'lib
+qaytadi (`Accept-Language` bo'yicha tarjima bilan), API mijozlari uchun
+JSON o'zgarmaydi. Statuslar ham tekshirildi: bekor qilingan → **410**,
+mavjud bo'lmagan → **404**.
+
+### 4. Navbatga olingan talabaga xabar KETMASDI 🟠
+
+Yuborilganda ketgan xabar "Ko'rib chiqilgach xabar beramiz" deb VA'DA
+qiladi, lekin `staff_review` faqat `NEEDS_INFO` va `CLOSED` uchun xabar
+yuborardi. Ya'ni `ELIGIBLE_POOL` ga o'tgan talaba hech narsa olmasdi va
+xodim yozgan javob o'qilmasdan turardi.
+
+Tuzatildi: `notify.request_eligible` qo'shildi. `IN_REVIEW` ATAYLAB jim
+qoladi (oraliq holat) — brauzerda ikkisi ham tekshirildi.
+
+### Bu aylanada TASDIQLANGAN oqimlar
+
+- **Rozilikni bekor qilish** → nomzod korxona sahifasidan YO'QOLDI
+  (reja §10 mezoni), xodim panelida ham "0/1 rozilik".
+- **Dosye PDF** rozilik yo'qligida **409** bilan rad etdi: *"Hech bir
+  nomzodda kuchda rozilik yo'q (1 nomzod tekshirildi)"* — PII chiqmadi.
+- **Havola rotatsiyasi** → eski havola 410, yangisi TO'LIQ URL va
+  "nusxa olish" tugmasi bilan; kirish jurnali VIEW hodisalarini va
+  halol ogohlantirishni ko'rsatdi.
+- **Natija qaydi**: ikki qo'riqchi ishladi — *"bosqich o'tkazib
+  yuborilmoqda, SABAB majburiy"* va *"Boshlash sanasi kelajakda"*.
+  STARTED tanlanganda forma qo'shimcha maydonlarni O'ZI chiqardi.
+- **Hisobot** o'tkazib yuborilgan bosqichlarni 0 deb ko'rsatdi, "Ishni
+  boshladi" esa 1 — kogorta `status_events` dan hisoblanadi.
+- **Ariza ko'rib chiqish**: claim → javob → talaba javobni KO'RDI, ichki
+  izohni esa YO'Q (sxemada bunday maydon umuman yo'q).
+- **CSV eksportlar** (4 ta) BOM bilan ishlaydi. `requests.csv` yo'q va
+  bu TO'G'RI: UI uni taklif qilmaydi (`REPORTS_WITH_CSV` allow-list),
+  404 javobi esa mavjudlarini sanaydi.
+- **Ro'yxatdan o'tish**: register → pochta havolasi → tasdiqlash →
+  avtomatik kirish → onboarding.
+
 ## Ishlagan oqimlar (uchdan-uchiga)
 
 Korxona yaratish → ommaviy vakansiya → talaba lentasi (yopiq vakansiya

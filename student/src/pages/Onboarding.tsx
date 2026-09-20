@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, ApiError, type OnboardingBody } from "@/lib/api";
+import {
+  api,
+  ApiError,
+  EMPLOYMENT_STATUSES,
+  type OnboardingBody,
+} from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
@@ -19,6 +24,13 @@ export function Onboarding() {
     graduation_year: new Date().getFullYear() + 1,
     phone_number: "",
     bio: "",
+    // Standart "ish izlayapti": platformaning maqsadi shu va talaba
+    // boshqasini tanlashi mumkin. BOSH QOLDIRILMAYDI — backend majburiy
+    // deb talab qiladi va bo'sh qiymat 422 berardi.
+    employment_status: "SEEKING",
+    employment_company: "",
+    employment_position: "",
+    seeking_goal: "",
   });
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -112,6 +124,51 @@ export function Onboarding() {
               />
             </div>
           </div>
+          <div>
+            <Label>{t("onboarding.employmentStatus")}</Label>
+            <Select
+              value={f.employment_status}
+              onChange={(e) => set("employment_status", e.target.value)}
+            >
+              {EMPLOYMENT_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {t(`employment.${s}`)}
+                </option>
+              ))}
+            </Select>
+          </div>
+          {/* Bandlik holati SO'ROVNOMA javobi (qaror K): u muayyan sanadagi
+              holatni bildiradi va hisobotlarda shu asosda sanaladi. Shuning
+              uchun "ishlayapti" deganда QAYERDA ekani ham so'raladi — aks
+              holda hisobotda "band" deb turadi, lekin tasdiqlanmagan. */}
+          {(f.employment_status === "EMPLOYED" ||
+            f.employment_status === "SELF_EMPLOYED") && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>{t("onboarding.employmentCompany")}</Label>
+                <Input
+                  value={f.employment_company ?? ""}
+                  onChange={(e) => set("employment_company", e.target.value)}
+                />
+              </div>
+              <div>
+                <Label>{t("onboarding.employmentPosition")}</Label>
+                <Input
+                  value={f.employment_position ?? ""}
+                  onChange={(e) => set("employment_position", e.target.value)}
+                />
+              </div>
+            </div>
+          )}
+          {f.employment_status === "SEEKING" && (
+            <div>
+              <Label>{t("onboarding.seekingGoal")}</Label>
+              <Input
+                value={f.seeking_goal ?? ""}
+                onChange={(e) => set("seeking_goal", e.target.value)}
+              />
+            </div>
+          )}
           <div>
             <Label>{t("onboarding.phone")}</Label>
             <Input

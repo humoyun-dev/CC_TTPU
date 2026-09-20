@@ -153,5 +153,15 @@
   "doc.status.PENDING": "Checking",
   "doc.status.AI_VERIFIED": "Verified",
   "doc.status.NEEDS_REVIEW": "Manual review",
-  "doc.status.REJECTED": "Rejected"
+  "doc.status.REJECTED": "Rejected",
+  "onboarding.employmentStatus": "Your current employment status",
+  "onboarding.employmentCompany": "Company name",
+  "onboarding.employmentPosition": "Position",
+  "onboarding.seekingGoal": "What kind of work are you looking for?",
+  "employment.SEEKING": "Looking for work",
+  "employment.EMPLOYED": "Employed",
+  "employment.SELF_EMPLOYED": "Self-employed",
+  "employment.STUDYING": "Continuing studies",
+  "employment.NOT_SEEKING": "Not looking for work",
+  "employment.OTHER": "Other"
 }

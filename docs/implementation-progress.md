@@ -2470,6 +2470,26 @@ yo'qoladi (qaror BU).
 **2. Jadval tozalash.** `scripts/prune.py` — pastdagi runbook bo'limiga
 qarang. Quruq ish STANDART; `status_events` ataylab tozalanmaydi.
 
+### Ikkinchi brauzer sinovi (2026-09-20)
+
+Birinchi aylanada sinalmagan oqimlar bosildi. **To'rtta nuqson**, bittasi
+BLOKLOVCHI. Qarorlar: spec §4.17 (EU–FF). Hisobot:
+`docs/brauzer-sinov-hisoboti.md` ("Ikkinchi aylana").
+
+1. **Web orqali ro'yxatdan o'tgan talaba profilni TUGATA OLMASDI** 🔴 —
+   onboarding formasi `employment_status` ni yubormasdi.
+2. **Har qanday validatsiya xatosi `[object Object]`** 🔴 — bu aynan
+   1-nuqsonni yashirgan edi.
+3. **Korxona xatolari brauzerda xom JSON** 🟠.
+4. **Navbatga olingan talabaga xabar ketmasdi** 🟠 — holbuki xabar
+   "ko'rib chiqilgach aytamiz" deb va'da qiladi.
+
+Tasdiqlangan: rozilikni bekor qilish korxona sahifasidan nomzodni
+o'chiradi; dosye rozilik yo'qligida 409 beradi; havola rotatsiyasi eski
+havolani 410 qiladi; natija qaydidagi ikki qo'riqchi ishlaydi; hisobot
+o'tkazib yuborilgan bosqichni 0 deb ko'rsatadi; talaba xodimning ichki
+izohini ko'rmaydi; ro'yxatdan o'tish oqimi to'liq ishlaydi.
+
 ### Hali ochiq
 
 - **Reja §15 1-bandi** — push va PR. Ish `feature/employment-crm` da

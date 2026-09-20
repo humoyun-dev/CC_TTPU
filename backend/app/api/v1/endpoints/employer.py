@@ -74,7 +74,11 @@ DB = Annotated[AsyncSession, Depends(get_db)]
 UA = Annotated[str | None, Header(alias="User-Agent")]
 
 # Korxonaga ketadigan YAGONA rad etish matni. Sabab ajratilmaydi.
-_NOT_FOUND = "Topilmadi yoki ko'rish huquqi yo'q"
+#
+# `@` bilan boshlanadi: bu MATN emas, TARJIMA KALITI. Xato javobini
+# renderlaydigan handler (`main.py`) uni `Accept-Language` bo'yicha
+# tarjima qiladi — sahifaning qolgan qismi bilan BIR XIL tilda bo'lsin.
+_NOT_FOUND = "@employer.not_found"
 
 
 def _ip(request: Request) -> str | None:

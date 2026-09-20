@@ -153,5 +153,15 @@
   "doc.status.PENDING": "Tekshirilmoqda",
   "doc.status.AI_VERIFIED": "Tasdiqlandi",
   "doc.status.NEEDS_REVIEW": "Qo'lda ko'riladi",
-  "doc.status.REJECTED": "Rad etildi"
+  "doc.status.REJECTED": "Rad etildi",
+  "onboarding.employmentStatus": "Hozirgi bandlik holatingiz",
+  "onboarding.employmentCompany": "Korxona nomi",
+  "onboarding.employmentPosition": "Lavozim",
+  "onboarding.seekingGoal": "Qanday ish izlayapsiz?",
+  "employment.SEEKING": "Ish izlayapman",
+  "employment.EMPLOYED": "Ishlayapman",
+  "employment.SELF_EMPLOYED": "O'z ishim bor",
+  "employment.STUDYING": "O'qishni davom ettiraman",
+  "employment.NOT_SEEKING": "Ish izlamayapman",
+  "employment.OTHER": "Boshqa"
 }

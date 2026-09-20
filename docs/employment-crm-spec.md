@@ -525,6 +525,25 @@ qolib ketardi.
 
 ---
 
+### 4.17. Ikkinchi brauzer sinovida qotirilgan (2026-09-20)
+
+| # | Qaror | Qanday xavfni yopadi |
+|---|---|---|
+| **EU** | Onboarding formasi `employment_status` ni SO'RAYDI (6 variant) | Backend uni MAJBURIY deb talab qiladi (so'rovnoma javobi — qaror K), forma esa yubormasdi: HAR BIR yangi talaba 422 olardi va profilni tugata olmasdi. Web orqali ro'yxatdan o'tish BLOKLANGAN edi |
+| **EV** | `EMPLOYED`/`SELF_EMPLOYED` da korxona+lavozim, `SEEKING` da maqsad SHARTLI so'raladi | "Band" deb belgilangan, lekin qayerda ishlayotgani yozilmagan talaba hisobotda tasdiqlanmagan bandlik bo'lib turardi |
+| **EW** | Standart holat — `SEEKING` | Platformaning maqsadi shu; bo'sh qoldirilsa 422 qaytardi. Talaba boshqasini tanlashi mumkin |
+| **EX** | `detailToText()` — 422 javobidagi OBYEKTLAR MASSIVINI o'qiladigan matnga o'giradi | FastAPI validatsiya xatosida `detail` massiv bo'ladi; `String(detail)` esa `[object Object]` beradi. Bu IKKALA ilovaning BARCHA formalariga tegishli edi va aynan shu EU nuqsonini YASHIRGAN edi |
+| **EY** | Maydon nomlari texnik holda ko'rsatiladi (`employment_status: Field required`) | FastAPI xabarlarini tarjima qilish bu qatlamning ishi emas, lekin QAYSI maydon ekani ko'rinishi `[object Object]` dan beqiyos yaxshi |
+| **EZ** | Korxona yo'lidagi xatolar brauzer uchun HTML sahifa bo'lib qaytadi | Muvaffaqiyatli javob `Accept: text/html` da sahifa chizardi, xato esa JSON — ya'ni bekor qilingan havolani ochgan korxona xodimi `{"detail":...}` blobini ko'rardi. Bu mahsulotning ENG TASHQI yuzasi |
+| **FA** | Handler FAQAT `/employer/` prefiksiga tegishli | Talaba/xodim ilovasi `Accept` da `text/html` ham yuboradi — butun API'ga qo'llasak, UI xato javobini JSON sifatida o'qiy olmasdi |
+| **FB** | Xato matni HAR IKKI javob turi uchun tarjima qilinadi (`@kalit`) | Faqat HTML uchun tarjima qilinganda API mijozi xom `@employer.link_revoked` kalitini olardi — men kiritgan regressiya, darhol tutildi |
+| **FC** | `ELIGIBLE_POOL` ga o'tishda talaba XABAR OLADI | Yuborilgan xabar "Ko'rib chiqilgach xabar beramiz" deb VA'DA qiladi; ilgari faqat `NEEDS_INFO` va `CLOSED` xabar yuborardi, ya'ni navbatga olingan talaba hech narsa olmasdi va xodim yozgan javob o'qilmasdan turardi |
+| **FD** | `IN_REVIEW` ATAYLAB jim qoladi | Oraliq holat, talabadan harakat talab qilmaydi; har o'tishda xabar yuborish navbatni shovqinga aylantirardi |
+| **FE** | Qo'riqchilar ILOVAGA bog'lanadi (`apps: ["student"]`) | `OnboardingBody` faqat talaba ilovasida bor; ilovaga bog'lanmasa qo'riqchi adminda yolg'on yiqilardi. Sanoq ham o'tkazib yuborilganlarni hisoblamaydi |
+| **FF** | Sxema tomonini BACKEND testi, forma tomonini JS QO'RIQCHISI tekshiradi | Backend konteyneri frontend manbasini ko'rmaydi (`/student` yo'q). Ikki yarim bir-birini qoplaydi: sxemaga yangi majburiy maydon qo'shilsa Python testi, formadan tushib qolsa JS qo'riqchisi yiqiladi |
+
+---
+
 ---
 
 ---

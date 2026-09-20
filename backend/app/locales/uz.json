@@ -178,5 +178,12 @@
   "followup.stage.INTERVIEW": "suhbat",
   "followup.stage.OFFER": "ish taklifi",
   "followup.stage.START": "ishni boshlash",
-  "followup.stage.DONE": "yakunlandi"
+  "followup.stage.DONE": "yakunlandi",
+  "employer.link_revoked": "Bu havola bekor qilingan.",
+  "employer.link_expired": "Bu havolaning muddati tugagan.",
+  "employer.not_found": "Topilmadi yoki ko'rish huquqi yo'q.",
+  "employer.error_help": "Yangi havola olish uchun bandlik markaziga murojaat qiling.",
+  "employer.error_title": "Havola ishlamaydi",
+  "employer.link_not_found": "Bunday havola topilmadi.",
+  "notify.request_eligible": "✅ Arizangiz ({type}) navbatga olindi. Mos taklif chiqsa xabar beramiz — javobni tizimda ko'rishingiz mumkin."
 }
