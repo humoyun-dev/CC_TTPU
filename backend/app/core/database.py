@@ -24,6 +24,20 @@ engine = create_async_engine(
     # qayta urinadi. Osilib qolgan so'rov esa ishchini abadiy band qiladi.
     pool_timeout=settings.DB_POOL_TIMEOUT,
     pool_recycle=settings.DB_POOL_RECYCLE,
+    # Tashlab ketilgan tranzaksiyani PostgreSQL o'zi uzadi.
+    #
+    # Busiz: o'ldirilgan celery taski (`SoftTimeLimitExceeded`)
+    # tranzaksiyani ochiq qoldirsa, uning `FOR UPDATE` qulflari
+    # saqlanib qoladi va o'sha qatorga tegadigan HAR KIM kutadi —
+    # sinovda bu 42 daqiqa davom etdi va migratsiyani ham blokladi.
+    connect_args={
+        "server_settings": {
+            "idle_in_transaction_session_timeout": str(settings.DB_IDLE_TX_TIMEOUT_MS),
+            # So'rovni kim yuborganini `pg_stat_activity` da ko'rish uchun.
+            # Bloklanish tahlilida "qaysi jarayon?" birinchi savol bo'ladi.
+            "application_name": f"ttpu-{settings.ENVIRONMENT}",
+        }
+    },
     echo=settings.ENVIRONMENT == "development",
 )
 

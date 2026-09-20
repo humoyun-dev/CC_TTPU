@@ -142,6 +142,18 @@ class Settings(BaseSettings):
     # faqat kontekst almashtirishni ko'paytiradi.
     THREADPOOL_SIZE: int = 64
 
+    # TASHLAB KETILGAN tranzaksiya qancha vaqt ushlab turishi mumkin (ms).
+    #
+    # SINOVDA SODIR BO'LDI: celery taski `SoftTimeLimitExceeded` bilan
+    # o'ldirildi va uning tranzaksiyasi OCHIQ qoldi. `SELECT ... FOR
+    # UPDATE` qulflari saqlanib qolgani uchun 42 DAQIQA davomida butun
+    # tizim shu bitta qatorni kutdi — API, worker va migratsiya ham.
+    #
+    # PostgreSQL bunday sessiyani O'ZI uzadi. 60 s: eng uzun oddiy
+    # tranzaksiyadan ancha katta, lekin "hamma kutib qoldi" holatidan
+    # ancha kichik.
+    DB_IDLE_TX_TIMEOUT_MS: int = 60_000
+
     @property
     def followup_intervals(self) -> list[int]:
         """`"2,5,7"` -> `[2, 5, 7]`. Buzuq qiymatda standartga QAYTADI.

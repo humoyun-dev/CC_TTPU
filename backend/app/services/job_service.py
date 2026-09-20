@@ -14,6 +14,7 @@ from sqlalchemy.orm import selectinload
 
 from app.ai_pipeline.factory import get_ai_provider
 from app.ai_pipeline.pii_masker import mask_job_context
+from app.core import audit
 from app.core.permissions import Perm, has_perm
 from app.models.application import Application
 from app.models.catalog import CatalogItem
@@ -387,6 +388,38 @@ async def apply(db: AsyncSession, viewer: User, student: Student, job_id) -> App
         )
     ).scalar_one_or_none()
     if existing is not None:
+        if (
+            existing.candidacy_status is CandidacyStatus.INTERNAL
+            and existing.invited_at is None
+        ):
+            # ICHKI nomzodlikni TALABANING O'Z arizasi bilan BIRLASHTIRAMIZ.
+            #
+            # QABUL SINOVIDA TOPILGAN: AI saralashi talabani tanlagan bo'lsa,
+            # uning o'zi shu vakansiyaga ariza topshira olmasdi — "siz
+            # allaqachon ariza topshirgansiz" degan 409 olardi. Ikki jihatdan
+            # noto'g'ri:
+            #
+            #   1. YOLG'ON: talaba hech qanday ariza topshirmagan. `INTERNAL`
+            #      — bu XODIMNING ichki tayyorgarligi;
+            #   2. OSHKORA: `INTERNAL` ning butun maqsadi — talaba bilmasligi
+            #      (reja §3, §8). Xabar esa aynan shuni aytib qo'yardi.
+            #
+            # Mavjud qator SAQLANADI: unda AI bahosi va sabablari bor, yangi
+            # qator yaratish ularni yo'qotardi.
+            existing.candidacy_status = CandidacyStatus.INVITED
+            existing.invited_at = datetime.now(UTC)
+            # Hodisa YOZILADI: voronka hisoboti bosqichlarni `status_events`
+            # dan sanaydi (joriy holatdan emas), ya'ni busiz bu talaba
+            # "taklif qilingan" kogortasiga umuman tushmasdi.
+            audit.status_event(
+                db, entity_type="application", entity_id=existing.id,
+                old_status=CandidacyStatus.INTERNAL.value,
+                new_status=CandidacyStatus.INVITED.value,
+                source="web", reason="talaba o'zi ariza topshirdi",
+            )
+            await db.flush()
+            await db.refresh(existing)
+            return existing
         raise HTTPException(status_code=409, detail="Siz bu vakansiyaga allaqachon ariza topshirgansiz")
     # INVARIANT: `invited_at IS NOT NULL` <=> talaba bu nomzodlikdan XABARDOR.
     # Talaba o'zi ariza topshirganda u, tabiiyki, xabardor — shuning uchun vaqt

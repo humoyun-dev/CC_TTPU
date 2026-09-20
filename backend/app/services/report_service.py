@@ -35,8 +35,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.application import Application
 from app.models.catalog import CatalogItem
-from app.models.company import Company
+from app.models.company import Company, EmployerAccessLog
 from app.models.enums import (
+    AccessAction,
     CandidacyStatus,
     RequestStatus,
     SurveySource,
@@ -44,6 +45,7 @@ from app.models.enums import (
 from app.models.event import StatusEvent
 from app.models.job import Job
 from app.models.placement import (
+    ConsentRecord,
     CandidateList,
     CandidateListMember,
     EmploymentRequest,
@@ -619,4 +621,218 @@ async def unique_counts(
         "unique_students_invited": uniq_students_invited,
         "start_events": start_events,
         "unique_students_started": uniq_students_started,
+    }
+
+
+# ── 7. Pilot ko'rsatkichlari (12 haftalik reja, 1-bosqich) ────────────────
+#
+# Reja "boshlang'ich ko'rsatkichlarni o'lchash"ni talab qiladi va qabul
+# mezoni aniq: "Hisobotdagi HAR RAQAM boshlang'ich yozuvlarga bog'langan;
+# NOMA'LUM natijalar alohida".
+#
+# Shuning uchun bu yerdagi har o'lchov:
+#   - qaysi jadval va ustundan olinganini javobning o'zida aytadi (`manba`),
+#   - o'lchab bo'lmagan qatorlarni ALOHIDA sanaydi ("noma'lum"),
+#   - bo'sh to'plamda 0 emas, `None` qaytaradi (qoida 2).
+
+async def _shortlist_latency(db: AsyncSession, start, end) -> dict:
+    """Vakansiya yaratilganidan BIRINCHI saralashgacha o'tgan vaqt.
+
+    Manba: `jobs.created_at` -> o'sha vakansiyadagi eng erta
+    `applications.ai_shortlisted_at`.
+
+    NEGA `created_at`, `published_at` EMAS: koordinatorning ishi vakansiya
+    tizimga kirgan paytdan boshlanadi. E'lon qilish esa saralashdan KEYIN
+    bo'lishi ham mumkin.
+
+    Saralanmagan vakansiyalar o'rtachaga KIRMAYDI — ular "noma'lum" deb
+    alohida sanaladi. Aks holda ular 0 bo'lib o'rtachani pastga tortardi
+    yoki cheksiz bo'lib yuqoriga.
+    """
+    first_shortlist = (
+        select(
+            Application.job_id.label("job_id"),
+            func.min(Application.ai_shortlisted_at).label("first_at"),
+        )
+        .where(Application.ai_shortlisted_at.is_not(None))
+        .group_by(Application.job_id)
+        .subquery()
+    )
+    q = _within(
+        select(
+            func.count().label("total"),
+            func.count(first_shortlist.c.first_at).label("measured"),
+            func.percentile_cont(0.5)
+            .within_group(
+                func.extract("epoch", first_shortlist.c.first_at - Job.created_at)
+            )
+            .label("median_seconds"),
+            func.percentile_cont(0.9)
+            .within_group(
+                func.extract("epoch", first_shortlist.c.first_at - Job.created_at)
+            )
+            .label("p90_seconds"),
+        ).select_from(Job).outerjoin(first_shortlist, first_shortlist.c.job_id == Job.id),
+        Job.created_at,
+        start,
+        end,
+    )
+    row = (await db.execute(q)).one()
+    to_hours = lambda v: round(float(v) / 3600, 2) if v is not None else None  # noqa: E731
+    return {
+        "manba": "jobs.created_at -> min(applications.ai_shortlisted_at)",
+        "vakansiyalar": row.total,
+        "o_lchangan": row.measured,
+        "noma_lum": row.total - row.measured,
+        "mediana_soat": to_hours(row.median_seconds),
+        "p90_soat": to_hours(row.p90_seconds),
+    }
+
+
+async def _employer_feedback(db: AsyncSession, start, end) -> dict:
+    """Korxonaga TAQDIM ETILGAN nomzodlardan nechtasida fikr qayd etilgan.
+
+    "Fikr" ikki manbadan biri:
+      - nomzodlik SHARED dan KEYINGI bosqichga o'tgan (`status_events`);
+      - korxona havolada "qiziqish" bosqan (`employer_access_logs`,
+        `action = INTEREST`).
+
+    Ikkalasi ALOHIDA ham ko'rsatiladi: birinchisi koordinator qo'li bilan,
+    ikkinchisi korxonaning o'z amali. Ular bir xil emas va aralashtirilsa
+    "korxona javob berdimi?" degan savolga javob yo'qoladi.
+    """
+    shared = _within(
+        select(Application.id, Application.student_id).where(_reached(CandidacyStatus.SHARED)),
+        Application.shared_at,
+        start,
+        end,
+    ).subquery()
+
+    after_shared = exists(
+        select(StatusEvent.id).where(
+            StatusEvent.entity_type == "application",
+            StatusEvent.entity_id == shared.c.id,
+            StatusEvent.new_status.in_(
+                [
+                    CandidacyStatus.INTERVIEW.value,
+                    CandidacyStatus.OFFERED.value,
+                    CandidacyStatus.STARTED.value,
+                    CandidacyStatus.REJECTED.value,
+                    CandidacyStatus.WITHDRAWN.value,
+                ]
+            ),
+        )
+    )
+    interest = exists(
+        select(EmployerAccessLog.id).where(
+            EmployerAccessLog.action == AccessAction.INTEREST,
+            EmployerAccessLog.target_id == func.cast(shared.c.student_id, String),
+        )
+    )
+    row = (
+        await db.execute(
+            select(
+                func.count().label("shared"),
+                func.count().filter(after_shared).label("stage_moved"),
+                func.count().filter(interest).label("interest_clicked"),
+                func.count().filter(after_shared | interest).label("any_feedback"),
+            ).select_from(shared)
+        )
+    ).one()
+    return {
+        "manba": "status_events (SHARED dan keyingi bosqich) + employer_access_logs (INTEREST)",
+        "taqdim_etilgan": row.shared,
+        "bosqich_o_zgargan": row.stage_moved,
+        "qiziqish_bosilgan": row.interest_clicked,
+        "fikr_bor": row.any_feedback,
+        "foiz": _pct(row.any_feedback, row.shared),
+    }
+
+
+async def _consent_integrity(db: AsyncSession, start, end) -> dict:
+    """ROZILIKSIZ hujjat ochilishi — nol bo'lishi SHART.
+
+    Har MUVAFFAQIYATLI yuklab olish (`outcome IS NULL`) uchun tekshiriladi:
+    o'sha hujjat ID'si biror KUCHDAGI rozilikning `allowed_document_ids`
+    ro'yxatida bormi.
+
+    Rad etilgan urinishlar ham sanaladi — ular qo'riqchi ISHLAYOTGANINING
+    dalili. Nol rad etish "hammasi joyida" degani emas: hech kim
+    urinmagan bo'lishi ham mumkin.
+    """
+    ok_downloads = select(func.count()).select_from(EmployerAccessLog).where(
+        EmployerAccessLog.action == AccessAction.DOWNLOAD,
+        EmployerAccessLog.outcome.is_(None),
+    )
+    # `allowed_document_ids` — JSONB MASSIV (PG massiv emas), shuning uchun
+    # tegishlilik `@>` bilan tekshiriladi: ro'yxat shu ID'ni o'z ichiga
+    # oladimi. `target_id` matn ustuni, `jsonb_build_array` uni solishtirsa
+    # bo'ladigan JSONB qiymatga o'giradi.
+    covered = exists(
+        select(ConsentRecord.id).where(
+            ConsentRecord.allowed_document_ids.op("@>")(
+                func.jsonb_build_array(EmployerAccessLog.target_id)
+            )
+        )
+    )
+    total = (await db.execute(_within(ok_downloads, EmployerAccessLog.created_at, start, end))).scalar_one()
+    uncovered = (
+        await db.execute(
+            _within(
+                select(func.count())
+                .select_from(EmployerAccessLog)
+                .where(
+                    EmployerAccessLog.action == AccessAction.DOWNLOAD,
+                    EmployerAccessLog.outcome.is_(None),
+                    ~covered,
+                ),
+                EmployerAccessLog.created_at,
+                start,
+                end,
+            )
+        )
+    ).scalar_one()
+    denied = dict(
+        (
+            await db.execute(
+                _within(
+                    select(EmployerAccessLog.outcome, func.count())
+                    .where(
+                        EmployerAccessLog.action == AccessAction.DOWNLOAD,
+                        EmployerAccessLog.outcome.is_not(None),
+                    )
+                    .group_by(EmployerAccessLog.outcome),
+                    EmployerAccessLog.created_at,
+                    start,
+                    end,
+                )
+            )
+        ).all()
+    )
+    return {
+        "manba": "employer_access_logs (DOWNLOAD) x consent_records.allowed_document_ids",
+        "muvaffaqiyatli_ochilish": total,
+        "roziliksiz_ochilish": uncovered,
+        "rad_etilgan": denied,
+    }
+
+
+async def pilot_report(
+    db: AsyncSession, *, date_from: date | None = None, date_to: date | None = None
+) -> dict:
+    """Pilot ko'rsatkichlari — BOSHLANG'ICH o'lchov va keyingi taqqoslash.
+
+    Bir xil funksiya ikki maqsadga xizmat qiladi: pilot boshlanishidan
+    oldin chaqirilsa "boshlang'ich", keyin chaqirilsa "joriy" holat.
+    Taqqoslash shu sababli ADOLATLI bo'ladi — ikki xil hisoblash usuli
+    emas, bitta usul ikki sanada.
+    """
+    start, end = _range(date_from, date_to)
+    return {
+        "oraliq": {"dan": date_from.isoformat() if date_from else None,
+                   "gacha": date_to.isoformat() if date_to else None},
+        "saralash_vaqti": await _shortlist_latency(db, start, end),
+        "korxona_fikri": await _employer_feedback(db, start, end),
+        "rozilik_yaxlitligi": await _consent_integrity(db, start, end),
+        "voronka": await funnel_report(db, date_from=date_from, date_to=date_to),
     }

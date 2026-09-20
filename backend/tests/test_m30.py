@@ -1,0 +1,363 @@
+"""Qabul sinovida (pilot 1-bosqich) topilgan nuqsonlar.
+
+    docker compose run --rm api pytest -q tests/test_m30.py
+
+Reja 1-bosqichi zanjirni "talaba -> ariza -> SARALASH -> rozilik ->
+korxona -> natija" deb belgilaydi. Saralash bosqichi `scripts/pilot.py`
+ga qo'shilgach, uning talaba yo'li bilan KESISHGAN joyida nuqson chiqdi.
+"""
+from __future__ import annotations
+
+import os
+import sys
+import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://ttpu:ttpu_secret@db:5432/ttpu_placement")
+os.environ.setdefault("JWT_SECRET_KEY", "test-secret-test-secret-test-secret-32")
+os.environ.setdefault("TELEGRAM_BOT_TOKEN", "test:token")
+os.environ.setdefault("GEMINI_API_KEY", "test")
+os.environ["ENVIRONMENT"] = "staging"
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import pytest  # noqa: E402
+from sqlalchemy import select, text  # noqa: E402
+
+from _helpers import program_id  # noqa: E402
+from app.core import tokens  # noqa: E402
+from app.core.database import AsyncSessionLocal  # noqa: E402
+from app.models.application import Application  # noqa: E402
+from app.models.company import Company  # noqa: E402
+from app.models.enums import (  # noqa: E402
+    CandidacyStatus,
+    EmploymentStatus,
+    JobStatus,
+    UserRole,
+    Visibility,
+)
+from app.models.event import StatusEvent  # noqa: E402
+from app.models.job import Job  # noqa: E402
+from app.models.user import User  # noqa: E402
+from app.schemas.student import StudentOnboarding  # noqa: E402
+from app.services import job_service, student_service  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+async def _dispose():
+    yield
+    from app.core.database import engine
+
+    await engine.dispose()
+    if tokens._client_singleton is not None:
+        await tokens._client_singleton.aclose()
+        tokens._client_singleton = None
+
+
+async def _world(tag: str, status: CandidacyStatus | None):
+    """Ommaviy vakansiya + talaba (+ ixtiyoriy mavjud nomzodlik)."""
+    async with AsyncSessionLocal() as db:
+        officer = User(
+            corporate_email=f"m30.o.{tag}@turin.uz", email_verified=True,
+            role=UserRole.PLACEMENT_OFFICER,
+        )
+        su = User(corporate_email=f"m30.s.{tag}@turin.uz", email_verified=True)
+        db.add_all([officer, su])
+        await db.flush()
+        st = await student_service.onboard(
+            db, su,
+            StudentOnboarding(
+                student_id_number=f"M30{tag}", first_name="A", last_name="B",
+                program_id=await program_id(db), current_gpa=3.6,
+                graduation_year=2027, employment_status=EmploymentStatus.SEEKING,
+            ),
+        )
+        co = Company(name=f"M30 korxona {tag}", created_by=officer.id)
+        db.add(co)
+        await db.flush()
+        job = Job(
+            created_by=officer.id, company_id=co.id, company_name=co.name,
+            title=f"M30 vakansiya {tag}", description="tavsif",
+            target_program_id=await program_id(db),
+            visibility=Visibility.PUBLIC, status=JobStatus.ACTIVE,
+        )
+        db.add(job)
+        await db.flush()
+        if status is not None:
+            db.add(
+                Application(
+                    job_id=job.id, student_id=st.id, candidacy_status=status,
+                    # AI saralashi qo'ygan baho — u YO'QOLMASLIGI kerak.
+                    match_score=91.5, ai_reasoning="Python bo'yicha kuchli",
+                    ai_shortlisted_at=datetime.now(UTC),
+                    invited_at=(
+                        None if status is CandidacyStatus.INTERNAL
+                        else datetime.now(UTC)
+                    ),
+                )
+            )
+        await db.commit()
+        return {"user_id": su.id, "student_id": st.id, "job_id": job.id}
+
+
+async def _purge(tag: str) -> None:
+    async with AsyncSessionLocal() as db:
+        for q in (
+            "DELETE FROM status_events WHERE entity_id IN (SELECT id FROM"
+            " applications WHERE job_id IN (SELECT id FROM jobs WHERE title LIKE :p))",
+            "DELETE FROM applications WHERE job_id IN (SELECT id FROM jobs"
+            " WHERE title LIKE :p)",
+            "DELETE FROM jobs WHERE title LIKE :p",
+            "DELETE FROM companies WHERE name LIKE :p",
+            "DELETE FROM employment_surveys WHERE student_id IN (SELECT id FROM"
+            " students WHERE user_id IN (SELECT id FROM users WHERE"
+            " corporate_email LIKE :u))",
+            "DELETE FROM students WHERE user_id IN (SELECT id FROM users WHERE"
+            " corporate_email LIKE :u)",
+            "DELETE FROM users WHERE corporate_email LIKE :u",
+        ):
+            await db.execute(text(q), {"p": f"%{tag}", "u": f"%{tag}@turin.uz"})
+        await db.commit()
+
+
+@pytest.mark.asyncio
+async def test_student_can_apply_to_a_job_they_were_internally_shortlisted_for() -> None:
+    """AI saralagan talaba O'ZI ham ariza topshira oladi.
+
+    QABUL SINOVIDA TOPILGAN: `apply` har qanday mavjud qatorni "siz
+    allaqachon ariza topshirgansiz" deb 409 qilardi — `INTERNAL` ni ham.
+    Ikki jihatdan noto'g'ri:
+
+      1. YOLG'ON: talaba hech narsa topshirmagan, `INTERNAL` — xodimning
+         ichki tayyorgarligi;
+      2. OSHKORA: `INTERNAL` ning maqsadi — talaba BILMASLIGI (reja §3,
+         §8), xabar esa aynan shuni aytib qo'yardi.
+
+    Mavjud qator SAQLANADI: unda AI bahosi bor va yangi qator uni
+    yo'qotardi.
+    """
+    tag = uuid.uuid4().hex[:8]
+    try:
+        w = await _world(tag, CandidacyStatus.INTERNAL)
+        async with AsyncSessionLocal() as db:
+            user = await db.get(User, w["user_id"])
+            student = await student_service.get_by_user(db, w["user_id"])
+            app_row = await job_service.apply(db, user, student, w["job_id"])
+            await db.commit()
+
+            assert app_row.candidacy_status is CandidacyStatus.INVITED
+            assert app_row.invited_at is not None, "talaba xabardor deb belgilanmadi"
+            assert app_row.match_score == 91.5, "AI bahosi yo'qoldi"
+            assert app_row.ai_reasoning, "AI sababi yo'qoldi"
+
+        async with AsyncSessionLocal() as db:
+            rows = list(
+                (
+                    await db.execute(
+                        select(Application).where(Application.job_id == w["job_id"])
+                    )
+                ).scalars()
+            )
+            assert len(rows) == 1, "dublikat nomzodlik yaratildi"
+
+            events = list(
+                (
+                    await db.execute(
+                        select(StatusEvent).where(StatusEvent.entity_id == rows[0].id)
+                    )
+                ).scalars()
+            )
+            # Voronka hisoboti bosqichlarni `status_events` dan sanaydi
+            # (joriy holatdan emas) — hodisasiz bu talaba "taklif qilingan"
+            # kogortasiga umuman tushmasdi.
+            assert any(
+                e.new_status == CandidacyStatus.INVITED.value for e in events
+            ), "INVITED hodisasi yozilmadi — voronkada ko'rinmaydi"
+    finally:
+        await _purge(tag)
+
+
+@pytest.mark.asyncio
+async def test_student_who_already_knows_still_gets_409() -> None:
+    """Talaba XABARDOR bo'lgan nomzodlikda takroriy ariza — 409.
+
+    `INVITED` da talabaga taklif yuborilgan, ya'ni "allaqachon ariza
+    topshirgansiz" xabari TO'G'RI va hech narsani oshkor qilmaydi.
+    """
+    from fastapi import HTTPException
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        w = await _world(tag, CandidacyStatus.INVITED)
+        async with AsyncSessionLocal() as db:
+            user = await db.get(User, w["user_id"])
+            student = await student_service.get_by_user(db, w["user_id"])
+            with pytest.raises(HTTPException) as e:
+                await job_service.apply(db, user, student, w["job_id"])
+            assert e.value.status_code == 409
+    finally:
+        await _purge(tag)
+
+
+@pytest.mark.asyncio
+async def test_first_application_still_creates_a_row() -> None:
+    """Nomzodligi yo'q talaba uchun oqim o'zgarmagan."""
+    tag = uuid.uuid4().hex[:8]
+    try:
+        w = await _world(tag, None)
+        async with AsyncSessionLocal() as db:
+            user = await db.get(User, w["user_id"])
+            student = await student_service.get_by_user(db, w["user_id"])
+            app_row = await job_service.apply(db, user, student, w["job_id"])
+            await db.commit()
+            assert app_row.candidacy_status is CandidacyStatus.INVITED
+            assert app_row.invited_at is not None
+    finally:
+        await _purge(tag)
+
+
+# ── Pilot ko'rsatkichlari: har raqam manbaga bog'langanmi ───────────────
+
+@pytest.mark.asyncio
+async def test_pilot_report_counts_are_traceable() -> None:
+    """Uch o'lchov ham aniq yozuvlardan hisoblanadi.
+
+    Reja qabul mezoni: "hisobotdagi HAR RAQAM boshlang'ich yozuvlarga
+    bog'langan; NOMA'LUM natijalar alohida". Shuning uchun test bilib
+    turib IKKI xil vakansiya yaratadi — saralangani va saralanmagani — va
+    ikkinchisi o'rtachaga KIRMASLIGINI tekshiradi.
+    """
+    from app.services import report_service
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        w = await _world(tag, None)
+        async with AsyncSessionLocal() as db:
+            job = await db.get(Job, w["job_id"])
+            officer_id = job.created_by
+
+            # (a) SARALANGAN vakansiya — kechikish o'lchanadi.
+            db.add(
+                Application(
+                    job_id=job.id, student_id=w["student_id"],
+                    candidacy_status=CandidacyStatus.SHARED,
+                    ai_shortlisted_at=job.created_at + timedelta(hours=2),
+                    shared_at=datetime.now(UTC),
+                )
+            )
+            # (b) SARALANMAGAN vakansiya — "noma'lum" bo'lib sanaladi.
+            db.add(
+                Job(
+                    created_by=officer_id, company_id=job.company_id,
+                    company_name=job.company_name,
+                    title=f"M30 saralanmagan {tag}", description="tavsif",
+                    target_program_id=job.target_program_id,
+                    visibility=Visibility.PUBLIC, status=JobStatus.ACTIVE,
+                )
+            )
+            await db.commit()
+
+        async with AsyncSessionLocal() as db:
+            cand = (
+                await db.execute(
+                    select(Application).where(Application.job_id == w["job_id"])
+                )
+            ).scalar_one()
+            # Korxona fikri: SHARED dan KEYINGI bosqich hodisasi.
+            db.add(
+                StatusEvent(
+                    entity_type="application", entity_id=cand.id,
+                    old_status=CandidacyStatus.SHARED.value,
+                    new_status=CandidacyStatus.INTERVIEW.value, source="web",
+                )
+            )
+            # `_reached(SHARED)` ham hodisaga qaraydi.
+            db.add(
+                StatusEvent(
+                    entity_type="application", entity_id=cand.id,
+                    old_status=CandidacyStatus.CONSENTED.value,
+                    new_status=CandidacyStatus.SHARED.value, source="web",
+                )
+            )
+            await db.commit()
+
+        async with AsyncSessionLocal() as db:
+            rep = await report_service.pilot_report(db)
+
+        s = rep["saralash_vaqti"]
+        assert s["o_lchangan"] >= 1
+        assert s["noma_lum"] >= 1, "saralanmagan vakansiya alohida sanalmadi"
+        assert s["mediana_soat"] is not None
+
+        f = rep["korxona_fikri"]
+        assert f["taqdim_etilgan"] >= 1
+        assert f["bosqich_o_zgargan"] >= 1, "SHARED dan keyingi bosqich sanalmadi"
+
+        c = rep["rozilik_yaxlitligi"]
+        assert c["roziliksiz_ochilish"] == 0
+        assert "consent_records" in c["manba"]
+    finally:
+        await _purge(tag)
+
+
+@pytest.mark.asyncio
+async def test_pilot_report_flags_a_download_without_consent() -> None:
+    """Rozilik qoplamagan yuklab olish HISOBOTDA KO'RINADI.
+
+    Bu o'lchovning butun maqsadi — "0" raqami HAQIQATAN tekshirilgan
+    bo'lsin. Agar u har doim 0 qaytarsa, u hech narsa o'lchamaydi.
+    """
+    from app.models.company import EmployerAccessLink, EmployerAccessLog
+    from app.models.enums import AccessAction, ListStatus
+    from app.models.placement import CandidateList
+    from app.services import report_service
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        w = await _world(tag, None)
+        async with AsyncSessionLocal() as db:
+            job = await db.get(Job, w["job_id"])
+            clist = CandidateList(
+                company_id=job.company_id, job_id=job.id,
+                title=f"M30 ro'yxat {tag}", status=ListStatus.SHARED,
+                shared_at=datetime.now(UTC),
+                owner_id=job.created_by, created_by=job.created_by,
+            )
+            db.add(clist)
+            await db.flush()
+            link = EmployerAccessLink(
+                candidate_list_id=clist.id, token_hash="0" * 64,
+                token_prefix="m30test", created_by=job.created_by,
+                expires_at=datetime.now(UTC) + timedelta(days=7),
+            )
+            db.add(link)
+            await db.flush()
+            # Muvaffaqiyatli yuklab olish (`outcome IS NULL`), lekin hech
+            # qanday rozilik bu hujjatni QOPLAMAYDI.
+            db.add(
+                EmployerAccessLog(
+                    access_link_id=link.id, action=AccessAction.DOWNLOAD,
+                    target_type="document", target_id=str(uuid.uuid4()),
+                )
+            )
+            await db.commit()
+
+        async with AsyncSessionLocal() as db:
+            rep = await report_service.pilot_report(db)
+        assert rep["rozilik_yaxlitligi"]["roziliksiz_ochilish"] >= 1, (
+            "roziliksiz ochilish aniqlanmadi — o'lchov hech narsa o'lchamayapti"
+        )
+    finally:
+        async with AsyncSessionLocal() as db:
+            for q in (
+                "DELETE FROM employer_access_logs WHERE access_link_id IN"
+                " (SELECT id FROM employer_access_links WHERE candidate_list_id IN"
+                "  (SELECT id FROM candidate_lists WHERE title LIKE :p))",
+                "DELETE FROM employer_access_links WHERE candidate_list_id IN"
+                " (SELECT id FROM candidate_lists WHERE title LIKE :p)",
+                "DELETE FROM candidate_lists WHERE title LIKE :p",
+            ):
+                await db.execute(text(q), {"p": f"%{tag}"})
+            await db.commit()
+        await _purge(tag)

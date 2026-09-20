@@ -61,6 +61,26 @@ async def funnel_report(
     return await report_service.funnel_report(db, date_from=date_from, date_to=date_to)
 
 
+@router.get("/pilot")
+async def pilot_report(
+    officer: ReportReader, db: DB, date_from: DateFrom = None, date_to: DateTo = None
+) -> dict:
+    """Pilot ko'rsatkichlari — boshlang'ich o'lchov va keyingi taqqoslash.
+
+    Uch o'lchov + voronka: saralash vaqti, korxona fikri qaytganmi,
+    rozilik yaxlitligi (roziliksiz hujjat ochilishi NOL bo'lishi shart).
+
+    Har raqam qaysi jadval va ustundan olinganini javobning o'zida aytadi
+    (`manba`), o'lchab bo'lmaganlari esa `noma_lum` bo'lib ALOHIDA
+    sanaladi — reja qabul mezoni shuni talab qiladi.
+
+    Pilot boshlanishidan OLDIN va keyin bir xil funksiya chaqiriladi,
+    ya'ni taqqoslash ikki xil hisoblash usuli emas, bitta usul ikki
+    sanada. `scripts/baseline.py` shu endpointni saqlaydi va solishtiradi.
+    """
+    return await report_service.pilot_report(db, date_from=date_from, date_to=date_to)
+
+
 @router.get("/students")
 async def students_report(
     officer: ReportReader,

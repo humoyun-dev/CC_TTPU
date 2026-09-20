@@ -40,7 +40,16 @@ logger = logging.getLogger("ttpu.embedding.worker")
 # Har tikda nechta qator. AI xizmatining rate-limiti bor, shuning uchun
 # butun navbatni bir tikda yutishga urinmaymiz — qolgani keyingi tikda.
 _BATCH = 50
-# Celery `task_soft_time_limit` dan KICHIK: task o'ldirilmasdan tugasin.
+# BUTUN TASK uchun budjet, har bosqich uchun EMAS.
+#
+# Ilgari bu chegara `_drain` ning har chaqiruviga qo'yilgandi va ular
+# ikkita (talabalar + vakansiyalar), ya'ni eng yomon holatda 360 s —
+# Celery `task_soft_time_limit` (240 s) dan OSHIB ketardi va task
+# `SoftTimeLimitExceeded` bilan O'LDIRILARDI. Bu sinovda aynan shunday
+# bo'ldi: AI kaliti yaroqsiz bo'lgani uchun har chaqiruv tarmoq
+# timeout'igacha kutar va budjet tez tugardi.
+#
+# Endi deadline BIR MARTA hisoblanadi va ikkala bosqich uni BO'LISHADI.
 _TIME_BUDGET_SECONDS = 180
 
 
@@ -67,8 +76,7 @@ async def _claim(db, model, options):
     ).scalar_one_or_none()
 
 
-async def _drain(model, build, field: str, done: dict, options=()) -> None:
-    deadline = monotonic() + _TIME_BUDGET_SECONDS
+async def _drain(model, build, field: str, done: dict, deadline: float, options=()) -> None:
     processed = 0
     while processed < _BATCH:
         if monotonic() > deadline:
@@ -94,13 +102,16 @@ async def _drain(model, build, field: str, done: dict, options=()) -> None:
 
 async def _tick_once() -> dict:
     done = {"ok": 0, "failed": 0}
+    # YAGONA deadline: ikkala bosqich uni bo'lishadi, aks holda umumiy
+    # vaqt Celery chegarasidan oshib task o'ldirilardi.
+    deadline = monotonic() + _TIME_BUDGET_SECONDS
     await _drain(
-        Student, student_service.build_embedding, "profile_embedding", done,
+        Student, student_service.build_embedding, "profile_embedding", done, deadline,
         options=(selectinload(Student.skills),),
     )
     # Vakansiya matni FAQAT o'z ustunlaridan quriladi (`required_skills` —
     # massiv ustun, munosabat emas), shuning uchun eager yuklama kerak emas.
-    await _drain(Job, job_service.build_embedding, "job_embedding", done)
+    await _drain(Job, job_service.build_embedding, "job_embedding", done, deadline)
     if done["ok"] or done["failed"]:
         logger.info("embedding: %s yangilandi, %s qayta navbatga", done["ok"], done["failed"])
     return done

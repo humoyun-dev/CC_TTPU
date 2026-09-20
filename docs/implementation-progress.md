@@ -2348,6 +2348,82 @@ yopildi.
 - `scripts/pilot.py` — **41 qadam**, bo'shatish oqimi ham ichida;
 - nginx maskalashi ishlab turgan nginx ustida jonli tekshirildi.
 
+## 12 haftalik reja — 1-sprint (2026-09-21)
+
+Topshiriq: jonli oqimlarni **qabul sinovidan** o'tkazish, pilot guruhini
+belgilash, **boshlang'ich ko'rsatkichlarni** o'lchash va **koordinator
+panelining prototipini** tayyorlash.
+
+### 1. Qabul sinovi — zanjirga SARALASH qo'shildi va nuqson topildi
+
+Reja 1-bosqichi zanjirni "talaba → ariza → **saralash** → rozilik →
+korxona → natija" deb belgilaydi. `scripts/pilot.py` da saralash bosqichi
+YO'Q edi — qo'shildi (fon jarayoni + holat so'rovi, admin UI qanday
+chaqirsa shunday) va darhol nuqson chiqdi:
+
+> **AI saralagan talaba o'zi ariza topshira olmasdi.** `apply` har qanday
+> mavjud qatorni "siz allaqachon ariza topshirgansiz" deb 409 qilardi —
+> `INTERNAL` ni ham. Ikki jihatdan noto'g'ri: (1) YOLG'ON — talaba hech
+> narsa topshirmagan, `INTERNAL` xodimning ichki tayyorgarligi;
+> (2) OSHKORA — `INTERNAL` ning maqsadi talaba BILMASLIGI (reja §3, §8),
+> xabar esa aynan shuni aytib qo'yardi.
+
+Endi ichki nomzodlik talabaning o'z arizasi bilan BIRLASHADI: qator
+saqlanadi (AI bahosi yo'qolmaydi), holat `INVITED` bo'ladi va
+`status_events` ga hodisa yoziladi — busiz talaba voronka hisobotidagi
+"taklif qilingan" kogortasiga umuman tushmasdi.
+
+Pilot endi **43 qadam** (worker va beat ishlab turgan holda).
+
+### 2. Zaxira va tiklash — amalda tekshirildi
+
+`scripts/backup.sh` va `scripts/restore.sh` (mashq rejimi bilan). Natija
+va ikkita topilma yuqoridagi "Backup va restore" bo'limida.
+
+### 3. Sinov paytida topilgan ikki sig'im nuqsoni
+
+Qabul sinovini o'tkazayotganda (worker va beat ishlab turgan holda)
+ikkita narsa chiqdi — ikkalasi ham men kiritgan kod tufayli:
+
+1. **Worker vaqt budjeti Celery chegarasidan oshardi.** Budjet
+   `_drain` ning HAR chaqiruviga qo'yilgandi, ular esa ikkita
+   (talabalar + vakansiyalar): 2 × 180 = 360 s, `task_soft_time_limit`
+   esa 240 s. Task `SoftTimeLimitExceeded` bilan o'ldirilardi.
+2. **O'ldirilgan task tranzaksiyani OCHIQ qoldirdi** va `FOR UPDATE`
+   qulflari bilan butun tizimni **42 daqiqa** blokladi — API ham,
+   migratsiya ham o'sha bitta qatorni kutdi. Buni
+   `pg_stat_activity` dagi `idle in transaction` qatori ko'rsatdi.
+
+Birinchisi tuzatildi (yagona deadline). Ikkinchisi TIZIM DARAJASIDA
+yopildi: `idle_in_transaction_session_timeout = 60 s` va ulanishga
+`application_name` berildi (bloklanish tahlilida birinchi savol —
+"qaysi jarayon?").
+
+Ikkinchisi muhimroq: u faqat mening xatoimga emas, HAR QANDAY
+o'ldirilgan taskka tegishli edi.
+
+### 4. Boshlang'ich ko'rsatkichlar
+
+`GET /admin/reports/pilot` + `scripts/baseline.py` (`--save`,
+`--compare`). Uch o'lchov reja KPI'lariga to'g'ridan-to'g'ri mos keladi:
+
+| KPI | O'lchov | Manba |
+|---|---|---|
+| Dastlabki saralash vaqti (−30%) | mediana va p90 soat | `jobs.created_at` → `min(applications.ai_shortlisted_at)` |
+| Korxona fikri (≥80%) | fikr bor / taqdim etilgan | `status_events` (SHARED dan keyingi bosqich) + `employer_access_logs` (INTEREST) |
+| Roziliksiz hujjat ochilishi (0) | qoplanmagan yuklab olishlar | `employer_access_logs` × `consent_records.allowed_document_ids` |
+
+Har javobda `manba` maydoni bor va o'lchab bo'lmagan qatorlar
+`noma_lum` bo'lib ALOHIDA sanaladi — reja qabul mezoni shuni talab
+qiladi. Bo'sh to'plamda 0 emas, `null` qaytadi.
+
+**Suratni pilot BOSHLANISHIDAN OLDIN oling:** keyin olingan
+"boshlang'ich" allaqachon o'zgargan jarayonni o'lchaydi.
+
+`test_pilot_report_flags_a_download_without_consent` ataylab roziliksiz
+yuklab olish yaratadi va hisobot uni TOPISHINI tekshiradi — aks holda
+"0" raqami hech narsa o'lchamagan bo'lardi.
+
 ## Sig'im va tezlik (2026-09-21)
 
 Talab: "bitta yaratish buyrug'i — tizim hammasini bajaradi, lekin O'SHA
@@ -2480,6 +2556,43 @@ kalitlar (`request:*`, `interest:*`, `list:*`) faqat o'z hodisasi uchun
 ishlaydi va 90 kundan keyin o'sha hodisalar yopilgan.
 
 ## Backup va restore (reja §13)
+
+**2026-09-21: zaxira va tiklash AMALDA TEKSHIRILDI** (12 haftalik reja,
+1-bosqich qabul mezoni). Qo'lda ko'chiriladigan buyruqlar o'rniga ikkita
+skript — zaxira hodisa paytida, shoshilib olinadi va bitta unutilgan
+bayroqni faqat TIKLASH kuni bilib qolasan:
+
+```bash
+./scripts/backup.sh                          # backups/<sana>/ ga
+./scripts/restore.sh backups/<sana> --dry-run   # MASHQ: sinov bazasiga
+./scripts/restore.sh backups/<sana>             # HAQIQIY tiklash (tasdiq so'raydi)
+```
+
+Mashq natijasi (2026-09-21):
+
+```
+1/3 baza tayyorlanmoqda...
+2/3 ma'lumot tiklanmoqda...
+3/3 solishtirilmoqda...
+  zaxirada: users=12students=6jobs=32documents=2
+  tiklandi: users=12students=6jobs=32documents=2
+MASHQ MUVAFFAQIYATLI — sinov bazasi o'chirildi.
+```
+
+Tekshiruvda ikkita narsa aniqlandi:
+
+1. **Runbookdagi `minio/mc` usuli ISHLAMADI** — obrazni tortib bo'lmadi
+   ("pull access denied"). Zaxira vositasining tashqi obrazga bog'liqligi
+   eng yomon vaqtda bilinadi, shuning uchun skript hujjatdagi MUQOBIL
+   yo'lni (volume arxivi, `alpine tar`) ishlatadi.
+2. **Omborda YETIM fayllar to'planadi**: DB'da 2 ta hujjat qatori bor,
+   omborda esa 22 ta fayl. Qator o'chganda (retention, talaba o'chirilishi)
+   fayl MinIO'da qolib ketadi. Bu saqlash muddati siyosatining teshigi —
+   `scripts/prune.py` faqat DB'ni tozalaydi. YOPILMAGAN.
+
+Quyidagi qo'lda buyruqlar ma'lumot uchun qoldirildi:
+
+
 
 ```bash
 # Backup: DB + obyektlar ombori ALOHIDA
