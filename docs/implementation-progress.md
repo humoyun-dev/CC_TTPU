@@ -2024,10 +2024,10 @@ u ham AYNI SHU filtrdan foydalanishi shart.
 
 | Band | Holat |
 |---|---|
-| 1. Branch/PR, backend, admin UI, talaba UI, bot oqimlari | ⚠️ `feature/employment-crm` da commit qilingan; **push qilinmagan, PR yo'q** |
-| 2. Alembic migratsiyalari + backfill ko'rsatmalari | ✅ 0005–0010, har birida NEGA va backfill izohi |
+| 1. Branch/PR, backend, admin UI, talaba UI, bot oqimlari | ✅ `main` ga PR #1–#6 orqali qo'shildi (auto-merge, CI majburiy) |
+| 2. Alembic migratsiyalari + backfill ko'rsatmalari | ✅ 0005–0012, har birida NEGA va backfill izohi |
 | 3. API, permission matrix, status o'tishlari hujjati | ✅ spec §4 (qarorlar A–CL), §7, §8 |
-| 4. Testlar + bajarilgan buyruqlar va HAQIQIY natijalar | ✅ 237 test, har bosqich hisobotida chiqish bilan |
+| 4. Testlar + bajarilgan buyruqlar va HAQIQIY natijalar | ✅ 287 test + `scripts/pilot.py` (33 qadamli uchdan-uchga oqim), har bosqich hisobotida chiqish bilan |
 | 5. `.env.example`, ishga tushirish, worker/scheduler, rollback | ✅ pastdagi bo'limlarda |
 
 ### Kanal publish uchun operatsion qadam
@@ -2284,6 +2284,35 @@ majburiy qilishni xohlasangiz: himoyadagi `contexts` ga
 `"GitGuardian Security Checks"` qo'shiladi.
 
 ---
+
+## Pilot tekshiruv — uchdan-uchga oqim
+
+    docker compose exec -T api python scripts/pilot.py
+
+Bir talabaning BOSHIDAN OXIRIGACHA bo'lgan yo'lini haqiqiy HTTP orqali
+o'tadi: botda ro'yxatdan o'tish → anketa → ariza qoralamasi → yuborish →
+xodim ko'rib chiqishi → korxona va vakansiya → nomzodlik → rozilik →
+ro'yxat va korxona havolasi → korxona ko'rinishi → natija qaydi →
+hisobot → rozilikni bekor qilish.
+
+NEGA TEST TO'PLAMIDAN TASHQARI: to'plam funksiyalarni ALOHIDA sinaydi.
+Pilot esa bo'g'inlar ORASIDAGI joyni tekshiradi — bir qadam natijasi
+keyingisiga haqiqatan o'tadimi. Reliz oldidan qo'lda ishlatiladi.
+
+Muhim jihatlar:
+
+- Har qadamning KUTILGAN status kodi yozilgan; boshqasi kelsa skript
+  to'xtaydi va javob tanasini ko'rsatadi.
+- TAQIQLANGAN amallar ham sinaladi (masalan `IN_REVIEW -> DRAFT` 409,
+  sanasiz "ish boshladi" 422) — ya'ni "ishlaydi" emas, "to'g'ri ishlaydi".
+- Korxona ko'rgan maydonlar RO'YXATI bosiladi va sizib chiqish
+  tekshiriladi (pochta, `ai_reasoning`, `internal_notes`, `match_score`).
+- Yaratgan ma'lumotini O'ZI TOZALAYDI (`--keep` bersangiz qoldiradi).
+- `production` muhitida ishga tushmaydi.
+
+Oxirgi natija (2026-09-20): **33 qadam, hammasi muvaffaqiyatli**.
+Yagona istisno — `5.3 vakansiya e'lon qilindi` dev muhitda 503 qaytaradi:
+Telegram kanali sozlanmagan (muhit cheklovi, nuqson emas).
 
 ## Jadval tozalash — retention (reja §13)
 
@@ -2576,9 +2605,6 @@ va hisobot unumdorligini qachon o'lchash.
 
 ### Hali ochiq
 
-- **Reja §15 1-bandi** — push va PR. Ish `feature/employment-crm` da
-  commit qilingan, lekin push qilinmagan. Bu TASHQI amal va buyruq
-  kutiladi.
 - **`docs/deployment.md` va `security-checklist.md`** foydalanuvchi
   tomonidan o'chirilgan (2026-09-18). Yuqoridagi bo'limlar reja §15 talab
   qilgan ishga tushirish, worker/scheduler, rollback va tozalash
