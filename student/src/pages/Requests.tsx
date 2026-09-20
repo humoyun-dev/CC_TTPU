@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   api,
@@ -35,6 +35,13 @@ export function Requests() {
     note: "",
   });
   const [draftId, setDraftId] = useState<string | null>(null);
+  // Foydalanuvchi FORMAGA TEGDIMI.
+  //
+  // `useState` EMAS, `useRef`: qiymat ASINXRON javob kelgan PAYTDA
+  // o'qilishi kerak. State bo'lsa effekt yopilmasi (closure) o'zi
+  // ishga tushgan renderdagi ESKI qiymatni ko'rardi va tekshiruv
+  // hech narsa qilmasdi.
+  const dirtyRef = useRef(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -42,11 +49,28 @@ export function Requests() {
   // ariza shu yerda davom etadi.
   useEffect(() => {
     let cancelled = false;
+    // Yangi TUR = boshqa ariza: uning saqlangan qoralamasi yuklanishi
+    // kerak, shuning uchun belgi shu yerda TOZALANADI.
+    dirtyRef.current = false;
     void api
       .openDraft(type)
       .then((d) => {
         if (cancelled) return;
         setDraftId(d.request_id);
+        // FOYDALANUVCHI YOZGANINI YOZIB YUBORMAYMIZ.
+        //
+        // Bu so'rov ASINXRON: talaba turni almashtirib, javob kelguncha
+        // maydonlarni to'ldirishga kirishadi. Shartsiz `setForm` esa
+        // uning yozganini JIMGINA o'chirib, server qoralamasi (odatda
+        // bo'sh) bilan almashtirardi — brauzer sinovida shu holat
+        // aniqlandi: "MEN YOZGAN MATN" iz ham qoldirmay yo'qoldi.
+        //
+        // Qoralama ma'lumoti YO'QOLMAYDI: u serverda turadi va talaba
+        // turni qayta tanlasa (tegmagan holatda) yuklanadi.
+        if (dirtyRef.current) {
+          setErr("");
+          return;
+        }
         const saved = d.draft_data as Record<string, string | undefined>;
         setForm({
           interests: saved.interests ?? "",
@@ -67,7 +91,10 @@ export function Requests() {
     };
   }, [type, t]);
 
-  const set = (patch: Partial<typeof form>) => setForm((p) => ({ ...p, ...patch }));
+  const set = (patch: Partial<typeof form>) => {
+    dirtyRef.current = true;
+    setForm((p) => ({ ...p, ...patch }));
+  };
 
   const submit = async () => {
     setBusy(true);
@@ -81,6 +108,7 @@ export function Requests() {
         available_from: form.available_from || null,
         note: form.note || null,
       });
+      dirtyRef.current = false;
       reload();
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : t("common.error"));
@@ -187,7 +215,11 @@ export function Requests() {
             <div key={r.id} className="rounded-lg border border-line p-3">
               <div className="flex items-center gap-2">
                 <span className="font-medium text-ink">{t(`requests.type_${r.type}`)}</span>
-                <Badge className="ml-auto">{r.status}</Badge>
+                {/* XOM ENUM EMAS: "ELIGIBLE_POOL" talabaga hech qanday
+                    ma'no bermaydi. Applications.tsx da bu qoida bor edi,
+                    shu ekranda esa tushib qolgan — brauzer sinovida
+                    talabaga "SUBMITTED" deb ko'rindi. */}
+                <Badge className="ml-auto">{t(`request.status.${r.status}`)}</Badge>
               </div>
               {r.interests && <p className="mt-1 text-sm text-muted">{r.interests}</p>}
               {r.preferred_region && (

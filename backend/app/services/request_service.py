@@ -175,6 +175,28 @@ async def _find_open(
     ).scalar_one_or_none()
 
 
+async def _return_fresh(
+    db: AsyncSession, request: EmploymentRequest
+) -> EmploymentRequest:
+    """Flushdan keyin vaqt maydonlarini QAYTA O'QIYDI va qatorni qaytaradi.
+
+    NEGA KERAK: `updated_at` da `onupdate=func.now()` bor, ya'ni qiymatni
+    SERVER hisoblaydi. UPDATE dan keyin SQLAlchemy uni EXPIRED deb
+    belgilaydi va keyingi murojaatda SELECT qiladi.
+
+    Bu SELECT esa FastAPI javobni `RequestOut` ga o'girayotganda, ya'ni
+    SINXRON kodda sodir bo'ladi — natijada `MissingGreenlet` va
+    foydalanuvchiga 500. Xato SERVISDA emas, SERIALIZATSIYADA chiqadi,
+    shuning uchun servisni to'g'ridan-to'g'ri chaqiruvchi testlar buni
+    TUTMAYDI (ular atributni async kontekstda o'qiydi va lazy load
+    muvaffaqiyatli ishlaydi).
+
+    Brauzer sinovida topilgan: `POST /requests/me` 500 qaytardi va
+    talaba "Xatolik yuz berdi" degan hech narsa aytmaydigan xabar oldi.
+    """
+    await db.refresh(request, ["created_at", "updated_at"])
+    return request
+
 async def get_or_create_draft(
     db: AsyncSession, student: Student, req_type: RequestType, *, created_by: uuid.UUID
 ) -> EmploymentRequest:
@@ -198,8 +220,17 @@ async def get_or_create_draft(
             )
         return existing
 
+    # Identifikator ROLLBACKDAN OLDIN mahalliy o'zgaruvchiga olinadi.
+    #
+    # `db.rollback()` sessiyadagi BARCHA obyektni EXPIRE qiladi. Shundan
+    # keyin `student.id` ga murojaat qilish SINXRON lazy load bo'lib
+    # `MissingGreenlet` beradi — ya'ni pastdagi `except` bloki (u aynan
+    # poygani tutish uchun yozilgan) O'ZI yiqilib, talabaga 500 qaytarardi.
+    # Brauzerda topilgan: bir turdagi 5 parallel so'rovdan 3 tasi 500.
+    student_id = student.id
+
     request = EmploymentRequest(
-        student_id=student.id,
+        student_id=student_id,
         type=req_type,
         status=RequestStatus.DRAFT,
         created_by=created_by,
@@ -215,7 +246,7 @@ async def get_or_create_draft(
         again = (
             await db.execute(
                 select(EmploymentRequest).where(
-                    EmploymentRequest.student_id == student.id,
+                    EmploymentRequest.student_id == student_id,
                     EmploymentRequest.type == req_type,
                     EmploymentRequest.status.in_(_OPEN_STATUSES),
                 )
@@ -250,7 +281,7 @@ async def save_draft(
     clean = {k: v for k, v in patch.items() if k in DRAFT_FIELDS}
     request.draft_data = {**(request.draft_data or {}), **clean}
     await db.flush()
-    return request
+    return await _return_fresh(db, request)
 
 
 def _resolve_fields(payload: RequestSubmitIn, draft: dict[str, Any]) -> dict[str, Any]:
@@ -396,7 +427,7 @@ async def submit(
         raise HTTPException(
             status_code=409, detail="Bu turdagi arizangiz allaqachon yuborilgan"
         ) from None
-    return request
+    return await _return_fresh(db, request)
 
 
 async def close(
@@ -433,7 +464,7 @@ async def close(
         db, request, template_key="notify.request_closed", dedup_suffix="closed"
     )
     await db.flush()
-    return request
+    return await _return_fresh(db, request)
 
 
 async def staff_review(
@@ -482,7 +513,7 @@ async def staff_review(
                 dedup_suffix=f"needs_info:{seq}",
             )
     await db.flush()
-    return request
+    return await _return_fresh(db, request)
 
 
 async def assign_to_self(
@@ -496,7 +527,7 @@ async def assign_to_self(
     """
     request.assigned_to = officer.id
     await db.flush()
-    return request
+    return await _return_fresh(db, request)
 
 
 async def list_mine(

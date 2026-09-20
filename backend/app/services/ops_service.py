@@ -92,9 +92,20 @@ async def outbox_health(db: AsyncSession, *, error_limit: int = 20) -> dict:
             await db.execute(
                 select(NotificationOutbox)
                 .where(
-                    NotificationOutbox.status.in_(
-                        (OutboxStatus.FAILED, OutboxStatus.SKIPPED)
-                    )
+                    # `last_error IS NOT NULL` — holatga qaramay.
+                    #
+                    # Ilgari shart `status IN (FAILED, SKIPPED)` edi va
+                    # XATO BERGAN, LEKIN QAYTA URINAYOTGAN (`PENDING`)
+                    # qatorlar KO'RINMASDI. Brauzer sinovida shu holat
+                    # chiqdi: SMTP sozlanmagan, 3 xabar har urinishda
+                    # yiqilib turadi, panel esa "Hammasi joyida" deydi —
+                    # chunki ular `FAILED` ham emas (urinishlar tugamagan),
+                    # `stuck` ham emas (bir soat o'tmagan).
+                    #
+                    # Shart SODDALASHDI ham: `FAILED` va `SKIPPED` da
+                    # `last_error` HAR DOIM yoziladi, ya'ni bu ularni
+                    # ham qamrab oladi.
+                    NotificationOutbox.last_error.is_not(None)
                 )
                 .order_by(NotificationOutbox.updated_at.desc())
                 .limit(error_limit)

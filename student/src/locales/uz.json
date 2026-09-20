@@ -143,5 +143,15 @@
   "notif.new": "Yangi",
   "notif.markAll": "Hammasini o'qilgan deb belgilash",
   "notif.notDelivered": "Telegramga yuborilmadi — botni bog'lang",
-  "notif.deliveryFailed": "Yetkazilmadi"
+  "notif.deliveryFailed": "Yetkazilmadi",
+  "request.status.DRAFT": "Qoralama",
+  "request.status.SUBMITTED": "Yuborildi",
+  "request.status.IN_REVIEW": "Ko'rib chiqilmoqda",
+  "request.status.NEEDS_INFO": "Ma'lumot kerak",
+  "request.status.ELIGIBLE_POOL": "Navbatda",
+  "request.status.CLOSED": "Yopilgan",
+  "doc.status.PENDING": "Tekshirilmoqda",
+  "doc.status.AI_VERIFIED": "Tasdiqlandi",
+  "doc.status.NEEDS_REVIEW": "Qo'lda ko'riladi",
+  "doc.status.REJECTED": "Rad etildi"
 }

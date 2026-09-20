@@ -143,5 +143,15 @@
   "notif.new": "Новое",
   "notif.markAll": "Отметить все прочитанными",
   "notif.notDelivered": "Не отправлено в Telegram — привяжите бота",
-  "notif.deliveryFailed": "Не доставлено"
+  "notif.deliveryFailed": "Не доставлено",
+  "request.status.DRAFT": "Черновик",
+  "request.status.SUBMITTED": "Отправлено",
+  "request.status.IN_REVIEW": "На рассмотрении",
+  "request.status.NEEDS_INFO": "Нужны данные",
+  "request.status.ELIGIBLE_POOL": "В очереди",
+  "request.status.CLOSED": "Закрыто",
+  "doc.status.PENDING": "Проверяется",
+  "doc.status.AI_VERIFIED": "Подтверждён",
+  "doc.status.NEEDS_REVIEW": "Ручная проверка",
+  "doc.status.REJECTED": "Отклонён"
 }

@@ -158,5 +158,17 @@
   "channel.send_ambiguous": "Результат неизвестен — объявление могло уйти. Сначала проверьте канал, затем повторите.",
   "employer.rate_limited": "Слишком много запросов. Повторите через минуту.",
   "notify.followup_overdue": "⏰ Просроченная задача по наблюдению ({stage}). Причина: {reason}. Свяжитесь со студентом.",
-  "notify.render_failed": "Текст сообщения не отображён (ошибка системы). Обратитесь в центр занятости."
+  "notify.render_failed": "Текст сообщения не отображён (ошибка системы). Обратитесь в центр занятости.",
+  "employer.field.name": "Ф.И.О.",
+  "employer.field.student_id_number": "ID студента",
+  "employer.field.program": "Направление",
+  "employer.field.current_gpa": "GPA",
+  "employer.field.graduation_year": "Год выпуска",
+  "employer.field.language_level": "Уровень языка",
+  "employer.field.verified_skills": "Подтверждённые навыки",
+  "employer.documents": "Документы",
+  "employer.no_documents": "Согласие на передачу документов не дано. При необходимости обратитесь в центр занятости.",
+  "employer.no_candidates": "Пока нет кандидатов для показа. Возможно, студент отозвал согласие.",
+  "employer.interest_button": "Выразить интерес",
+  "employer.link_expires": "срок ссылки"
 }

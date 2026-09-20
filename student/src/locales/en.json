@@ -143,5 +143,15 @@
   "notif.new": "New",
   "notif.markAll": "Mark all as read",
   "notif.notDelivered": "Not sent to Telegram — link the bot",
-  "notif.deliveryFailed": "Not delivered"
+  "notif.deliveryFailed": "Not delivered",
+  "request.status.DRAFT": "Draft",
+  "request.status.SUBMITTED": "Submitted",
+  "request.status.IN_REVIEW": "In review",
+  "request.status.NEEDS_INFO": "Info needed",
+  "request.status.ELIGIBLE_POOL": "In pool",
+  "request.status.CLOSED": "Closed",
+  "doc.status.PENDING": "Checking",
+  "doc.status.AI_VERIFIED": "Verified",
+  "doc.status.NEEDS_REVIEW": "Manual review",
+  "doc.status.REJECTED": "Rejected"
 }

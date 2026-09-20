@@ -82,7 +82,10 @@ export function Documents() {
                   <div className="text-xs text-slate-500">{d.review_notes}</div>
                 )}
               </div>
-              <Badge variant={badge(d.status)}>{d.status}</Badge>
+              {/* XOM ENUM EMAS: talaba "NEEDS_REVIEW" nimani anglatishini
+                  bilmaydi. Applications.tsx da bu qoida bor, shu ekranda
+                  tushib qolgan edi (brauzer sinovida aniqlandi). */}
+              <Badge variant={badge(d.status)}>{t(`doc.status.${d.status}`)}</Badge>
             </div>
           ))}
         </CardContent>

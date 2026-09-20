@@ -158,5 +158,17 @@
   "channel.send_ambiguous": "Outcome unknown — the post may have gone out. Check the channel first, then retry.",
   "employer.rate_limited": "Too many requests. Please retry in a minute.",
   "notify.followup_overdue": "⏰ Overdue follow-up task ({stage}). Reason: {reason}. Please contact the student.",
-  "notify.render_failed": "Message text could not be shown (system error). Contact the placement centre."
+  "notify.render_failed": "Message text could not be shown (system error). Contact the placement centre.",
+  "employer.field.name": "Full name",
+  "employer.field.student_id_number": "Student ID",
+  "employer.field.program": "Programme",
+  "employer.field.current_gpa": "GPA",
+  "employer.field.graduation_year": "Graduation year",
+  "employer.field.language_level": "Language level",
+  "employer.field.verified_skills": "Verified skills",
+  "employer.documents": "Documents",
+  "employer.no_documents": "Consent to share documents was not given. Contact the placement centre if needed.",
+  "employer.no_candidates": "No candidates to show yet. The student may have revoked consent.",
+  "employer.interest_button": "Express interest",
+  "employer.link_expires": "link expires"
 }

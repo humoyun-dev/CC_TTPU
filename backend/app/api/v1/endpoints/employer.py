@@ -30,7 +30,7 @@ from app.core import ratelimit, storage
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.i18n import normalize_lang, t
-from app.models.enums import AccessAction
+from app.models.enums import AccessAction, UserLanguage
 from app.schemas.employer import EmployerViewOut, InterestIn, InterestOut
 from app.services import employer_link_service as links
 
@@ -118,7 +118,7 @@ async def employer_view(
     # standart javob mashina o'qiydigan bo'lib qolsin.
     if "text/html" in (accept or ""):
         return Response(
-            content=_page_html(token, view),
+            content=_page_html(token, view, lang),
             media_type="text/html; charset=utf-8",
             # Havola ortidagi ma'lumot PII — hech qanday keshda qolmasin.
             headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow"},
@@ -251,15 +251,22 @@ async def _notify_owner(db: AsyncSession, link, student_id: uuid.UUID) -> None:
 # naqsh ishlatilgan (`dossier_service._e`). Bu YAGONA himoya, shuning uchun
 # quyidagi shablonda `{...}` ichiga xom qiymat QO'YILMAYDI.
 
-_FIELD_LABELS = {
-    "name": "F.I.Sh.",
-    "student_id_number": "Talaba ID",
-    "program": "Yo'nalish",
-    "current_gpa": "GPA",
-    "graduation_year": "Bitiruv yili",
-    "language_level": "Til darajasi",
-    "verified_skills": "Tasdiqlangan ko'nikmalar",
-}
+# Maydonlar TARTIBI (matni emas): yorliqlar `employer.field.*` kalitlaridan
+# olinadi.
+#
+# Ilgari bu yerda qattiq O'ZBEKCHA matn turardi, sahifadagi ogohlantirish
+# esa `Accept-Language` bo'yicha tarjima qilinardi — natijada ruscha yoki
+# inglizcha brauzerda ARALASH TILLI sahifa chiqardi (brauzer sinovida
+# aniqlandi: o'zbekcha jadval + inglizcha ogohlantirish).
+_FIELD_ORDER = (
+    "name",
+    "student_id_number",
+    "program",
+    "current_gpa",
+    "graduation_year",
+    "language_level",
+    "verified_skills",
+)
 
 
 def _e(value: object) -> str:
@@ -273,11 +280,12 @@ def _field_value(key: str, value: object) -> str:
     return _e("—" if value in (None, "") else value)
 
 
-def _candidate_html(token: str, cand: dict) -> str:
+def _candidate_html(token: str, cand: dict, lang: UserLanguage) -> str:
     sid = cand.get("student_id", "")
     rows = "".join(
-        f"<tr><th>{_e(label)}</th><td>{_field_value(key, cand[key])}</td></tr>"
-        for key, label in _FIELD_LABELS.items()
+        f"<tr><th>{_e(t(f'employer.field.{key}', lang))}</th>"
+        f"<td>{_field_value(key, cand[key])}</td></tr>"
+        for key in _FIELD_ORDER
         if key in cand
     )
     docs = cand.get("documents") or []
@@ -287,30 +295,30 @@ def _candidate_html(token: str, cand: dict) -> str:
             f'/documents/{_e(d["id"])}">{_e(d["doc_type"])}</a></li>'
             for d in docs
         )
-        doc_block = f"<p class=lbl>Hujjatlar</p><ul class=docs>{doc_html}</ul>"
+        doc_block = (
+            f"<p class=lbl>{_e(t('employer.documents', lang))}</p>"
+            f"<ul class=docs>{doc_html}</ul>"
+        )
     else:
         # Reja §10: birinchi relizda roziliksiz asl CV ochilmaydi. Sababni
         # AYTAMIZ — aks holda korxona "tizim buzuq" deb o'ylardi.
-        doc_block = (
-            "<p class=note>Hujjatlar ulashishga rozilik berilmagan. "
-            "Kerak bo'lsa bandlik markaziga murojaat qiling.</p>"
-        )
+        doc_block = f"<p class=note>{_e(t('employer.no_documents', lang))}</p>"
     return (
         f'<article class=card data-sid="{_e(sid)}">'
         f"<table>{rows}</table>{doc_block}"
-        f'<button class=btn onclick="interest(this)">Qiziqish bildirish</button>'
+        f'<button class=btn onclick="interest(this)">'
+        f"{_e(t('employer.interest_button', lang))}</button>"
         f"<span class=msg></span></article>"
     )
 
 
-def _page_html(token: str, view: EmployerViewOut) -> str:
-    cards = "".join(_candidate_html(token, c) for c in view.candidates) or (
-        "<p class=note>Hozircha ko'rsatiladigan nomzod yo'q. Talaba roziligini "
-        "bekor qilgan bo'lishi mumkin.</p>"
-    )
+def _page_html(token: str, view: EmployerViewOut, lang: UserLanguage) -> str:
+    cards = "".join(
+        _candidate_html(token, c, lang) for c in view.candidates
+    ) or f"<p class=note>{_e(t('employer.no_candidates', lang))}</p>"
     job = f" · {_e(view.job_title)}" if view.job_title else ""
     return f"""<!doctype html>
-<html lang=uz><head><meta charset=utf-8>
+<html lang={lang.value.lower()}><head><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
 <meta name=robots content="noindex,nofollow">
 <title>TTPU — nomzodlar</title>
@@ -334,7 +342,7 @@ td{{padding:3px 0}}
 .msg{{margin-left:10px;font-size:13px;color:var(--muted)}}
 </style></head><body><main>
 <h1>{_e(view.company_name)}</h1>
-<p class=sub>{_e(view.list_title)}{job} · havola muddati: {_e(view.expires_at.date())}</p>
+<p class=sub>{_e(view.list_title)}{job} · {_e(t('employer.link_expires', lang))}: {_e(view.expires_at.date())}</p>
 <p class=warn>{_e(view.disclaimer)}</p>
 {cards}
 </main>

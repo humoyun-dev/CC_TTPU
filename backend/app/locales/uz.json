@@ -158,5 +158,17 @@
   "channel.send_ambiguous": "Natija noaniq — eʼlon ketgan boʼlishi mumkin. Avval kanalni tekshiring, keyin qayta urinib koʼring.",
   "employer.rate_limited": "Juda koʺp soʺrov. Bir daqiqadan keyin qayta urinib koʾring.",
   "notify.followup_overdue": "⏰ Kechikkan kuzatuv vazifasi ({stage}). Sabab: {reason}. Iltimos, talaba bilan bogʺlaning.",
-  "notify.render_failed": "Xabar matni koʺrsatilmadi (tizim xatosi). Bandlik markaziga murojaat qiling."
+  "notify.render_failed": "Xabar matni koʺrsatilmadi (tizim xatosi). Bandlik markaziga murojaat qiling.",
+  "employer.field.name": "F.I.Sh.",
+  "employer.field.student_id_number": "Talaba ID",
+  "employer.field.program": "Yo'nalish",
+  "employer.field.current_gpa": "GPA",
+  "employer.field.graduation_year": "Bitiruv yili",
+  "employer.field.language_level": "Til darajasi",
+  "employer.field.verified_skills": "Tasdiqlangan ko'nikmalar",
+  "employer.documents": "Hujjatlar",
+  "employer.no_documents": "Hujjatlar ulashishga rozilik berilmagan. Kerak bo'lsa bandlik markaziga murojaat qiling.",
+  "employer.no_candidates": "Hozircha ko'rsatiladigan nomzod yo'q. Talaba roziligini bekor qilgan bo'lishi mumkin.",
+  "employer.interest_button": "Qiziqish bildirish",
+  "employer.link_expires": "havola muddati"
 }

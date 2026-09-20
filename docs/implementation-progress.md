@@ -2314,6 +2314,48 @@ Frontend manba qo'riqchisi uchun `scripts/check-guards.mjs` qo'shildi —
 ikkala ilovaning `npm run build` ida ishlaydi va buzilganda nima
 sinishini MATN bilan aytadi (sinab ko'rildi: EXIT=1).
 
+### Brauzer sinovi (2026-09-20)
+
+Stack lokal ko'tarilib, tizim HAQIQIY FOYDALANUVCHI sifatida brauzerda
+bosib chiqildi. To'liq hisobot: `docs/brauzer-sinov-hisoboti.md`.
+Qarorlar: spec §4.14 (DP–DX).
+
+**Oltita nuqson topildi va HECH BIRI 250 testda tutilmagan edi.** Eng
+og'irlari:
+
+1. **`POST /requests/me` — 500.** `updated_at` (`onupdate=func.now()`)
+   UPDATE dan keyin EXPIRED bo'ladi; FastAPI javobni sxemaga o'girayotganda
+   SINXRON SELECT qiladi -> `MissingGreenlet`. `request_service` ning
+   BESHTA yozuv yo'li zararlangan edi, ya'ni butun ariza funksiyasi —
+   talaba ham, xodim ham. Mavjud testlar servisni to'g'ridan-to'g'ri
+   chaqiradi va atributni async kontekstda o'qiydi, shuning uchun xatoni
+   KO'RMAYDI. Regressiya testi HTTP orqali (`test_m23.py`).
+
+2. **Parallel qoralama ochish — 500.** Poygani tutish uchun yozilgan
+   `except IntegrityError` bloki O'ZI yiqilardi: `rollback()` obyektlarni
+   expire qiladi, keyingi `student.id` esa sinxron lazy load.
+
+3. **Talaba yozgan matn jim yo'qolardi** (asinxron qoralama javobi formani
+   yozib yuborardi).
+
+4. **Korxona sahifasi aralash tilda** (yorliqlar qattiq o'zbekcha,
+   ogohlantirish tarjima qilinardi).
+
+5. **Ops paneli xatolarni yashirardi**: SMTP sozlanmagan, 3 xabar har
+   urinishda yiqiladi, panel "Hammasi joyida" deydi.
+
+6. **Talabaga xom enum** (`SUBMITTED`, `NEEDS_REVIEW`) — kodning o'zida
+   taqiqlangan naqsh ikki ekranda tushib qolgan.
+
+Tuzatilmagan (qaror talab qiladi) va sinalmagan qismlar hisobotda
+sanab o'tilgan.
+
+**OPERATSION QAYD:** `test_m9` sxemani 0004 ga tushiradi, ya'ni
+`notification_outbox` ustida EKSKLYUZIV qulf so'raydi. Worker ishlab
+turgan bo'lsa (u qatorni `FOR UPDATE` bilan ushlaydi) migratsiya testi
+QULFDA KUTIB QOLADI va butun to'plam osiladi. To'plamni ishga tushirishdan
+oldin `docker compose stop worker beat` qilish kerak.
+
 ### Hali ochiq
 
 - **Fon saralashda foiz ko'rsatkichi yo'q** — holat endpointi

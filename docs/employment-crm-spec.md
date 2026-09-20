@@ -433,6 +433,38 @@ paytda `ops/health` eskalatsiya holatini KO'RSATMASDI. Izoh mavjud
 
 ---
 
+### 4.14. Brauzer sinovida tuzatilgan (2026-09-20)
+
+Stack ko'tarilib, admin va talaba paneli HAQIQIY FOYDALANUVCHI sifatida
+bosib chiqildi (korxona havolasi ham). Topilgan nuqsonlarning HECH BIRI
+250 testda tutilmagan edi.
+
+| # | Qaror | Qanday xavfni yopadi |
+|---|---|---|
+| **DP** | `get_or_create_draft` da `student.id` ROLLBACKDAN OLDIN mahalliy o'zgaruvchiga olinadi | `db.rollback()` sessiyadagi obyektlarni EXPIRE qiladi; keyingi `student.id` murojaati SINXRON lazy load bo'lib `MissingGreenlet` beradi. Ya'ni poygani tutish uchun yozilgan `except IntegrityError` bloki O'ZI yiqilib 500 qaytarardi. Bir turdagi 5 parallel so'rovdan 3 tasi 500 |
+| **DQ** | `request_service` ning BARCHA yozuv yo'llari `_return_fresh` orqali qaytaradi | `updated_at` da `onupdate=func.now()`: UPDATE dan keyin maydon EXPIRED bo'ladi va FastAPI javobni sxemaga o'girayotganda SINXRON SELECT qiladi -> `MissingGreenlet` -> 500. Beshta yo'l zararlangan edi (`save_draft`, `submit`, `close`, `staff_review`, `assign_to_self`) — ya'ni BUTUN ariza funksiyasi, talaba ham, xodim ham |
+| **DR** | Xato SERVISDA emas, SERIALIZATSIYADA chiqadi — shuning uchun regressiya testi HTTP orqali | Mavjud testlar servisni to'g'ridan-to'g'ri chaqiradi va atributni async kontekstda o'qiydi; lazy load muvaffaqiyatli ishlaydi va xato KO'RINMAYDI. Aynan shu sababli 250 test bu nuqsonni o'tkazib yuborgan |
+| **DS** | Talaba formasi: server qoralamasi kelganda foydalanuvchi yozganini YOZIB YUBORMAYDI (`dirtyRef`) | `openDraft` asinxron: talaba turni almashtirib, javob kelguncha yozishga kirishadi. Shartsiz `setForm` esa yozganini JIM o'chirardi — brauzerda takrorlandi: "MEN YOZGAN MATN" iz qoldirmay yo'qoldi |
+| **DT** | `useRef`, `useState` EMAS | State bo'lsa effekt yopilmasi o'zi ishga tushgan renderdagi ESKI qiymatni ko'rardi va tekshiruv hech narsa qilmasdi. Tur o'zgarganda ref TOZALANADI — boshqa tur = boshqa ariza, uning qoralamasi yuklanishi kerak |
+| **DU** | Korxona sahifasidagi BARCHA matn `Accept-Language` bo'yicha (yorliqlar ham) | Yorliqlar qattiq O'ZBEKCHA edi, ogohlantirish esa tarjima qilinardi — natijada inglizcha brauzerda ARALASH TILLI sahifa. Bu TASHQI yuz: korxona uchun "tizim buzuq" degan taassurot |
+| **DV** | `ops_service.recent_errors` sharti `last_error IS NOT NULL` (holatga qaramay) | Ilgari faqat `FAILED`/`SKIPPED` olinardi va XATO BERGAN, LEKIN QAYTA URINAYOTGAN qatorlar ko'rinmasdi: SMTP sozlanmagan, 3 xabar har urinishda yiqiladi, panel esa "Hammasi joyida" deydi — chunki ular `FAILED` ham emas (urinishlar tugamagan), `stuck` ham emas (bir soat o'tmagan). Shart SODDALASHDI ham: `FAILED`/`SKIPPED` da `last_error` har doim bor |
+| **DW** | `needs_attention` ga qayta urinayotgan xatolar QO'SHILMADI | Bitta o'tkinchi xato uchun signal berish panelni shovqinli qiladi. Ko'rinish (ro'yxat) va SIGNAL (son) ataylab ajratilgan |
+| **DX** | Talabaga ko'rinadigan holatlar TARJIMA qilinadi (`request.status.*`, `doc.status.*`) | `Applications.tsx` da bu qoida yozilgan ("xom enum talabaga ma'no bermaydi"), lekin `Requests.tsx` va `Documents.tsx` da tushib qolgan edi: talabaga `SUBMITTED`, `NEEDS_REVIEW` deb ko'rinardi |
+
+**BRAUZER SINOVIDA TASDIQLANGAN QARORLAR** (kod emas, dalil): CV'dan
+chiqarilgan `emails`/`phones` HUJJAT AUDITIDA bo'sh ko'rindi (qaror BP);
+`_criteria` alohida blok bo'lib chiqdi (BQ); CV'da `person_match: null`
+(BR); yopiq vakansiya talaba lentasida YO'Q (§7 mezoni); yopiq
+vakansiyada "Kanalga joylash" tugmasi YO'Q va kanal sozlanmaganda 503
+sabab bilan (CA, CH); takroriy ariza 409 va dublikat yo'q (§6 mezoni);
+rozilik doirasi ISHLADI — talaba vakansiya uchun rozilik berdi va u
+ro'yxatda "rozilik bor" bo'lib tanildi (U); korxona sahifasi faqat
+rozilik berilgan maydonlarni ko'rsatdi va hujjatlar YO'Q sababini aytdi
+(V, AL); ilova ichidagi bildirishnoma YETKAZILMAGAN xabarni ko'rsatdi —
+SMTP yo'q bo'lgani uchun aynan shu holat yuz berdi (CW).
+
+---
+
 ---
 
 ---
