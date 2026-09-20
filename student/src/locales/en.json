@@ -94,6 +94,8 @@
   "requests.mode_ANY": "No preference",
   "requests.availableFrom": "Available from",
   "requests.note": "Note",
+  "requests.saveDraft": "Save draft",
+  "requests.draftSaved": "Draft saved — you can continue later.",
   "requests.submit": "Submit request",
   "requests.none": "You have no requests yet.",
   "requests.continued": "Continuing the request you started in the bot.",

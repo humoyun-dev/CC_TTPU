@@ -127,6 +127,19 @@ export const api = {
     req<{ request_id: string; draft_data: Record<string, string> } | null>(
       `/requests/me/draft/${type}`,
     ),
+  // Qoralamani SAQLASH — ikki qadam, chunki web forma ochilishida qator
+  // YARATMAYDI: avval qator ochiladi (yoki mavjudi qaytadi), keyin
+  // maydonlar yoziladi. Talaba "Saqlash" tugmasini bosgandagina chaqiriladi.
+  openDraft: (type: RequestType) =>
+    req<{ request_id: string; draft_data: Record<string, string> }>(
+      `/requests/me/draft/${type}`,
+      { method: "POST" },
+    ),
+  saveDraft: (requestId: string, patch: Record<string, string>) =>
+    req<{ request_id: string; draft_data: Record<string, string> }>(
+      `/requests/me/draft/${requestId}`,
+      { method: "PATCH", body: JSON.stringify({ patch }) },
+    ),
   submitRequest: (body: {
     type: RequestType;
     interests?: string | null;

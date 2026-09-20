@@ -7,6 +7,10 @@ Holat o'tishlari (reja §6) — nomzodlik statuslaridan MUSTAQIL:
     DRAFT -> SUBMITTED -> IN_REVIEW -> NEEDS_INFO <-> IN_REVIEW
                                     -> ELIGIBLE_POOL
                                     -> CLOSED   (closure_reason MAJBURIY)
+                        CLOSED      -> IN_REVIEW  (QAYTA OCHISH, izlar tozalanadi)
+
+Xodim bera oladigan o'tishlarning YAGONA manbasi — `_TRANSITIONS` jadvali;
+u `staff_review` da majburlanadi.
 
 Uchta nozik joy izohlangan: qoralamani birlashtirish, idempotency kaliti va
 yopish amali.
@@ -45,6 +49,45 @@ logger = logging.getLogger("ttpu.request")
 # Ariza YOPILMAGAN deb hisoblanadigan holatlar. `uq_active_request_per_student_type`
 # qismli indeksi aynan shu to'plamni qoplaydi (`WHERE status <> 'CLOSED'`).
 _OPEN_STATUSES = tuple(s for s in RequestStatus if s is not RequestStatus.CLOSED)
+
+# Xodim BERA OLADIGAN holat o'tishlari (reja §6). Kalit — HOZIRGI holat.
+#
+# NEGA JADVAL: ilgari `staff_review` payloadda kelgan har qanday holatni
+# TEKSHIRMASDAN qo'yardi. Ya'ni yopilgan arizani `IN_REVIEW` ga qaytarish
+# mumkin edi, lekin `closed_at` va `closure_reason` ESKI qiymatda qolardi —
+# hisobotlar uni "yopilgan" deb sanardi, navbat esa "ochiq" deb ko'rsatardi.
+# Xuddi shunday, `DRAFT` ni to'g'ridan-to'g'ri `ELIGIBLE_POOL` ga o'tkazish
+# ham mumkin edi (talaba hech narsa yubormagan bo'lsa ham).
+#
+# `NEEDS_INFO -> SUBMITTED` bu yerda YO'Q va bu ataylab: qayta yuborishni
+# TALABA qiladi (`submit`), xodim emas.
+#
+# `CLOSED -> IN_REVIEW` — QAYTA OCHISHNING YAGONA yo'li: yopilgan ariza
+# to'g'ridan-to'g'ri `ELIGIBLE_POOL` ga sakrab o'tmaydi, avval ko'rib
+# chiqiladi. Qayta ochishda `closed_at`/`closure_reason` TOZALANADI.
+_TRANSITIONS: dict[RequestStatus, frozenset[RequestStatus]] = {
+    # Qoralama xodimga KO'RINMAYDI (`staff_queue` uni chiqarmaydi) — ya'ni
+    # xodim yuborilmagan arizaga umuman teginmaydi.
+    RequestStatus.DRAFT: frozenset(),
+    RequestStatus.SUBMITTED: frozenset(
+        {
+            RequestStatus.IN_REVIEW,
+            RequestStatus.NEEDS_INFO,
+            RequestStatus.ELIGIBLE_POOL,
+            RequestStatus.CLOSED,
+        }
+    ),
+    RequestStatus.IN_REVIEW: frozenset(
+        {RequestStatus.NEEDS_INFO, RequestStatus.ELIGIBLE_POOL, RequestStatus.CLOSED}
+    ),
+    RequestStatus.NEEDS_INFO: frozenset(
+        {RequestStatus.IN_REVIEW, RequestStatus.ELIGIBLE_POOL, RequestStatus.CLOSED}
+    ),
+    RequestStatus.ELIGIBLE_POOL: frozenset(
+        {RequestStatus.IN_REVIEW, RequestStatus.NEEDS_INFO, RequestStatus.CLOSED}
+    ),
+    RequestStatus.CLOSED: frozenset({RequestStatus.IN_REVIEW}),
+}
 
 # Talaba tahrirlashi mumkin bo'lgan holatlar. Boshqasida qoralamaga yozish 409:
 # aks holda web'da yuborilgan arizadan keyin botning keyingi qadami hech kim
@@ -488,6 +531,50 @@ async def close(
     return await _return_fresh(db, request)
 
 
+async def _check_transition(
+    db: AsyncSession, request: EmploymentRequest, new: RequestStatus
+) -> None:
+    """Holat o'tishini RAD ETADI yoki qayta ochishga tayyorlaydi.
+
+    Bir xil holat — o'tish emas: xodim faqat javobini yoki ichki izohini
+    yangilayotgan bo'lishi mumkin.
+    """
+    if new is request.status:
+        return
+    if new not in _TRANSITIONS[request.status]:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"'{request.status.value}' holatidan '{new.value}' ga "
+                "o'tib bo'lmaydi"
+            ),
+        )
+    if request.status is not RequestStatus.CLOSED:
+        return
+
+    # QAYTA OCHISH. `uq_active_request_per_student_type` qismli indeksi
+    # (WHERE status <> 'CLOSED') bir talabada bir tur bo'yicha BITTA ochiq
+    # arizaga ruxsat beradi. Talaba yopilgandan keyin yangisini yuborgan
+    # bo'lsa, eskisini qayta ochish indeksni buzib 500 berardi — shuning
+    # uchun bu yerda TUSHUNARLI 409 qaytariladi.
+    other = await _find_open(db, request.student_id, request.type)
+    if other is not None and other.id != request.id:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Bu talabada shu turdagi ochiq ariza allaqachon bor — "
+                "avval o'shani yoping"
+            ),
+        )
+    # Yopilish izlari TOZALANADI: aks holda ariza navbatda "ochiq", lekin
+    # hisobotlarda "yopilgan" bo'lib qolardi (tashqi tekshiruv topilmasi).
+    request.closed_at = None
+    request.closure_reason = None
+    # `idempotency_key` TIKLANMAYDI: u butun jadval bo'yicha UNIQUE va
+    # talaba yopilgandan keyin yangi ariza yuborgan bo'lsa kalit band.
+    # Ochiq arizaning o'zi takroriy yuborishni `submit` da to'xtatadi.
+
+
 async def staff_review(
     db: AsyncSession,
     request: EmploymentRequest,
@@ -496,6 +583,7 @@ async def staff_review(
     actor: User,
 ) -> EmploymentRequest:
     """Xodimning ko'rib chiqishi: holat, tashqi javob, ichki izoh, muddat."""
+    await _check_transition(db, request, payload.status)
     if payload.status is RequestStatus.CLOSED:
         if payload.staff_reply is not None:
             request.staff_reply = payload.staff_reply

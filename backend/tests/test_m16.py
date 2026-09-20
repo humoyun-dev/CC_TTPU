@@ -745,3 +745,62 @@ async def test_json_is_default_for_api_clients() -> None:
             assert "candidates" in r.json()
     finally:
         await _purge(tag)
+
+
+# ── Tashqi tekshiruv topilmasi #5: chiqarib, qayta qo'shilgan a'zo ────────
+
+@pytest.mark.asyncio
+async def test_removed_then_readded_member_still_works() -> None:
+    """Ro'yxatdan chiqarilib QAYTA qo'shilgan talaba korxona yo'lini buzmaydi.
+
+    TASHQI TEKSHIRUVDA TOPILGAN: olib tashlash DELETE emas (`removed_at`
+    qo'yiladi — reja §8: tarixni saqla), ya'ni qayta qo'shilgan talabada
+    (ro'yxat, talaba) juftligi bo'yicha IKKI qator bo'ladi. A'zolik
+    so'rovida `removed_at IS NULL` filtri yo'q edi va `scalar_one_or_none()`
+    `MultipleResultsFound` bilan portlardi — korxonaning nomzod yo'llari
+    (hujjat, qiziqish) 500 qaytarardi.
+
+    `uq_list_member_active` indeksi buni to'xtatmaydi: u ikki FAOL qatorni
+    taqiqlaydi, "olib tashlangan + faol" juftligi esa QONUNIY.
+    """
+    tag = uuid.uuid4().hex[:8]
+    try:
+        w = await _world(tag)
+        async with _client() as c:
+            token = await _issue(c, w)
+            async with AsyncSessionLocal() as db:
+                old = (
+                    await db.execute(
+                        select(CandidateListMember).where(
+                            CandidateListMember.candidate_list_id == w.list_id
+                        )
+                    )
+                ).scalar_one()
+                old.removed_at = datetime.now(UTC)
+                old.removal_reason = "test: chiqarildi"
+                await db.flush()
+                # Qayta qo'shish: ro'yxat TAQDIM ETILGAN bo'lgani uchun
+                # `add_member` 409 beradi, shuning uchun qator to'g'ridan-
+                # to'g'ri yoziladi — baza darajasida bu MUMKIN holat.
+                db.add(
+                    CandidateListMember(
+                        candidate_list_id=w.list_id,
+                        student_id=w.student_id,
+                        candidacy_id=old.candidacy_id,
+                        added_by=w.officer_id,
+                    )
+                )
+                await db.commit()
+
+            view = await c.get(f"/employer/{token}")
+            assert view.status_code == 200, view.text
+            assert len(view.json()["candidates"]) == 1, "nomzod ikki marta chiqdi"
+
+            r = await c.post(
+                f"/employer/{token}/candidates/{w.student_id}/interest",
+                json={"note": "Qayta qo'shilgandan keyin ham ishlashi kerak"},
+            )
+            assert r.status_code == 200, r.text
+            assert r.json()["recorded"] is True
+    finally:
+        await _purge(tag)
