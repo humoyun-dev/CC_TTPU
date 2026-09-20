@@ -43,6 +43,13 @@ class ShortlistStatus(BaseModel):
     state: str
     result: dict | None = None
     note: str | None = None
+    # Bajarilish darajasi — FAQAT `PROGRESS` holatida to'ladi.
+    #
+    # Foiz SERVERDA hisoblanadi: mijoz `done/total` ni o'zi bo'lsa nolga
+    # bo'lish yoki yakunlashni turlicha ko'rsatish xatosi paydo bo'lardi.
+    done: int | None = None
+    total: int | None = None
+    percent: int | None = None
 
 
 class JobCreate(BaseModel):

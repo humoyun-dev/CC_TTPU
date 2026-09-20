@@ -296,5 +296,7 @@
   "notif.notDelivered": "Не отправлено в Telegram — привяжите бота",
   "notif.deliveryFailed": "Не доставлено",
   "ops.escalationStuck": "Напоминание не ушло",
-  "link.copy": "Копировать"
+  "link.copy": "Копировать",
+  "candidates.running": "Отбор идёт…",
+  "candidates.stillRunning": "Отбор ещё идёт — обновите страницу позже."
 }

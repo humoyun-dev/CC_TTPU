@@ -2172,6 +2172,43 @@ docker compose run --rm -e PYTHONPATH=/app api python scripts/reembed.py
 
 ---
 
+## Jadval tozalash — retention (reja §13)
+
+Qo'shib boriladigan jadvallar cheksiz o'sadi. `scripts/prune.py` ularni
+tozalaydi.
+
+```bash
+# 1. FAQAT HISOBOT (standart — hech narsa o'chirilmaydi)
+docker compose run --rm api python -m scripts.prune \
+    --outbox-days 90 --access-logs-days 365
+
+# 2. Haqiqatan o'chirish
+docker compose run --rm api python -m scripts.prune \
+    --outbox-days 90 --access-logs-days 365 --apply
+
+# 3. Audit jurnali — muddat MAJBURIY ko'rsatiladi (standarti YO'Q)
+docker compose run --rm api python -m scripts.prune --audit-days 730 --apply
+```
+
+**Nega beat ishi emas.** Audit va kirish jurnallarini o'chirish —
+TASHKILOT qarori (saqlash muddati, huquqiy talab), dasturchi qarori emas.
+Beat ishi ularni hech kim so'ramasdan o'chirib yuborardi. Operator
+kerakli muddatni o'zi belgilab, o'zi cron qo'yadi.
+
+**Nima o'chadi va nima o'chmaydi:**
+
+| Jadval | Qoida |
+|---|---|
+| `notification_outbox` | FAQAT `SENT`/`FAILED`/`SKIPPED`. `PENDING` TEGILMAYDI — u tirik navbat, o'chirilsa yetkazilmagan xabar jimgina yo'qolardi |
+| `employer_access_logs` | Muddatdan eskisi. Bu PII kirishining dalili: juda qisqa muddat xavfli, cheksiz saqlash ham ma'nosiz |
+| `audit_log` | Muddat MAJBURIY beriladi. Standart qiymat bo'lsa kimdir bilmasdan ishga tushirib dalilni yo'q qilardi |
+| `status_events` | **TOZALANMAYDI.** Konversiya hisoboti kogortani AYNAN shu jadvaldan hisoblaydi (joriy holatdan emas) — eski qatorlarni o'chirish TARIXIY hisobotlarni jimgina o'zgartirardi |
+
+**Outboxni tozalash XAVFSIZ bo'lgani** 0012 dan keyin: eskalatsiya holati
+`followup_tasks.escalated_at` da, outbox `dedup_key` ida emas. Qolgan
+kalitlar (`request:*`, `interest:*`, `list:*`) faqat o'z hodisasi uchun
+ishlaydi va 90 kundan keyin o'sha hodisalar yopilgan.
+
 ## Backup va restore (reja §13)
 
 ```bash
@@ -2372,24 +2409,31 @@ saqlanadi; ariza sahifasini ochish **0 qator** yaratadi; bildirishnoma
 tarjima qilinadi va til almashtirilganda yangi tilda ko'rinadi; Markdown
 to'g'ri chiziladi.
 
+### Oxirgi ochiq bandlar yopildi (2026-09-20)
+
+**1. Fon saralashda foiz ko'rsatkichi.** Celery task endi `PROGRESS`
+holatini yozadi (`done`/`total`), holat endpointi foizni SERVERDA
+hisoblaydi, admin UI esa fon rejimidan foydalanib tugmada foizni
+ko'rsatadi (`Saralash 40%`).
+
+Yon foyda: `PENDING` ning ikki ma'nosi (qaror BV — "navbatda" yoki
+"bunday task yo'q") `PROGRESS` kelgan zahoti YECHILADI.
+
+Diqqat: UI ilgari SINXRON yo'ldan foydalanardi, ya'ni fon rejimi va
+holat endpointi API'da bor bo'lsa ham HECH KIM ishlatmasdi. Endi UI fon
+rejimida ishlaydi va nomzodlar ko'p bo'lganda HTTP timeout xavfi ham
+yo'qoladi (qaror BU).
+
+**2. Jadval tozalash.** `scripts/prune.py` — pastdagi runbook bo'limiga
+qarang. Quruq ish STANDART; `status_events` ataylab tozalanmaydi.
+
 ### Hali ochiq
 
-- **Fon saralashda foiz ko'rsatkichi yo'q** — holat endpointi
-  `PENDING`/`SUCCESS` beradi, "45% bajarildi" bermaydi. Buning uchun
-  task ichidan progress yozish kerak (Celery `update_state`), ya'ni
-  navbat backendiga bog'liq qo'shimcha holat.
+- **Reja §15 1-bandi** — push va PR. Ish `feature/employment-crm` da
+  commit qilingan, lekin push qilinmagan. Bu TASHQI amal va buyruq
+  kutiladi.
 - **`docs/deployment.md` va `security-checklist.md`** foydalanuvchi
   tomonidan o'chirilgan (2026-09-18). Yuqoridagi bo'limlar reja §15 talab
-  qilgan ishga tushirish, worker/scheduler va rollback ko'rsatmalarini
-  qoplaydi; alohida fayl ATAYLAB yaratilmadi.
-- **Cheksiz o'sadigan jadvallar uchun tozalash (retention) ishi yo'q.**
-  Qo'shib boriladigan jadvallar: `audit_log`, `notification_outbox`,
-  `employer_access_logs`, `status_events`. Hozircha kichik (audit 168 kB),
-  shuning uchun ish YOZILMADI — lekin hajm o'sganda kerak bo'ladi.
-  DIQQAT: `notification_outbox` ni tozalash endi XAVFSIZ (eskalatsiya
-  holati 0012 dan keyin `followup_tasks.escalated_at` da), lekin
-  `dedup_key` ga tayangan BOSHQA takroriylik himoyalari bor —
-  tozalashdan oldin ular ko'rib chiqilishi kerak (masalan
-  `interest:{link}:{student}` korxona qiziqishi).
-- **Reja §15 1-bandi** — push va PR. Ish `feature/employment-crm` da
-  commit qilingan, lekin push qilinmagan.
+  qilgan ishga tushirish, worker/scheduler, rollback va tozalash
+  ko'rsatmalarini qoplaydi; alohida fayl ATAYLAB yaratilmadi.
+

@@ -279,6 +279,21 @@ async def shortlist_status(task_id: str, officer: Shortlister) -> ShortlistStatu
         payload.note = (
             "navbatda YOKI bunday task yo'q — Celery ikkisini ajratmaydi"
         )
+    elif res.state == "STARTED":
+        # `task_track_started=True` (celery_app.py) tufayli bu holat HAQIQIY.
+        # Ilgari u hech bir shartga tushmasdi va javob izohsiz qolardi —
+        # xodim uchun `PENDING` dan farqi bilinmasdi. Aslida farq katta:
+        # STARTED = worker OLDI, ya'ni "bunday task yo'q" ehtimoli yo'q.
+        payload.note = "worker boshladi — birinchi nomzod hali ballanmadi"
+    elif res.state == "PROGRESS" and isinstance(res.info, dict):
+        # PROGRESS kelgan zahoti `PENDING` noaniqligi YECHILADI: task
+        # haqiqatan ishlayapti.
+        done = int(res.info.get("done") or 0)
+        total = int(res.info.get("total") or 0)
+        payload.done, payload.total = done, total
+        # Nolga bo'linish: nomzod topilmasa `total` 0 bo'ladi.
+        payload.percent = round(done * 100 / total) if total else None
+        payload.note = "saralash davom etmoqda"
     elif res.state == "SUCCESS" and isinstance(res.result, dict):
         payload.result = res.result
     elif res.state == "FAILURE":

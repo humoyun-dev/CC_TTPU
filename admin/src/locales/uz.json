@@ -296,5 +296,7 @@
   "notif.notDelivered": "Telegramga yuborilmadi — botni bog'lang",
   "notif.deliveryFailed": "Yetkazilmadi",
   "ops.escalationStuck": "Eslatma ketmagan",
-  "link.copy": "Nusxa olish"
+  "link.copy": "Nusxa olish",
+  "candidates.running": "Saralanmoqda…",
+  "candidates.stillRunning": "Saralash hali davom etmoqda — sahifani keyinroq yangilang."
 }

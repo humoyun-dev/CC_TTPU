@@ -85,6 +85,17 @@ export const api = {
   pipeline: () => req<PipelineJob[]>("/admin/pipeline"),
   shortlist: (id: string, topN = 10) =>
     req<ShortlistResult>(`/admin/jobs/${id}/shortlist?top_n=${topN}`, { method: "POST" }),
+  // FON rejimi: javob darhol qaytadi (`task_id`), saralash worker'da
+  // ishlaydi. UI shu yo'ldan foydalanadi — nomzodlar ko'p bo'lsa sinxron
+  // yo'l HTTP timeout'ga urilardi va xodim xato ko'rib, natija esa
+  // bazaga yozilgan bo'lardi.
+  shortlistBackground: (id: string, topN = 10) =>
+    req<ShortlistResult>(
+      `/admin/jobs/${id}/shortlist?top_n=${topN}&background=true`,
+      { method: "POST" },
+    ),
+  shortlistStatus: (taskId: string) =>
+    req<ShortlistStatus>(`/admin/shortlist-status/${taskId}`),
   candidates: (id: string) => req<Candidate[]>(`/admin/jobs/${id}/candidates`),
   // Kanalga joylash. YOPIQ vakansiyada backend 409 qaytaradi (reja §7) —
   // UI tugmani ko'rsatmaydi, lekin yakuniy qaror backendda.
@@ -655,7 +666,24 @@ export const REQUEST_STATUSES = [
   "CLOSED",
 ] as const;
 
-export type ShortlistResult = { scored: number; shortlisted: number; skipped_no_ai: number };
+export type ShortlistResult = {
+  scored: number;
+  shortlisted: number;
+  skipped_no_ai: number;
+  /** FON rejimida toʻladi (sinxron yoʻlda boʻsh). */
+  task_id?: string | null;
+  state?: string | null;
+};
+export type ShortlistStatus = {
+  task_id: string;
+  state: string;
+  result: { scored?: number; shortlisted?: number; skipped_no_ai?: number } | null;
+  note: string | null;
+  /** FAQAT `PROGRESS` holatida toʻladi (foiz serverda hisoblanadi). */
+  done: number | null;
+  total: number | null;
+  percent: number | null;
+};
 export type Candidate = {
   application_id: string;
   student_id: string;

@@ -21,14 +21,50 @@ export function Candidates() {
   const { data, loading, reload } = useApi(() => api.candidates(jobId), [jobId]);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [percent, setPercent] = useState<number | null>(null);
+
+  // Kutish oynasi: 1.5s × 240 = 6 daqiqa. Undan keyin kuzatish
+  // TO'XTAYDI (saralash fon jarayonda davom etaveradi) — aks holda
+  // brauzer worker o'chgan bo'lsa ham abadiy so'rov yuborardi.
+  const POLL_MS = 1500;
+  const POLL_MAX = 240;
 
   const run = async () => {
     setBusy(true);
     setMsg("");
+    setPercent(null);
     try {
-      const r = await api.shortlist(jobId, 10);
-      setMsg(`scored ${r.scored} · shortlisted ${r.shortlisted} · no-AI ${r.skipped_no_ai}`);
-      await reload();
+      // FON rejimi: nomzodlar ko'p bo'lsa sinxron yo'l timeout'ga
+      // urilardi (qaror BU).
+      const queued = await api.shortlistBackground(jobId, 10);
+      if (!queued.task_id) throw new Error("task_id yo'q");
+
+      for (let i = 0; i < POLL_MAX; i++) {
+        await new Promise((r) => setTimeout(r, POLL_MS));
+        const st = await api.shortlistStatus(queued.task_id);
+
+        if (st.state === "PROGRESS") {
+          setPercent(st.percent);
+          continue;
+        }
+        if (st.state === "SUCCESS") {
+          setPercent(100);
+          const r = st.result ?? {};
+          setMsg(
+            `scored ${r.scored ?? 0} · shortlisted ${r.shortlisted ?? 0}` +
+              ` · no-AI ${r.skipped_no_ai ?? 0}`,
+          );
+          await reload();
+          return;
+        }
+        if (st.state === "FAILURE") {
+          setMsg(st.note ?? t("common.error"));
+          return;
+        }
+        // PENDING: navbatda YOKI bunday task yo'q (Celery ularni
+        // ajratmaydi — qaror BV). Sabab: worker o'chgan bo'lishi mumkin.
+      }
+      setMsg(t("candidates.stillRunning"));
     } catch (e) {
       setMsg(e instanceof ApiError ? e.message : t("common.error"));
     } finally {
@@ -53,7 +89,11 @@ export function Candidates() {
         actions={
           <div className="flex flex-wrap gap-2">
             <Button size="sm" onClick={run} disabled={busy}>
-              {t("candidates.run")}
+              {busy && percent !== null
+                ? `${t("candidates.run")} ${percent}%`
+                : busy
+                  ? t("candidates.running")
+                  : t("candidates.run")}
             </Button>
             <Button size="sm" variant="outline" onClick={dossier}>
               {t("jobs.dossier")}

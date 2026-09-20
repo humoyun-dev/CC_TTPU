@@ -296,5 +296,7 @@
   "notif.notDelivered": "Not sent to Telegram — link the bot",
   "notif.deliveryFailed": "Not delivered",
   "ops.escalationStuck": "Reminder not sent",
-  "link.copy": "Copy"
+  "link.copy": "Copy",
+  "candidates.running": "Shortlisting…",
+  "candidates.stillRunning": "Shortlisting is still running — refresh the page later."
 }

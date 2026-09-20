@@ -507,6 +507,24 @@ qolib ketardi.
 
 ---
 
+### 4.16. Oxirgi ochiq bandlarda qotirilgan (2026-09-20)
+
+| # | Qaror | Qanday xavfni yopadi |
+|---|---|---|
+| **EJ** | Saralash foizi `_score_candidates` dan chiqadi (`on_progress`) | VAQT aynan shu yerda ketadi — har nomzod uchun bitta LLM chaqirig'i. Boshqa joydan o'lchash soxta progress bo'lardi |
+| **EK** | XATO bergan nomzod ham sanaladi (`finally` da) | Aks holda foiz 100% ga hech qachon yetmasdi va xodim saralash tugamagan deb o'ylardi. AI bir nomzodda yiqilishi KUTILGAN holat (`skipped_no_ai` shuning uchun bor) |
+| **EL** | Progress yozilmasa saralash DAVOM etadi (istisno yutiladi va logga yoziladi) | Progress — QULAYLIK, natija emas. Natija backend'i vaqtincha yo'q bo'lsa saralash to'xtamasligi kerak |
+| **EM** | Foiz SERVERDA hisoblanadi (`percent`), mijozda emas | Mijoz `done/total` ni o'zi bo'lsa nolga bo'lish (nomzod topilmasa `total=0`) va yakunlashni turlicha ko'rsatish xatolari paydo bo'lardi |
+| **EN** | Admin UI endi FON rejimidan foydalanadi | Fon rejimi va holat endpointi API'da bor edi, lekin UI SINXRON yo'ldan yurardi — ya'ni foizni hech kim ko'rmasdi va nomzodlar ko'p bo'lganda HTTP timeout xavfi qolardi. Qaror BU ga zid emas: API'da sinxron STANDART, UI esa ataylab fon rejimini tanlaydi |
+| **EO** | UI kuzatishi CHEKLANGAN (1.5s × 240 = 6 daqiqa), keyin "hali davom etmoqda" deydi | Worker o'chgan bo'lsa brauzer abadiy so'rov yuborardi. Saralash fon jarayonda davom etaveradi — shuning uchun xabar "tugamadi" emas, "keyinroq yangilang" |
+| **EP** | Tozalash — SKRIPT, beat ishi EMAS | Audit va kirish jurnallarini o'chirish TASHKILOT qarori (saqlash muddati, huquqiy talab). Beat ishi ularni hech kim so'ramasdan o'chirardi |
+| **EQ** | Quruq ish (dry-run) STANDART, `--apply` bilan o'chadi | O'chirish qaytarilmaydi. Operator avval NECHTA qator tegishli ekanini ko'rishi kerak |
+| **ER** | `--audit-days` uchun standart qiymat YO'Q | Standart bo'lsa kimdir bilmasdan ishga tushirib, audit dalilini yo'q qilardi |
+| **ES** | Outboxdan FAQAT yakuniy holatlar o'chadi; `PENDING` TEGILMAYDI | `PENDING` — tirik navbat. O'chirilsa yetkazilmagan xabar JIMGINA yo'qolardi: talaba hech narsa olmaydi va buni hech kim bilmaydi |
+| **ET** | `status_events` TOZALANMAYDI va sabab operatorga HAR ISHGA TUSHIRISHDA aytiladi | Konversiya hisoboti kogortani aynan shu jadvaldan hisoblaydi (joriy holatdan emas). Eski qatorlarni o'chirish o'tgan yil ko'rsatkichini bugun boshqa qilib qo'yardi va buni hech narsa aytmasdi. Jim qoldirilsa operator uni "unutilgan" deb o'ylab o'zi o'chirardi |
+
+---
+
 ---
 
 ---

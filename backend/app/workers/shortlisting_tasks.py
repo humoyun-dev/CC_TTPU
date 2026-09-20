@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 import logging
 from datetime import UTC, datetime
 
@@ -143,11 +144,35 @@ def _job_context(job: Job, program_name: str) -> dict:
     )
 
 
-async def _score_candidates(students: list[Student], job: Job, language: str):
-    """[(student, semantic|None, reasoning|None)] — bounded concurrency."""
+async def _score_candidates(
+    students: list[Student],
+    job: Job,
+    language: str,
+    on_progress: Callable[[int, int], None] | None = None,
+):
+    """[(student, semantic|None, reasoning|None)] — bounded concurrency.
+
+    `on_progress(done, total)` HAR nomzod tugaganda chaqiriladi (bo'lsa).
+    VAQT AYNAN SHU YERDA ketadi — har nomzod uchun bitta LLM chaqirig'i —
+    shuning uchun foiz ko'rsatkichi faqat shu joydan chiqishi mumkin.
+    """
     provider = get_ai_provider()
     job_ctx = _job_context(job, job.target_program.name_uz)
     sem = asyncio.Semaphore(settings.SHORTLIST_LLM_CONCURRENCY)
+    total = len(students)
+    done = 0
+
+    def _tick() -> None:
+        nonlocal done
+        done += 1
+        if on_progress is None:
+            return
+        try:
+            on_progress(done, total)
+        except Exception:  # noqa: BLE001
+            # Progress — QULAYLIK, natija emas. Uni yozish xatosi saralashni
+            # buzmasligi kerak (masalan natija backend'i vaqtincha yo'q).
+            logger.warning("progress yozilmadi (%s/%s)", done, total)
 
     async def _one(student: Student):
         cand_ctx = mask_student_profile(
@@ -171,6 +196,10 @@ async def _score_candidates(students: list[Student], job: Job, language: str):
             except Exception as exc:  # noqa: BLE001 — bitta nomzod xatosi butun oqimni buzmasin
                 logger.warning("score_candidate xatosi (%s): %s", student.id, exc)
                 return student, None, None
+            finally:
+                # XATO BO'LSA HAM sanaladi: aks holda foiz 100% ga hech
+                # qachon yetmasdi va xodim tugamagan deb o'ylardi.
+                _tick()
 
     return await asyncio.gather(*[_one(s) for s in students])
 
@@ -182,6 +211,7 @@ async def run_shortlist(
     *,
     actor: object | None = None,  # audit uchun officer User (yoki None — celery)
     ip: str | None = None,
+    on_progress: Callable[[int, int], None] | None = None,
 ) -> dict:
     async with AsyncSessionLocal() as db:
         job = (
@@ -210,7 +240,7 @@ async def run_shortlist(
 
         limit = max(top_n, top_n * settings.SHORTLIST_PREFILTER_MULTIPLIER)
         candidates = await _filter_candidates(db, job, limit)
-        scored = await _score_candidates(candidates, job, language)
+        scored = await _score_candidates(candidates, job, language, on_progress)
 
         req_skills = list(job.required_skills)
         rows = []
@@ -282,6 +312,27 @@ async def run_shortlist(
         return result
 
 
-@celery_app.task(name="app.workers.shortlisting_tasks.shortlist_job")
-def shortlist_job(job_id: str, top_n: int = 10, language: str = "uz") -> dict:
-    return run_async(run_shortlist(job_id, top_n, language))
+@celery_app.task(bind=True, name="app.workers.shortlisting_tasks.shortlist_job")
+def shortlist_job(self, job_id: str, top_n: int = 10, language: str = "uz") -> dict:
+    """Fon saralash. Bajarilish DARAJASINI natija backend'iga yozadi.
+
+    Ilgari holat endpointi faqat `PENDING`/`SUCCESS` berardi, ya'ni xodim
+    "ishlayaptimi yoki osilib qoldimi?" degan savolga javob olmasdi. Bu
+    ayniqsa `PENDING` ning IKKI ma'nosi bilan qo'shilib chalkash edi
+    (qaror BV): "navbatda" va "bunday task yo'q" ajratilmaydi.
+    `PROGRESS` holati shu noaniqlikni YECHADI — u kelgan zahoti task
+    HAQIQATAN ishlayotgani ma'lum bo'ladi.
+
+    ponytail: har nomzod tugaganda bitta Redis yozuvi. Nomzodlar soni
+    `top_n * SHORTLIST_PREFILTER_MULTIPLIER` bilan chegaralangan, ya'ni
+    yuzlar tartibida — throttling kerak emas. Ming tartibiga chiqsa
+    foizni 1% qadam bilan yozish kerak bo'ladi.
+    """
+
+    def _progress(done: int, total: int) -> None:
+        self.update_state(
+            state="PROGRESS",
+            meta={"done": done, "total": total},
+        )
+
+    return run_async(run_shortlist(job_id, top_n, language, on_progress=_progress))
