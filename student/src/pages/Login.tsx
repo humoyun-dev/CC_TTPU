@@ -6,7 +6,7 @@ import { LangSwitcher } from "@/components/LangSwitcher";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 
-type Mode = "login" | "register" | "sent" | "verifying";
+type Mode = "login" | "register" | "sent" | "verifying" | "reset" | "resetSent" | "setPassword";
 
 // Tasdiqlash havolasi: <origin>/#/verify-email?token=...
 // Shell `me` bo'lmaganda Routes'ni umuman ko'rsatmaydi, shuning uchun hash'ni
@@ -16,10 +16,22 @@ function tokenFromHash(): string | null {
   return m ? decodeURIComponent(m[1]) : null;
 }
 
+// Parol o'rnatish havolasi: <origin>/#/set-password?token=...
+// Bot [Ha] tugmasi bosilgandan keyin SHU havolani qaytaradi (qaror E).
+function setPasswordTokenFromHash(): string | null {
+  const m = window.location.hash.match(/^#\/set-password\?token=([^&]+)/);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
 export function Login() {
   const { t, i18n } = useTranslation();
   const { setToken } = useAuth();
-  const [mode, setMode] = useState<Mode>(() => (tokenFromHash() ? "verifying" : "login"));
+  const [mode, setMode] = useState<Mode>(() => {
+    if (tokenFromHash()) return "verifying";
+    if (setPasswordTokenFromHash()) return "setPassword";
+    return "login";
+  });
+  const [pwToken] = useState<string | null>(() => setPasswordTokenFromHash());
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [msg, setMsg] = useState("");
@@ -85,6 +97,18 @@ export function Login() {
     setMsg(t("login.emailSent"));
   });
 
+  const doResetRequest = run(async () => {
+    await api.requestPasswordReset(identifier.trim(), i18n.language.toUpperCase());
+    setMode("resetSent");
+  });
+
+  const doSetPassword = run(async () => {
+    if (!pwToken) return;
+    const r = await api.setPassword(pwToken, password);
+    window.location.hash = "#/";
+    await setToken(r.access_token);
+  });
+
   const canSubmit = identifier.trim().length > 0 && password.length > 0;
 
   return (
@@ -102,7 +126,13 @@ export function Login() {
           </span>
           <div>
             <h1 className="text-lg font-semibold tracking-tight text-ink">
-              {mode === "register" ? t("login.registerTitle") : t("login.title")}
+              {mode === "register"
+                ? t("login.registerTitle")
+                : mode === "setPassword"
+                  ? t("login.setPasswordTitle")
+                  : mode === "reset" || mode === "resetSent"
+                    ? t("login.resetTitle")
+                    : t("login.title")}
             </h1>
             <p className="mt-1 text-sm text-muted">TTPU · Talabalar bandligi platformasi</p>
           </div>
@@ -120,6 +150,83 @@ export function Login() {
               <Button variant="outline" className="w-full" onClick={doResend} disabled={busy}>
                 {t("login.resend")}
               </Button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("login");
+                  setMsg("");
+                }}
+                className="w-full text-center text-xs text-muted hover:text-ink"
+              >
+                ← {t("login.signIn")}
+              </button>
+            </div>
+          )}
+
+          {mode === "setPassword" && (
+            <div className="space-y-4">
+              <p className="text-sm text-muted">{t("login.setPasswordHint")}</p>
+              <div>
+                <Label>{t("login.newPassword")}</Label>
+                <Input
+                  type="password"
+                  value={password}
+                  autoComplete="new-password"
+                  onChange={(e) => setPassword(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && password.length > 0 && doSetPassword()}
+                />
+              </div>
+              <Button
+                className="w-full"
+                onClick={doSetPassword}
+                disabled={busy || password.length === 0}
+              >
+                {t("login.setPasswordAction")}
+              </Button>
+            </div>
+          )}
+
+          {mode === "reset" && (
+            <div className="space-y-4">
+              {/* Bot orqali ro'yxatdan o'tgan talabada parol UMUMAN yo'q, ya'ni
+                  bu forma "tiklash" ham, "birinchi marta o'rnatish" ham. */}
+              <p className="text-sm text-muted">{t("login.resetHint")}</p>
+              <div>
+                <Label>{t("login.email")}</Label>
+                <Input
+                  value={identifier}
+                  autoComplete="username"
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  onKeyDown={(e) =>
+                    e.key === "Enter" && identifier.trim().length > 0 && doResetRequest()
+                  }
+                />
+              </div>
+              <Button
+                className="w-full"
+                onClick={doResetRequest}
+                disabled={busy || identifier.trim().length === 0}
+              >
+                {t("login.resetAction")}
+              </Button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("login");
+                  setMsg("");
+                }}
+                className="w-full text-center text-xs text-muted hover:text-ink"
+              >
+                ← {t("login.signIn")}
+              </button>
+            </div>
+          )}
+
+          {mode === "resetSent" && (
+            <div className="space-y-4 text-center">
+              {/* Javob band va bo'sh pochta uchun BIR XIL — mavjudlik oshkor
+                  bo'lmaydi. Shuning uchun matn ham shartli emas. */}
+              <p className="text-sm text-ink">{t("login.resetSent")}</p>
               <button
                 type="button"
                 onClick={() => {
@@ -182,6 +289,19 @@ export function Login() {
               >
                 {mode === "login" ? t("login.noAccount") : t("login.haveAccount")}
               </button>
+
+              {mode === "login" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("reset");
+                    setMsg("");
+                  }}
+                  className="w-full text-center text-xs text-muted hover:text-ink"
+                >
+                  {t("login.forgot")}
+                </button>
+              )}
             </div>
           )}
 

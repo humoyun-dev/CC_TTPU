@@ -2,19 +2,65 @@ import type { ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { LucideIcon } from "lucide-react";
-import { GitBranch, Briefcase, ShieldCheck, LogOut } from "lucide-react";
+import {
+  Activity,
+  BarChart3,
+  BellRing,
+  Briefcase,
+  Building2,
+  GitBranch,
+  Inbox,
+  ListTree,
+  LogOut,
+  ShieldCheck,
+  Users,
+} from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { LangSwitcher } from "@/components/LangSwitcher";
 
-export type NavItem = { to: string; label: string; icon: LucideIcon };
+export type NavItem = { to: string; label: string; icon: LucideIcon; perm: string };
 
+/**
+ * Navigatsiya — har bandda kerakli RUXSAT yozilgan va ro'yxat shunga qarab
+ * filtrlanadi.
+ *
+ * `perm` qiymati o'sha sahifaning backend qo'riqchisidan olingan, taxmin
+ * emas. Aks holda rahbar (`DEPARTMENT_HEAD`) menyuda "Vakansiyalar" ni
+ * ko'rib, forma ochib, har saqlashda 403 olardi — `App.tsx` dagi izoh aynan
+ * shu holatdan ogohlantiradi.
+ */
 export function useNavItems(): NavItem[] {
   const { t } = useTranslation();
-  return [
-    { to: "/pipeline", label: t("nav.pipeline"), icon: GitBranch },
-    { to: "/jobs", label: t("nav.jobs"), icon: Briefcase },
-    { to: "/review", label: t("nav.review"), icon: ShieldCheck },
+  const { me } = useAuth();
+  const items: NavItem[] = [
+    // GET /admin/pipeline -> REPORT_READ
+    { to: "/pipeline", label: t("nav.pipeline"), icon: GitBranch, perm: "REPORT_READ" },
+    // GET /admin/jobs -> CANDIDATE_READ (yozish JOB_WRITE, forma ichida)
+    { to: "/jobs", label: t("nav.jobs"), icon: Briefcase, perm: "CANDIDATE_READ" },
+    // GET /admin/requests -> REQUEST_REVIEW YOKI STAFF_TASK_ASSIGN
+    { to: "/requests", label: t("nav.requests"), icon: Inbox, perm: "REQUEST_REVIEW" },
+    { to: "/companies", label: t("nav.companies"), icon: Building2, perm: "CANDIDATE_READ" },
+    // GET /lists -> LIST_MANAGE (taqdim etish alohida: LIST_SHARE)
+    { to: "/lists", label: t("nav.lists"), icon: Users, perm: "LIST_MANAGE" },
+    // GET /admin/followups -> REQUEST_REVIEW (kuzatuv navbati, reja §11)
+    { to: "/followups", label: t("nav.followups"), icon: BellRing, perm: "REQUEST_REVIEW" },
+    // GET /admin/reports/* -> REPORT_READ (officer + rahbar)
+    { to: "/reports", label: t("nav.reports"), icon: BarChart3, perm: "REPORT_READ" },
+    // GET /admin/documents/review-queue -> DOCUMENT_REVIEW
+    { to: "/review", label: t("nav.review"), icon: ShieldCheck, perm: "DOCUMENT_REVIEW" },
+    // GET /admin/ops/health -> AUDIT_READ (rahbar + texnik admin)
+    { to: "/ops", label: t("nav.ops"), icon: Activity, perm: "AUDIT_READ" },
+    // Katalog -> CATALOG_WRITE (rahbar + texnik admin)
+    { to: "/catalog", label: t("nav.catalog"), icon: ListTree, perm: "CATALOG_WRITE" },
   ];
+  const perms = me?.permissions ?? [];
+  const visible = items.filter((i) => perms.includes(i.perm));
+  // Navbat bandi ikki ruxsatdan biri bilan ko'rinadi (backend `require_any_perm`).
+  if (!perms.includes("REQUEST_REVIEW") && perms.includes("STAFF_TASK_ASSIGN")) {
+    const queue = items.find((i) => i.to === "/requests");
+    if (queue) visible.splice(Math.min(2, visible.length), 0, queue);
+  }
+  return visible;
 }
 
 function Brand({ compact = false }: { compact?: boolean }) {

@@ -4,7 +4,12 @@ import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
-const STAGES = ["APPLIED", "SHORTLISTED", "RECOMMENDED", "ACCEPTED", "REJECTED"];
+// Nomzodlik bosqichlari (0005). INTERNAL = ichki tayyorlash, talaba bilmaydi;
+// SHARED = korxonaga taqdim etilgan. Terminal holatlar oxirida.
+const STAGES = [
+  "INTERNAL", "INVITED", "CONSENTED", "SHARED", "INTERVIEW", "OFFERED", "STARTED",
+  "DECLINED", "REJECTED", "WITHDRAWN", "CANCELLED",
+];
 
 export function Pipeline() {
   const { t } = useTranslation();
@@ -22,7 +27,7 @@ export function Pipeline() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="grid grid-cols-5 gap-2 text-center">
+            <div className="grid grid-cols-3 gap-2 text-center sm:grid-cols-4 lg:grid-cols-6">
               {STAGES.map((s) => (
                 <div key={s} className="rounded-lg bg-canvas p-2.5">
                   <div className="text-xl font-semibold tabular-nums text-ink">

@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, catalogLabel } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export function Jobs() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { data, loading } = useApi(() => api.jobs(), []);
   const [applied, setApplied] = useState<Record<string, string>>({});
 
@@ -34,7 +34,7 @@ export function Jobs() {
           <CardHeader>
             <CardTitle>{j.title}</CardTitle>
             <p className="text-sm text-slate-500">
-              {j.company_name} · {j.target_department}
+              {j.company_name} · {catalogLabel(j.target_program, i18n.language)}
             </p>
           </CardHeader>
           <CardContent className="space-y-2">

@@ -1,10 +1,18 @@
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { api, ApiError } from "@/lib/api";
+import {
+  api,
+  ApiError,
+  catalogLabel,
+  OUTCOME_SOURCES,
+  OUTCOME_STATUSES,
+  type Candidate,
+} from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
+import { Input, Select } from "@/components/ui/input";
 import { Badge, Card, CardContent } from "@/components/ui/card";
 
 export function Candidates() {
@@ -61,33 +69,180 @@ export function Candidates() {
         </p>
       )}
       {data?.map((c, i) => (
-        <Card key={c.application_id}>
-          <CardContent className="space-y-1 py-3">
-            <div className="flex items-center gap-2">
-              <span className="text-slate-400">{i + 1}.</span>
-              <span className="font-medium">{c.student_name}</span>
-              <span className="text-xs text-slate-500">{c.student_id_number}</span>
-              <Badge className="ml-auto">{c.status}</Badge>
-              {c.match_score != null && (
-                <Badge variant="green">
-                  {t("candidates.score")} {c.match_score}
-                </Badge>
-              )}
-            </div>
-            <div className="text-xs text-slate-500">
-              {c.department} · GPA {c.current_gpa} · {c.language_level ?? "—"}
-            </div>
-            <div className="text-xs text-slate-500">
-              {t("candidates.skills")}: {c.verified_skills.join(", ") || "—"}
-            </div>
-            {c.ai_reasoning && (
-              <div className="text-xs text-slate-700">
-                <i>{t("candidates.reasoning")}:</i> {c.ai_reasoning}
-              </div>
-            )}
-          </CardContent>
-        </Card>
+        <Row key={c.application_id} row={c} index={i} onChanged={reload} />
       ))}
+    </div>
+  );
+}
+
+function Row({
+  row,
+  index,
+  onChanged,
+}: {
+  row: Candidate;
+  index: number;
+  onChanged: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const [open, setOpen] = useState(false);
+
+  return (
+    <Card>
+      <CardContent className="space-y-1 py-3">
+        <div className="flex items-center gap-2">
+          <span className="text-slate-400">{index + 1}.</span>
+          <span className="font-medium">{row.student_name}</span>
+          <span className="text-xs text-slate-500">{row.student_id_number}</span>
+          <Badge className="ml-auto">{t(`candidacy.${row.candidacy_status}`)}</Badge>
+          {row.match_score != null && (
+            <Badge variant="green">
+              {t("candidates.score")} {row.match_score}
+            </Badge>
+          )}
+        </div>
+        <div className="text-xs text-slate-500">
+          {catalogLabel(row.program, i18n.language)} · GPA {row.current_gpa} ·{" "}
+          {row.language_level ?? "—"}
+        </div>
+        <div className="text-xs text-slate-500">
+          {t("candidates.skills")}: {row.verified_skills.join(", ") || "—"}
+        </div>
+        {/* AI izohi XODIM uchun. Korxonaga ketadigan dosyega KIRMAYDI
+            (qaror V) — u ichki baho, xodim tasdiqlagan ma'lumot emas. */}
+        {row.ai_reasoning && (
+          <div className="text-xs text-slate-700">
+            <i>{t("candidates.reasoning")}:</i> {row.ai_reasoning}
+          </div>
+        )}
+
+        <Button size="sm" variant="outline" onClick={() => setOpen((v) => !v)}>
+          {open ? t("common.cancel") : t("outcome.record")}
+        </Button>
+        {open && (
+          <OutcomeForm
+            candidacyId={row.application_id}
+            onDone={() => {
+              setOpen(false);
+              onChanged();
+            }}
+          />
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * Qo'lda natija qaydi (reja §9).
+ *
+ * Server uchta qoidani majburlaydi va forma ularni OLDIN aytadi, keyin emas:
+ *   - bosqich o'tkazib yuborilsa sabab majburiy;
+ *   - `STARTED` uchun korxona, lavozim va boshlash sanasi majburiy;
+ *   - yakunlangan nomzodlik o'zgartirilmaydi.
+ */
+function OutcomeForm({
+  candidacyId,
+  onDone,
+}: {
+  candidacyId: string;
+  onDone: () => void;
+}) {
+  const { t } = useTranslation();
+  const { data: companies } = useApi(() => api.companies(), []);
+  const [form, setForm] = useState({
+    new_status: "INTERVIEW",
+    reason: "",
+    outcome_source: "STAFF",
+    started_on: "",
+    started_company_id: "",
+    started_position: "",
+  });
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const isStarted = form.new_status === "STARTED";
+
+  const submit = async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      await api.recordOutcome(candidacyId, {
+        new_status: form.new_status,
+        reason: form.reason || null,
+        outcome_source: form.outcome_source,
+        started_on: isStarted ? form.started_on || null : null,
+        started_company_id: isStarted ? form.started_company_id || null : null,
+        started_position: isStarted ? form.started_position || null : null,
+      });
+      onDone();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : t("common.error"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="grid grid-cols-2 gap-2 rounded-lg border border-line bg-canvas p-3 md:grid-cols-3">
+      <Select
+        value={form.new_status}
+        onChange={(e) => setForm({ ...form, new_status: e.target.value })}
+      >
+        {OUTCOME_STATUSES.map((s) => (
+          <option key={s} value={s}>
+            {t(`candidacy.${s}`)}
+          </option>
+        ))}
+      </Select>
+      <Select
+        value={form.outcome_source}
+        onChange={(e) => setForm({ ...form, outcome_source: e.target.value })}
+      >
+        {OUTCOME_SOURCES.map((s) => (
+          <option key={s} value={s}>
+            {t(`outcome.source_${s}`)}
+          </option>
+        ))}
+      </Select>
+      <Input
+        placeholder={t("outcome.reason") ?? ""}
+        value={form.reason}
+        onChange={(e) => setForm({ ...form, reason: e.target.value })}
+      />
+
+      {isStarted && (
+        <>
+          <Input
+            type="date"
+            value={form.started_on}
+            onChange={(e) => setForm({ ...form, started_on: e.target.value })}
+          />
+          <Select
+            value={form.started_company_id}
+            onChange={(e) => setForm({ ...form, started_company_id: e.target.value })}
+          >
+            <option value="">{t("outcome.company")}</option>
+            {companies?.map((co) => (
+              <option key={co.id} value={co.id}>
+                {co.name}
+              </option>
+            ))}
+          </Select>
+          <Input
+            placeholder={t("outcome.position") ?? ""}
+            value={form.started_position}
+            onChange={(e) => setForm({ ...form, started_position: e.target.value })}
+          />
+          <p className="col-span-full text-xs text-muted">{t("outcome.startedHint")}</p>
+        </>
+      )}
+
+      {err && <p className="col-span-full text-xs text-danger">{err}</p>}
+      <div className="col-span-full">
+        <Button size="sm" disabled={busy} onClick={submit}>
+          {t("outcome.save")}
+        </Button>
+      </div>
     </div>
   );
 }

@@ -1,7 +1,15 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { api, ApiError, CEFR, DEPARTMENTS, JOB_STATUSES, type JobBody } from "@/lib/api";
+import {
+  api,
+  ApiError,
+  CEFR,
+  catalogLabel,
+  JOB_STATUSES,
+  VISIBILITIES,
+  type JobBody,
+} from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
@@ -10,17 +18,39 @@ import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui
 
 const empty: JobBody = {
   company_name: "",
+  company_id: null,
   title: "",
-  target_department: DEPARTMENTS[0],
+  target_program_id: "",
   min_gpa: 3,
   min_language_level: "",
   required_skills: [],
   description: "",
+  // Standart OMMAVIY — yopiqlik ANIQ tanlanadi, tasodifan emas.
+  visibility: "PUBLIC",
+  headcount: null,
+  deadline: null,
+  region_id: null,
+  work_mode: null,
 };
 
 export function Jobs() {
-  const { t } = useTranslation();
-  const { data, loading, reload } = useApi(() => api.jobs(), []);
+  const { t, i18n } = useTranslation();
+  const [statusFilter, setStatusFilter] = useState("");
+  const [visFilter, setVisFilter] = useState("");
+  const { data, loading, reload } = useApi(
+    () => api.jobs({ status: statusFilter || undefined, visibility: visFilter || undefined }),
+    [statusFilter, visFilter],
+  );
+  const { data: companies } = useApi(() => api.companies(), []);
+  // Yo'nalishlar katalogdan — ro'yxat har yili o'zgarishi mumkin.
+  const { data: programs, loading: programsLoading } = useApi(() => api.programs(), []);
+  // Ro'yxat kelgach birinchisini tanlaymiz. Busiz `<Select>` brauzerda birinchi
+  // variantni KO'RSATADI, lekin holat bo'sh qolib, tugma o'chib turardi.
+  useEffect(() => {
+    if (programs?.length && !f.target_program_id) {
+      set({ target_program_id: programs[0].id });
+    }
+  }, [programs]);
   const [f, setF] = useState<JobBody & { skillsText: string }>({ ...empty, skillsText: "" });
   const [err, setErr] = useState("");
   const set = (patch: Partial<typeof f>) => setF((p) => ({ ...p, ...patch }));
@@ -65,15 +95,71 @@ export function Jobs() {
             <Input value={f.title} onChange={(e) => set({ title: e.target.value })} />
           </div>
           <div>
-            <Label>{t("jobs.department")}</Label>
+            <Label>{t("jobs.program")}</Label>
             <Select
-              value={f.target_department}
-              onChange={(e) => set({ target_department: e.target.value })}
+              value={f.target_program_id}
+              disabled={programsLoading || !programs?.length}
+              onChange={(e) => set({ target_program_id: e.target.value })}
             >
-              {DEPARTMENTS.map((d) => (
-                <option key={d}>{d}</option>
+              {!programs?.length && <option value="">{t("jobs.programEmpty")}</option>}
+              {programs?.map((pr) => (
+                <option key={pr.id} value={pr.id}>
+                  {pr.label}
+                </option>
               ))}
             </Select>
+          </div>
+          <div>
+            <Label>{t("jobs.company")}</Label>
+            <Select
+              value={f.company_id ?? ""}
+              onChange={(e) => {
+                const id = e.target.value || null;
+                const picked = companies?.find((c) => c.id === id);
+                // `company_name` ham yoziladi: u snapshot (korxona keyin qayta
+                // nomlansa, tarixda nima yozilgani ko'rinadi).
+                set({ company_id: id, company_name: picked?.name ?? f.company_name });
+              }}
+            >
+              <option value="">{t("jobs.noCompany")}</option>
+              {companies?.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <Label>{t("jobs.visibility")}</Label>
+            <Select value={f.visibility} onChange={(e) => set({ visibility: e.target.value })}>
+              {VISIBILITIES.map((v) => (
+                <option key={v} value={v}>
+                  {t(`jobs.visibility_${v}`)}
+                </option>
+              ))}
+            </Select>
+            {f.visibility === "PRIVATE" && (
+              <p className="mt-1 text-xs text-warning">{t("jobs.privateHint")}</p>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <Label>{t("jobs.headcount")}</Label>
+              <Input
+                type="number"
+                min={1}
+                value={f.headcount ?? ""}
+                onChange={(e) => set({ headcount: e.target.value ? Number(e.target.value) : null })}
+              />
+            </div>
+            <div>
+              <Label>{t("jobs.deadline")}</Label>
+              <Input
+                type="date"
+                value={f.deadline ?? ""}
+                onChange={(e) => set({ deadline: e.target.value || null })}
+              />
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div>
@@ -115,7 +201,7 @@ export function Jobs() {
             />
           </div>
           {err && <p className="col-span-2 text-xs text-red-600">{err}</p>}
-          <Button className="col-span-2" onClick={create}>
+          <Button className="col-span-2" onClick={create} disabled={!f.target_program_id}>
             {t("jobs.create")}
           </Button>
         </CardContent>
@@ -124,6 +210,36 @@ export function Jobs() {
       <h2 className="pt-2 text-sm font-semibold uppercase tracking-wide text-muted">
         {t("jobs.title")}
       </h2>
+      <Card>
+        <CardContent className="grid grid-cols-3 items-end gap-3 pt-6">
+          <div>
+            <Label>{t("jobs.filterStatus")}</Label>
+            <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+              <option value="">{t("jobs.allStatuses")}</option>
+              {JOB_STATUSES.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div>
+            <Label>{t("jobs.visibility")}</Label>
+            <Select value={visFilter} onChange={(e) => setVisFilter(e.target.value)}>
+              <option value="">{t("jobs.allVisibilities")}</option>
+              {VISIBILITIES.map((v) => (
+                <option key={v} value={v}>
+                  {t(`jobs.visibility_${v}`)}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <Button variant="outline" onClick={reload}>
+            {t("common.refresh")}
+          </Button>
+        </CardContent>
+      </Card>
+
       {loading && <p className="text-sm text-muted">{t("common.loading")}</p>}
       {data?.map((j) => (
         <Card key={j.id}>
@@ -133,7 +249,10 @@ export function Jobs() {
                 {j.title} <span className="text-slate-400">— {j.company_name}</span>
               </div>
               <div className="text-xs text-slate-500">
-                {j.target_department} · GPA {j.min_gpa}
+                {catalogLabel(j.target_program, i18n.language)} · GPA {j.min_gpa}
+                {j.visibility === "PRIVATE" && (
+                  <Badge className="ml-2">{t("jobs.visibility_PRIVATE")}</Badge>
+                )}
                 {j.min_language_level ? ` · ${j.min_language_level}` : ""}
               </div>
             </div>

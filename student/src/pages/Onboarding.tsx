@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, ApiError, DEPARTMENTS, type OnboardingBody } from "@/lib/api";
+import { api, ApiError, type OnboardingBody } from "@/lib/api";
+import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
@@ -13,7 +14,7 @@ export function Onboarding() {
     student_id_number: "",
     first_name: "",
     last_name: "",
-    department: DEPARTMENTS[0],
+    program_id: "",
     current_gpa: 3.0,
     graduation_year: new Date().getFullYear() + 1,
     phone_number: "",
@@ -23,6 +24,14 @@ export function Onboarding() {
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof OnboardingBody>(k: K, v: OnboardingBody[K]) =>
     setF((p) => ({ ...p, [k]: v }));
+
+  // Yo'nalishlar ro'yxati serverdagi katalogdan — u har yili o'zgarishi mumkin.
+  const { data: programs, loading: programsLoading } = useApi(() => api.programs(), []);
+  // Ro'yxat kelgach birinchisini tanlaymiz; bo'sh bo'lsa tanlov ham bo'sh qoladi
+  // va yuborish tugmasi o'chadi (tasodifan bo'sh `program_id` ketmasin).
+  useEffect(() => {
+    if (programs?.length && !f.program_id) set("program_id", programs[0].id);
+  }, [programs]);
 
   const submit = async () => {
     setBusy(true);
@@ -70,11 +79,16 @@ export function Onboarding() {
             />
           </div>
           <div>
-            <Label>{t("onboarding.department")}</Label>
-            <Select value={f.department} onChange={(e) => set("department", e.target.value)}>
-              {DEPARTMENTS.map((d) => (
-                <option key={d} value={d}>
-                  {d}
+            <Label>{t("onboarding.program")}</Label>
+            <Select
+              value={f.program_id}
+              disabled={programsLoading || !programs?.length}
+              onChange={(e) => set("program_id", e.target.value)}
+            >
+              {!programs?.length && <option value="">{t("onboarding.programEmpty")}</option>}
+              {programs?.map((pr) => (
+                <option key={pr.id} value={pr.id}>
+                  {pr.label}
                 </option>
               ))}
             </Select>
@@ -110,7 +124,7 @@ export function Onboarding() {
             <Textarea value={f.bio ?? ""} onChange={(e) => set("bio", e.target.value)} />
           </div>
           {err && <p className="text-xs text-red-600">{err}</p>}
-          <Button className="w-full" onClick={submit} disabled={busy}>
+          <Button className="w-full" onClick={submit} disabled={busy || !f.program_id}>
             {t("onboarding.save")}
           </Button>
         </CardContent>

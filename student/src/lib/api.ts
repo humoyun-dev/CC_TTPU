@@ -42,6 +42,8 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  // katalog
+  programs: () => req<CatalogOption[]>("/catalog/PROGRAM/options"),
   // auth
   register: (email: string, password: string, language?: string) =>
     req<{ detail: string }>("/auth/register", {
@@ -63,6 +65,32 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ identifier, password }),
     }),
+  // Parol o'rnatish/tiklash — BITTA mexanizm (qaror E). Bot orqali ro'yxatdan
+  // o'tgan talabada parol umuman yo'q, shuning uchun "tiklash" ayni paytda
+  // "birinchi marta o'rnatish" ham.
+  requestPasswordReset: (email: string, language?: string) =>
+    req<{ detail: string }>("/auth/password/reset", {
+      method: "POST",
+      body: JSON.stringify({ email, language }),
+    }),
+  setPassword: (token: string, new_password: string) =>
+    req<{ access_token: string; is_new_user: boolean }>("/auth/set-password", {
+      method: "POST",
+      body: JSON.stringify({ token, new_password }),
+    }),
+  // Ariza — bot bilan BIR XIL endpointlar (reja §6).
+  myRequests: () => req<EmploymentRequest[]>("/requests/me"),
+  openDraft: (type: RequestType) =>
+    req<RequestDraft>(`/requests/me/draft/${type}`, { method: "POST" }),
+  submitRequest: (body: {
+    type: RequestType;
+    interests?: string | null;
+    preferred_region_id?: string | null;
+    work_mode?: string | null;
+    available_from?: string | null;
+    note?: string | null;
+  }) => req<EmploymentRequest>("/requests/me", { method: "POST", body: JSON.stringify(body) }),
+  regions: () => req<CatalogOption[]>("/catalog/REGION/options"),
   changePassword: (current_password: string, new_password: string) =>
     req<void>("/auth/password", {
       method: "POST",
@@ -104,6 +132,28 @@ export const api = {
 
   // jobs / applications
   jobs: () => req<Job[]>("/jobs"),
+  // Bitta vakansiya. Lentada faqat ommaviylar bor, lekin bu yo'l bilan
+  // TAKLIF qilingan yopiq vakansiya ham o'qiladi (backend `visible_jobs`).
+  job: (id: string) => req<Job>(`/jobs/${id}`),
+
+  // Kuzatuv savollari (reja §11). Token BIR MARTALIK — javobdan keyin
+  // ro'yxatdan chiqadi.
+  pendingFollowups: () => req<PendingQuestion[]>("/followups/pending"),
+  answerFollowup: (token: string, yes: boolean) =>
+    req<unknown>(`/followups/${token}/answer`, {
+      method: "POST",
+      body: JSON.stringify({ yes }),
+    }),
+
+  // Rozilik (reja §8). Taklifga javob — nomzodlik ID'si bo'yicha.
+  respondConsent: (candidacyId: string, accept: boolean, note?: string) =>
+    req<MyApplication>(`/consents/candidacies/${candidacyId}/respond`, {
+      method: "POST",
+      body: JSON.stringify({ accept, note }),
+    }),
+  consents: () => req<Consent[]>("/consents"),
+  revokeConsent: (id: string) =>
+    req<Consent>(`/consents/${id}/revoke`, { method: "POST" }),
   apply: (jobId: string) => req<unknown>(`/jobs/${jobId}/apply`, { method: "POST" }),
   applications: () => req<MyApplication[]>("/applications/me"),
 
@@ -135,7 +185,7 @@ export type OnboardingBody = {
   student_id_number: string;
   first_name: string;
   last_name: string;
-  department: string;
+  program_id: string;
   current_gpa: number;
   graduation_year: number;
   phone_number?: string | null;
@@ -152,7 +202,8 @@ export type Student = {
   first_name: string;
   last_name: string;
   phone_number: string | null;
-  department: string;
+  program_id: string;
+  program?: CatalogRef | null;
   current_gpa: number;
   graduation_year: number;
   language_level: string | null;
@@ -171,7 +222,7 @@ export type Job = {
   id: string;
   title: string;
   company_name: string;
-  target_department: string;
+  target_program?: CatalogRef | null;
   min_gpa: number;
   min_language_level: string | null;
   required_skills: string[];
@@ -179,16 +230,83 @@ export type Job = {
 };
 export type MyApplication = {
   id: string;
+  /** Vakansiya tafsilotini olish uchun (`GET /jobs/{id}`). */
+  job_id: string;
   job_title: string;
   company_name: string;
-  status: string;
+  candidacy_status: string;
   match_score: number | null;
+};
+export type Consent = {
+  id: string;
+  company_id: string | null;
+  company_name: string | null;
+  job_id: string | null;
+  job_title: string | null;
+  allowed_fields: string[];
+  text_version: string;
+  granted_at: string;
+  revoked_at: string | null;
+  channel: string | null;
+};
+export type PendingQuestion = {
+  token: string;
+  stage: "CONTACT" | "INTERVIEW" | "OFFER" | "START";
+  company: string;
+  position: string;
+  asked_at: string | null;
+  attempt: number;
 };
 export type ChatTurn = { role: "user" | "assistant"; content: string };
 
-export const DEPARTMENTS = [
-  "AUTOMOTIVE_ENGINEERING",
-  "MECHANICAL_ENGINEERING",
-  "CIVIL_ENGINEERING",
-  "COMPUTER_ENGINEERING",
-] as const;
+// ── Bandlik arizasi ────────────────────────────────────────────────────────
+// `internal_notes` va `assigned_to` bu tipda ATAYLAB YO'Q — backend ularni
+// talaba javobiga umuman qo'ymaydi (alohida sxema). Agar bu yerga qo'shsak,
+// ular hech qachon kelmaydi va UI bo'sh joy ko'rsatib turadi.
+export type RequestType = "JOB" | "INTERNSHIP" | "TRAINEESHIP";
+export type EmploymentRequest = {
+  id: string;
+  type: RequestType;
+  status: string;
+  interests: string | null;
+  preferred_region: CatalogRef | null;
+  work_mode: string | null;
+  available_from: string | null;
+  note: string | null;
+  staff_reply: string | null;
+  submitted_at: string | null;
+  closed_at: string | null;
+  closure_reason: string | null;
+};
+export type RequestDraft = {
+  request_id: string;
+  type: RequestType;
+  status: string;
+  draft_data: Record<string, unknown>;
+  next_field: string | null;
+  missing: string[];
+};
+export const REQUEST_TYPES: RequestType[] = ["JOB", "INTERNSHIP", "TRAINEESHIP"];
+export const WORK_MODES = ["ONSITE", "REMOTE", "HYBRID", "ANY"] as const;
+
+// ── Katalog (yo'nalish / viloyat / soha) ────────────────────────────────────
+// Ro'yxat qattiq kodda EMAS: TTPU yo'nalishlari har yili o'zgarishi mumkin,
+// shuning uchun ular serverdagi katalogdan olinadi.
+export type CatalogOption = { id: string; code: string; label: string };
+export type CatalogRef = {
+  id: string;
+  code: string;
+  name_uz: string;
+  name_ru?: string | null;
+  name_en?: string | null;
+};
+
+/** `CatalogRef` dan joriy tilga mos nom; tarjima yo'q bo'lsa UZ ga qaytadi. */
+export function catalogLabel(ref: CatalogRef | null | undefined, lang: string): string {
+  if (!ref) return "—";
+  const byLang: Record<string, string | null | undefined> = {
+    ru: ref.name_ru,
+    en: ref.name_en,
+  };
+  return byLang[lang.slice(0, 2).toLowerCase()] || ref.name_uz;
+}

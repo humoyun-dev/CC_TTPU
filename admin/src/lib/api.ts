@@ -42,6 +42,8 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  // katalog
+  programs: () => req<CatalogOption[]>("/catalog/PROGRAM/options"),
   // Xodim username + parol bilan kiradi (talaba esa @turin.uz pochtasi bilan).
   login: (identifier: string, password: string) =>
     req<{ access_token: string }>("/auth/login", {
@@ -61,12 +63,219 @@ export const api = {
     req<Job>("/admin/jobs", { method: "POST", body: JSON.stringify(b) }),
   updateJob: (id: string, b: Partial<JobBody> & { status?: string }) =>
     req<Job>(`/admin/jobs/${id}`, { method: "PATCH", body: JSON.stringify(b) }),
-  jobs: () => req<Job[]>("/jobs"),
+  // XODIM ro'yxati: barcha holat va ko'rinish. Ilgari bu yerda `/jobs`
+  // (TALABA lentasi) turardi, ya'ni panel faqat ACTIVE + PUBLIC ni ko'rsatardi
+  // va xodim o'zi yaratgan yopiq vakansiyani ko'rmasdi.
+  jobs: (q: { status?: string; visibility?: string } = {}) => {
+    const p = new URLSearchParams();
+    if (q.status) p.set("status", q.status);
+    if (q.visibility) p.set("visibility", q.visibility);
+    const qs = p.toString();
+    return req<Job[]>(`/admin/jobs${qs ? `?${qs}` : ""}`);
+  },
   pipeline: () => req<PipelineJob[]>("/admin/pipeline"),
   shortlist: (id: string, topN = 10) =>
     req<ShortlistResult>(`/admin/jobs/${id}/shortlist?top_n=${topN}`, { method: "POST" }),
   candidates: (id: string) => req<Candidate[]>(`/admin/jobs/${id}/candidates`),
   reviewQueue: () => req<ReviewRow[]>("/admin/documents/review-queue"),
+  // Korxonalar
+  companies: (q?: string, includeArchived = false) => {
+    const p = new URLSearchParams();
+    if (q) p.set("q", q);
+    if (includeArchived) p.set("include_archived", "true");
+    const qs = p.toString();
+    return req<Company[]>(`/companies${qs ? `?${qs}` : ""}`);
+  },
+  createCompany: (b: CompanyBody) =>
+    req<Company>("/companies", { method: "POST", body: JSON.stringify(b) }),
+  updateCompany: (id: string, b: Partial<CompanyBody>) =>
+    req<Company>(`/companies/${id}`, { method: "PATCH", body: JSON.stringify(b) }),
+  archiveCompany: (id: string) =>
+    req<Company>(`/companies/${id}/archive`, { method: "POST" }),
+  restoreCompany: (id: string) =>
+    req<Company>(`/companies/${id}/restore`, { method: "POST" }),
+  addContact: (
+    id: string,
+    b: { full_name: string; position?: string | null; phone?: string | null; email?: string | null; is_primary?: boolean },
+  ) => req<CompanyContact>(`/companies/${id}/contacts`, { method: "POST", body: JSON.stringify(b) }),
+  deleteContact: (companyId: string, contactId: string) =>
+    req<void>(`/companies/${companyId}/contacts/${contactId}`, { method: "DELETE" }),
+  industries: () => req<CatalogOption[]>("/catalog/INDUSTRY/options"),
+  regions: () => req<CatalogOption[]>("/catalog/REGION/options"),
+
+  // Katalog boshqaruvi (`CATALOG_WRITE`). O'CHIRISH endpointi YO'Q — yozuvga
+  // talaba/vakansiya havola qiladi va DB'da RESTRICT turadi, faqat
+  // `is_active=false` mumkin.
+  catalogItems: (type: string, includeInactive = false) =>
+    req<CatalogItem[]>(
+      `/catalog/${type}${includeInactive ? "?include_inactive=true" : ""}`,
+    ),
+  createCatalogItem: (body: CatalogItemBody) =>
+    req<CatalogItem>("/catalog", { method: "POST", body: JSON.stringify(body) }),
+  updateCatalogItem: (id: string, body: Partial<CatalogItemBody> & { is_active?: boolean }) =>
+    req<CatalogItem>(`/catalog/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+
+  // ── Nomzodlar ro'yxatlari (reja §8) ──────────────────────────────────
+  candidateLists: (q: { company_id?: string; status?: string; mine?: boolean } = {}) => {
+    const p = new URLSearchParams();
+    if (q.company_id) p.set("company_id", q.company_id);
+    if (q.status) p.set("status", q.status);
+    if (q.mine) p.set("mine", "true");
+    const qs = p.toString();
+    return req<CandidateList[]>(`/lists${qs ? `?${qs}` : ""}`);
+  },
+  candidateList: (id: string) => req<CandidateList>(`/lists/${id}`),
+  createCandidateList: (body: {
+    company_id: string;
+    title: string;
+    job_id?: string | null;
+    internal_notes?: string | null;
+  }) => req<CandidateList>("/lists", { method: "POST", body: JSON.stringify(body) }),
+  addListMember: (listId: string, student_id: string) =>
+    req<CandidateList>(`/lists/${listId}/members`, {
+      method: "POST",
+      body: JSON.stringify({ student_id }),
+    }),
+  // O'CHIRISH emas — sababli olib tashlash (tarix saqlanadi).
+  removeListMember: (listId: string, memberId: string, reason: string) =>
+    req<CandidateList>(`/lists/${listId}/members/${memberId}/remove`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+  requestListConsent: (listId: string) =>
+    req<{ invited: number; skipped: number }>(`/lists/${listId}/request-consent`, {
+      method: "POST",
+    }),
+  shareList: (listId: string) =>
+    req<{ shared: number; blocked: string[] }>(`/lists/${listId}/share`, {
+      method: "POST",
+    }),
+  closeList: (listId: string, reason: string) =>
+    req<CandidateList>(`/lists/${listId}/close`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+  otherActiveProcesses: (studentId: string, excludeListId?: string) =>
+    req<ActiveProcess[]>(
+      `/lists/students/${studentId}/active-processes` +
+        (excludeListId ? `?exclude_list_id=${excludeListId}` : ""),
+    ),
+
+  // ── Operatsion holat (reja §13) ──────────────────────────────────────
+  // `AUDIT_READ` ostida: bu tizimning ichki holati, biznes ma'lumoti emas.
+  opsHealth: () => req<OpsHealth>("/admin/ops/health"),
+
+  // ── Kuzatuv navbati (reja §11) ───────────────────────────────────────
+  followups: (q: { mine?: boolean; overdue_only?: boolean } = {}) => {
+    const p = new URLSearchParams();
+    if (q.mine) p.set("mine", "true");
+    if (q.overdue_only) p.set("overdue_only", "true");
+    const qs = p.toString();
+    return req<StaffFollowUp[]>(`/admin/followups${qs ? `?${qs}` : ""}`);
+  },
+  resolveFollowup: (id: string, note: string) =>
+    req<StaffFollowUp>(`/admin/followups/${id}/resolve`, {
+      method: "POST",
+      body: JSON.stringify({ note }),
+    }),
+
+  // ── Hisobotlar (reja §12) ────────────────────────────────────────────
+  // Eksport UI BILAN BIR XIL ruxsatni ishlatadi (backend bitta bog'liqlik).
+  report: (name: string, q: Record<string, string> = {}) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(q)) if (v) p.set(k, v);
+    const qs = p.toString();
+    return req<ReportPayload>(`/admin/reports/${name}${qs ? `?${qs}` : ""}`);
+  },
+  /**
+   * CSV'ni yuklab oladi. `<a href>` ISHLATILMAYDI: token `Authorization`
+   * sarlavhasida, ya'ni oddiy havola 403 olardi. Dosye PDF bilan bir xil
+   * naqsh (`downloadDossier`).
+   */
+  downloadReportCsv: async (name: string, q: Record<string, string> = {}) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(q)) if (v) p.set(k, v);
+    const qs = p.toString();
+    const headers = new Headers();
+    const tk = token.get();
+    if (tk) headers.set("Authorization", `Bearer ${tk}`);
+    const res = await fetch(`${BASE}/admin/reports/${name}.csv${qs ? `?${qs}` : ""}`, {
+      headers,
+    });
+    if (!res.ok) {
+      const ct = res.headers.get("content-type") ?? "";
+      const d = ct.includes("json") ? (await res.json()).detail : await res.text();
+      throw new ApiError(res.status, String(d));
+    }
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `ttpu_${name}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  },
+
+  // ── Korxona havolalari (reja §10) ────────────────────────────────────
+  // XOM TOKEN faqat yaratish/rotatsiya javobida keladi — bir marta.
+  // `links()` faqat prefiksni qaytaradi, tokenni qayta ko'rsatib bo'lmaydi.
+  employerLinks: (listId: string) => req<EmployerLink[]>(`/lists/${listId}/links`),
+  issueEmployerLink: (listId: string, ttl_days?: number) =>
+    req<LinkIssued>(`/lists/${listId}/links`, {
+      method: "POST",
+      body: JSON.stringify({ ttl_days: ttl_days ?? null }),
+    }),
+  revokeEmployerLink: (linkId: string) =>
+    req<EmployerLink>(`/lists/links/${linkId}/revoke`, { method: "POST" }),
+  rotateEmployerLink: (linkId: string) =>
+    req<LinkIssued>(`/lists/links/${linkId}/rotate`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  employerLinkLogs: (linkId: string) =>
+    req<AccessLog[]>(`/lists/links/${linkId}/logs`),
+
+  // Qo'lda natija qaydi (reja §9). `STARTED` uchun korxona/lavozim/sana SHART —
+  // server 422 beradi, shuning uchun forma ularni so'raydi.
+  recordOutcome: (candidacyId: string, body: OutcomeBody) =>
+    req<Candidacy>(`/admin/candidacies/${candidacyId}/outcome`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  // Talaba qidiruvi — ro'yxatga kim qo'shilishini tanlash uchun
+  searchStudents: (q: Record<string, string | boolean | undefined> = {}) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(q)) {
+      if (v !== undefined && v !== "" && v !== false) p.set(k, String(v));
+    }
+    const qs = p.toString();
+    return req<StudentRow[]>(`/admin/students${qs ? `?${qs}` : ""}`);
+  },
+
+  // Ariza navbati
+  requests: (q: { status?: string; type?: string; mine?: boolean } = {}) => {
+    const p = new URLSearchParams();
+    if (q.status) p.set("status", q.status);
+    if (q.type) p.set("type", q.type);
+    if (q.mine) p.set("mine", "true");
+    const qs = p.toString();
+    return req<StaffRequest[]>(`/admin/requests${qs ? `?${qs}` : ""}`);
+  },
+  claimRequest: (id: string) =>
+    req<StaffRequest>(`/admin/requests/${id}/claim`, { method: "POST" }),
+  reviewRequest: (
+    id: string,
+    body: {
+      status: string;
+      staff_reply?: string | null;
+      internal_notes?: string | null;
+      closure_reason?: string | null;
+    },
+  ) =>
+    req<StaffRequest>(`/admin/requests/${id}/review`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   reviewDoc: (id: string, status: string, review_notes: string) =>
     req<unknown>(`/admin/documents/${id}/review`, {
       method: "POST",
@@ -96,17 +305,256 @@ export type Me = {
   corporate_email: string;
   username: string | null;
   email_verified: boolean;
+  /**
+   * Rolning ruxsatlari — backenddagi matritsadan (`permissions.perms_for`).
+   *
+   * UI rollarni QO'LDA sanamaydi: ilgari qobiq `role !== "PLACEMENT_OFFICER" &&
+   * role !== "SUPER_ADMIN"` deb tekshirardi va natijada `CATALOG_WRITE` huquqi
+   * bor `DEPARTMENT_HEAD` umuman kira olmasdi. Matritsa yagona manba.
+   */
+  permissions: string[];
+};
+
+/** Katalog yozuvi — boshqarish ko'rinishi (3 til, kod, tartib, faollik). */
+export type CatalogItem = {
+  id: string;
+  type: string;
+  code: string;
+  name_uz: string;
+  name_ru: string | null;
+  name_en: string | null;
+  sort_order: number;
+  is_active: boolean;
+};
+export type CatalogItemBody = {
+  type: string;
+  code: string;
+  name_uz: string;
+  name_ru?: string | null;
+  name_en?: string | null;
+  sort_order?: number;
+};
+export const CATALOG_TYPES = ["PROGRAM", "REGION", "INDUSTRY"] as const;
+
+export const LIST_STATUSES = ["DRAFT", "READY", "SHARED", "CLOSED"] as const;
+
+/**
+ * Xodim QO'LDA qayd etadigan natijalar (reja §9).
+ *
+ * `INTERNAL`/`INVITED`/`CONSENTED` bu ro'yxatda YO'Q: ular rozilik oqimi
+ * orqali o'zgaradi (ro'yxat ekrani), xodim ularni qo'lda qo'ymaydi.
+ */
+export const OUTCOME_STATUSES = [
+  "INTERVIEW",
+  "OFFERED",
+  "STARTED",
+  "REJECTED",
+  "WITHDRAWN",
+  "CANCELLED",
+] as const;
+export const OUTCOME_SOURCES = ["STAFF", "STUDENT", "EMPLOYER"] as const;
+
+export type OutcomeBody = {
+  new_status: string;
+  reason?: string | null;
+  outcome_source?: string;
+  started_on?: string | null;
+  started_company_id?: string | null;
+  started_position?: string | null;
+};
+export type Candidacy = {
+  id: string;
+  job_id: string;
+  student_id: string;
+  candidacy_status: string;
+  status_reason: string | null;
+  shared_at: string | null;
+  started_on: string | null;
+  started_company_id: string | null;
+  started_position: string | null;
+  outcome_source: string | null;
+  outcome_recorded_by: string | null;
+  outcome_recorded_at: string | null;
+};
+
+export type ListMember = {
+  id: string;
+  student_id: string;
+  full_name: string;
+  student_id_number: string;
+  candidacy_id: string | null;
+  candidacy_status: string | null;
+  /** Rozilik HOZIR kuchdami — nomzodlik holatidan MUSTAQIL hisoblanadi. */
+  has_active_consent: boolean;
+  removed_at: string | null;
+  removal_reason: string | null;
+};
+export type CandidateList = {
+  id: string;
+  company_id: string;
+  company_name: string;
+  job_id: string | null;
+  job_title: string | null;
+  title: string;
+  status: string;
+  owner_id: string | null;
+  shared_at: string | null;
+  closed_at: string | null;
+  closure_reason: string | null;
+  internal_notes: string | null;
+  members: ListMember[];
+  created_at: string;
+  updated_at: string;
+};
+export type StudentRow = {
+  student_id: string;
+  student_name: string;
+  student_id_number: string;
+  program: CatalogRef | null;
+  current_gpa: number;
+  graduation_year: number;
+  course_year: number | null;
+  language_level: string | null;
+  verified_skills: string[];
+  unverified_skills: string[];
+};
+/**
+ * Hisobot javobi. `date_field` va `denominator` MAJBURIY tushuntirish
+ * maydonlari (reja §12) — UI ularni ko'rsatishi kerak, aks holda sonlar
+ * nimani anglatishi noma'lum bo'lib qoladi.
+ */
+export type ReportPayload = {
+  date_field?: string | Record<string, string> | null;
+  denominator?: string;
+  caveat?: string;
+  stage_source?: string;
+  group_by?: string;
+  group_field?: string;
+  source_split?: string;
+  rows?: Record<string, string | number | null>[];
+  stages?: { stage: string; count: number; pct_of_invited: number | null }[];
+  [k: string]: unknown;
+};
+export const REPORTS = [
+  "funnel",
+  "companies",
+  "students",
+  "staff",
+  "requests",
+  "unique-counts",
+] as const;
+/** CSV eksporti mavjud hisobotlar (backend `_CSV_SPECS`). */
+export const REPORTS_WITH_CSV = ["funnel", "companies", "students", "staff"] as const;
+
+export type OpsHealth = {
+  needs_attention: number;
+  outbox: {
+    meaning: string;
+    drain_every_seconds: number;
+    by_status: Record<string, number>;
+    pending_total: number;
+    stuck_pending: number;
+    ambiguous_deliveries: number;
+    needs_attention: number;
+    recent_errors: {
+      channel: string;
+      template_key: string;
+      status: string;
+      attempts: number;
+      last_error: string | null;
+      created_at: string;
+    }[];
+  };
+  followups: {
+    tick_every_seconds: number;
+    intervals_days: number[];
+    active: number;
+    flagged_for_staff: number;
+    overdue: number;
+    unassigned: number;
+    due_but_not_sent: number;
+    needs_attention: number;
+  };
+};
+
+export type StaffFollowUp = {
+  id: string;
+  candidacy_id: string;
+  stage: string;
+  attempt: number;
+  /** `null` — javob YO'Q; bu "yo'q" DEGANI EMAS (reja §11). */
+  last_answer: boolean | null;
+  last_answered_at: string | null;
+  flagged_for_staff: boolean;
+  assigned_to: string | null;
+  due_at: string | null;
+  flag_reason: string | null;
+  student_name: string;
+  student_id_number: string;
+  company: string;
+  position: string;
+  candidacy_status: string;
+  overdue: boolean;
+};
+
+export type EmployerLink = {
+  id: string;
+  candidate_list_id: string;
+  /** Tokenning O'ZI emas — havolalarni ajratish uchun 12 belgi. */
+  token_prefix: string;
+  expires_at: string;
+  revoked_at: string | null;
+  rotated_from_id: string | null;
+  created_at: string;
+};
+export type LinkIssued = {
+  link: EmployerLink;
+  /** XOM TOKEN — faqat shu javobda. Qayta ko'rsatib bo'lmaydi. */
+  token: string;
+  url_path: string;
+};
+export type AccessLog = {
+  id: string;
+  action: string;
+  target_type: string | null;
+  target_id: string | null;
+  ip: string | null;
+  user_agent: string | null;
+  /** `ok` yoki rad etish sababi — bloklangan urinishlar ham yoziladi. */
+  outcome: string | null;
+  created_at: string;
+};
+export type ActiveProcess = {
+  list_id: string;
+  title: string;
+  company: string;
+  status: string;
 };
 export type JobBody = {
   company_name: string;
+  company_id?: string | null;
   title: string;
-  target_department: string;
+  target_program_id: string;
   min_gpa: number;
   min_language_level?: string | null;
   required_skills: string[];
   description: string;
+  // Reja §7: ko'rinish HAYOT TSIKLIDAN alohida.
+  visibility: string;
+  headcount?: number | null;
+  deadline?: string | null;
+  region_id?: string | null;
+  work_mode?: string | null;
 };
-export type Job = JobBody & { id: string; status: string; created_by: string };
+export type Job = JobBody & {
+  id: string;
+  status: string;
+  created_by: string;
+  owner_id?: string | null;
+  target_program?: CatalogRef | null;
+};
+export const VISIBILITIES = ["PUBLIC", "PRIVATE"] as const;
+export const JOB_WORK_MODES = ["ONSITE", "REMOTE", "HYBRID", "ANY"] as const;
 export type PipelineJob = {
   job_id: string;
   title: string;
@@ -115,20 +563,94 @@ export type PipelineJob = {
   counts: Record<string, number>;
   total: number;
 };
+// ── Korxonalar ─────────────────────────────────────────────────────────────
+export type CompanyContact = {
+  id: string;
+  full_name: string;
+  position: string | null;
+  phone: string | null;
+  email: string | null;
+  is_primary: boolean;
+  notes: string | null;
+};
+export type Company = {
+  id: string;
+  name: string;
+  legal_name: string | null;
+  industry: CatalogRef | null;
+  region: CatalogRef | null;
+  website: string | null;
+  address: string | null;
+  description: string | null;
+  partnership_status: string;
+  mou_signed_on: string | null;
+  internal_notes: string | null;
+  owner_id: string | null;
+  archived_at: string | null;
+  contacts: CompanyContact[];
+};
+export type CompanyBody = {
+  name: string;
+  legal_name?: string | null;
+  industry_id?: string | null;
+  region_id?: string | null;
+  website?: string | null;
+  address?: string | null;
+  description?: string | null;
+  partnership_status: string;
+  internal_notes?: string | null;
+};
+export const PARTNERSHIP_STATUSES = [
+  "PROSPECT",
+  "NEGOTIATING",
+  "ACTIVE",
+  "PAUSED",
+  "ENDED",
+] as const;
+
+// ── Bandlik arizalari navbati ──────────────────────────────────────────────
+export type StaffRequest = {
+  id: string;
+  student_id: string;
+  student_name: string | null;
+  student_id_number: string | null;
+  program: CatalogRef | null;
+  type: string;
+  status: string;
+  interests: string | null;
+  work_mode: string | null;
+  available_from: string | null;
+  note: string | null;
+  staff_reply: string | null;
+  internal_notes: string | null;
+  assigned_to: string | null;
+  submitted_at: string | null;
+  due_at: string | null;
+  closed_at: string | null;
+  closure_reason: string | null;
+};
+export const REQUEST_STATUSES = [
+  "SUBMITTED",
+  "IN_REVIEW",
+  "NEEDS_INFO",
+  "ELIGIBLE_POOL",
+  "CLOSED",
+] as const;
+
 export type ShortlistResult = { scored: number; shortlisted: number; skipped_no_ai: number };
 export type Candidate = {
   application_id: string;
   student_id: string;
   student_name: string;
   student_id_number: string;
-  department: string;
+  program?: CatalogRef | null;
   current_gpa: number;
   graduation_year: number;
   language_level: string | null;
   verified_skills: string[];
   match_score: number | null;
   ai_reasoning: string | null;
-  status: string;
+  candidacy_status: string;
 };
 export type ReviewRow = {
   id: string;
@@ -142,11 +664,26 @@ export type ReviewRow = {
   download_url: string;
 };
 
-export const DEPARTMENTS = [
-  "AUTOMOTIVE_ENGINEERING",
-  "MECHANICAL_ENGINEERING",
-  "CIVIL_ENGINEERING",
-  "COMPUTER_ENGINEERING",
-] as const;
+// ── Katalog (yo'nalish / viloyat / soha) ────────────────────────────────────
+// Ro'yxat qattiq kodda EMAS: TTPU yo'nalishlari har yili o'zgarishi mumkin,
+// shuning uchun ular serverdagi katalogdan olinadi.
+export type CatalogOption = { id: string; code: string; label: string };
+export type CatalogRef = {
+  id: string;
+  code: string;
+  name_uz: string;
+  name_ru?: string | null;
+  name_en?: string | null;
+};
+
+/** `CatalogRef` dan joriy tilga mos nom; tarjima yo'q bo'lsa UZ ga qaytadi. */
+export function catalogLabel(ref: CatalogRef | null | undefined, lang: string): string {
+  if (!ref) return "—";
+  const byLang: Record<string, string | null | undefined> = {
+    ru: ref.name_ru,
+    en: ref.name_en,
+  };
+  return byLang[lang.slice(0, 2).toLowerCase()] || ref.name_uz;
+}
 export const CEFR = ["", "A1", "A2", "B1", "B2", "C1", "C2"] as const;
-export const JOB_STATUSES = ["DRAFT", "ACTIVE", "ARCHIVED"] as const;
+export const JOB_STATUSES = ["DRAFT", "ACTIVE", "CLOSED", "ARCHIVED"] as const;
