@@ -2215,6 +2215,76 @@ docker compose run --rm -e PYTHONPATH=/app api python scripts/reembed.py
 
 ---
 
+## GitHub sozlamasi — CI, himoya va auto-merge
+
+### Ish tartibi (endi MAJBURIY)
+
+```bash
+git checkout -b <branch> origin/main
+# ... o'zgartirish, commit ...
+git push -u origin <branch>
+gh pr create --base main
+gh pr merge <N> --auto --squash      # CI yashil bo'lishi bilan MERGE bo'ladi
+```
+
+`main`ga to'g'ridan-to'g'ri push **MUMKIN EMAS** (adminlar uchun ham).
+Sinab ko'rilgan: `remote rejected — protected branch hook declined`.
+
+### `main` himoyasi
+
+| Qoida | Qiymat | Nega |
+|---|---|---|
+| Kerakli check | **`ci-ok`** | Yagona YIG'MA check. Matritsa checklarining nomi qiymatni o'z ichiga oladi (`frontend (...) (student)`) — matritsa o'zgarsa himoyadagi nom eskirib qolardi va PR JIMGINA "o'tdi" bo'lib merge bo'lardi |
+| `strict` | **yoniq** | Branch `main`dan orqada bo'lsa merge bo'lmaydi — ya'ni CI AYNAN merge bo'ladigan holat ustida ishlaydi |
+| PR talabi | **bor** (0 tasdiq) | Yakka ishlash uchun: PR majburiy, lekin o'zini-o'zi tasdiqlash shart emas |
+| Suhbat yopilishi | **talab qilinadi** | Ko'rib chiquvchining izohi javobsiz qolib merge bo'lmasin |
+| Force push / o'chirish | **taqiqlangan** | Bu ikkisi ADMINLARGA HAM amal qiladi (`enforce_admins` dan qat'i nazar) |
+| `enforce_admins` | **yoniq** | Busiz GitHub qoidalarni KO'RSATADI, lekin adminni TO'XTATMAYDI — sinov paytida aynan shu tufayli `main`ga keraksiz commit tushdi va uni revert PR bilan tozalashga to'g'ri keldi |
+
+**Shoshilinch holatda** (`main` buzilgan va PR kutib bo'lmaydi):
+
+```bash
+export GH_TOKEN=$(gh auth token --user humoyun-dev)
+gh api -X DELETE /repos/humoyun-dev/CC_TTPU/branches/main/protection/enforce_admins
+# ... tuzatish ...
+gh api -X POST  /repos/humoyun-dev/CC_TTPU/branches/main/protection/enforce_admins
+```
+
+Force-push kerak bo'lsa `allow_force_pushes` ni ham vaqtincha yoqish
+kerak — lekin `main` tarixini qayta yozish OXIRGI chora.
+
+### CI (`.github/workflows/ci.yml`)
+
+| Job | Nima qiladi |
+|---|---|
+| `backend` | pgvector/pg16 + redis; ruff, compileall, `alembic upgrade head`, oxirgi migratsiyaning downgrade/upgrade aylanmasi, seed (ikki marta — idempotentlik), `pytest -q`, `prune` quruq ishi |
+| `frontend` | matritsa (student, admin): `npm ci` + `npm run build` — u o'zi locale paritetini, manba qo'riqchilarini va `tsc` ni chaqiradi |
+| `ci-ok` | Yig'ma: ikkisi ham `success` bo'lmasa yiqiladi. `if: always()` — bog'liq job yiqilganda ham ishga tushishi kerak, aks holda check paydo bo'lmay auto-merge abadiy kutardi |
+
+**MinIO xizmati yo'q** va bu ataylab: to'plam MinIO'siz to'liq o'tadi
+(tekshirilgan). GitHub Actions `services:` bloki `command` ni
+qo'llab-quvvatlamaydi, ya'ni MinIO alohida qadam talab qilardi.
+
+**`GEMINI_API_KEY` — SOXTA qiymat.** `tests/conftest.py` har testda AI
+provayderini almashtiradi (reja §14). Haqiqiy kalitni CI'ga BERMANG.
+
+**Worker/beat ham yo'q:** `test_m9` sxemani 0004 ga tushiradi va ishlab
+turgan worker bilan qulflanib qolardi.
+
+### GitGuardian
+
+Repoda GitGuardian ilovasi o'rnatilgan va PR'larga check qo'shadi.
+Ilgari u FAIL berardi: `docker-compose.yml` da `MINIO_KMS_SECRET_KEY`
+literal holda turardi. Kalit `.env`ga chiqarilgandan keyin **yashil
+bo'ldi**.
+
+Bu check `main` himoyasida MAJBURIY qilinmagan — u uchinchi tomon
+ilovasi va uning ishlamay qolishi merge'ni bloklamasligi kerak. Agar
+majburiy qilishni xohlasangiz: himoyadagi `contexts` ga
+`"GitGuardian Security Checks"` qo'shiladi.
+
+---
+
 ## Jadval tozalash — retention (reja §13)
 
 Qo'shib boriladigan jadvallar cheksiz o'sadi. `scripts/prune.py` ularni
