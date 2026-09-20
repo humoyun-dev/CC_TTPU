@@ -1,16 +1,29 @@
 """Deklarativ Base va umumiy mixinlar."""
 from __future__ import annotations
 
+import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, func, text
+from sqlalchemy import DateTime, Enum, func, text
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
 class Base(DeclarativeBase):
     pass
+
+
+def pg_enum(py_enum: type[enum.Enum], name: str) -> Enum:
+    """Migratsiyada allaqachon yaratilgan PG ENUM turiga ulanadi.
+
+    `create_type=False` — sxemani migratsiyalar boshqaradi, ORM emas.
+    `values_callable` — DB'ga a'zo NOMI emas, QIYMATI yoziladi.
+    """
+    return Enum(
+        py_enum, name=name, create_type=False,
+        values_callable=lambda e: [m.value for m in e],
+    )
 
 
 class UUIDMixin:

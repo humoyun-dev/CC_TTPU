@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import BigInteger, Boolean, Enum, String
+from sqlalchemy import BigInteger, Boolean, Enum, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDMixin
@@ -38,8 +38,21 @@ class User(UUIDMixin, TimestampMixin, Base):
         default=UserLanguage.UZ,
         server_default=UserLanguage.UZ.value,
     )
+    # Sessiya bekor qilish (reja §13). Token o'zi berilgan paytdagi
+    # versiyani `tv` da'vosida olib yuradi; server DB bilan solishtiradi.
+    # Versiya oshirilsa foydalanuvchining BARCHA eski tokenlari yaroqsiz.
+    #
+    # Qurilma bo'yicha bekor qilish EMAS: har token uchun ID saqlash kerak
+    # bo'lardi. Bu chegara ataylab — "parolni o'zgartirdim, hamma joydan
+    # chiqdim" holatini qoplaydi, aynan shu kerak edi.
+    token_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0"
+    )
+
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )
 
-    student: Mapped["Student | None"] = relationship(back_populates="user", uselist=False)
+    student: Mapped["Student | None"] = relationship(
+        back_populates="user", uselist=False, foreign_keys="Student.user_id"
+    )
