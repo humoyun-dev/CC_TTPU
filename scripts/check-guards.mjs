@@ -72,6 +72,16 @@ const GUARDS = [
       "  javobdan keyin serverga saqlaydi — ikki kanal bir xil bo'lishi\n" +
       "  kerak (reja §6). `saveDraft` tugmasi o'sha yo'l.",
   },
+  {
+    file: "pages/Requests.tsx",
+    apps: ["student"],
+    must: "disabled={busy || !hasChanges}",
+    why:
+      "Saqlash tugmasi O'ZGARISH borligiga qarashi kerak, formada qiymat\n" +
+      "  borligiga EMAS. Aks holda talaba hamma maydonni o'chirsa tugma\n" +
+      "  o'chib qolar va eski qoralama serverda qolaverardi — qoralamani\n" +
+      "  butunlay bo'shatib bo'lmasdi.",
+  },
 ];
 
 let failed = false;

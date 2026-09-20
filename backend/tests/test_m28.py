@@ -36,6 +36,13 @@ def _buttons(markup) -> list[str]:
     return [b.callback_data for row in markup.inline_keyboard for b in row]
 
 
+def _sid() -> str:
+    """Sessiya tokeni — kodda qanday yasalsa, shunday."""
+    import secrets
+
+    return secrets.token_urlsafe(6)
+
+
 def test_document_picker_fits_the_limit() -> None:
     """Hujjat tanlash klaviaturasi — HAQIQIY UUID'lar bilan.
 
@@ -49,7 +56,7 @@ def test_document_picker_fits_the_limit() -> None:
         {"id": str(uuid.uuid4()), "doc_type": "LANGUAGE_CERTIFICATE"},
         {"id": str(uuid.uuid4()), "doc_type": "ENGINEERING_CERTIFICATE"},
     ]
-    markup = _doc_picker(str(uuid.uuid4()), docs, set(), "UZ")
+    markup = _doc_picker(_sid(), docs, set(), "UZ")
     data = _buttons(markup)
     assert len(data) == len(docs) + 1, "tasdiqlash tugmasi yo'q"
     for d in data:
@@ -61,7 +68,7 @@ def test_picker_keeps_fitting_with_many_documents() -> None:
     from app.bot.handlers.actions import _doc_picker
 
     docs = [{"id": str(uuid.uuid4()), "doc_type": "RESUME_CV"} for _ in range(30)]
-    for d in _buttons(_doc_picker(str(uuid.uuid4()), docs, set(), "UZ")):
+    for d in _buttons(_doc_picker(_sid(), docs, set(), "UZ")):
         assert len(d.encode()) <= LIMIT, f"{len(d.encode())} bayt: {d}"
 
 
@@ -71,7 +78,8 @@ def test_picker_keeps_fitting_with_many_documents() -> None:
         "apply:{uuid}",
         "cons:y:{uuid}",
         "cons:n:{uuid}",
-        "cdok:{uuid}",
+        "cdoc:{sid}:29",
+        "cdok:{sid}",
         "crev:{uuid}",
         "reg:prog:{uuid}",
         "req:region:{uuid}",
@@ -88,7 +96,11 @@ def test_dynamic_callback_templates_fit_the_limit(template: str) -> None:
     """
     import secrets
 
-    data = template.format(uuid=uuid.uuid4(), token=secrets.token_urlsafe(24))
+    data = template.format(
+        uuid=uuid.uuid4(),
+        token=secrets.token_urlsafe(24),
+        sid=secrets.token_urlsafe(6),
+    )
     assert len(data.encode()) <= LIMIT, f"{len(data.encode())} bayt: {data}"
 
 

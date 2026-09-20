@@ -2027,7 +2027,7 @@ u ham AYNI SHU filtrdan foydalanishi shart.
 | 1. Branch/PR, backend, admin UI, talaba UI, bot oqimlari | ✅ `main` ga PR #1–#6 orqali qo'shildi (auto-merge, CI majburiy) |
 | 2. Alembic migratsiyalari + backfill ko'rsatmalari | ✅ 0005–0012, har birida NEGA va backfill izohi |
 | 3. API, permission matrix, status o'tishlari hujjati | ✅ spec §4 (qarorlar A–CL), §7, §8 |
-| 4. Testlar + bajarilgan buyruqlar va HAQIQIY natijalar | ✅ 312 test + `scripts/pilot.py` (41 qadamli uchdan-uchga oqim), har bosqich hisobotida chiqish bilan |
+| 4. Testlar + bajarilgan buyruqlar va HAQIQIY natijalar | ✅ 316 test + `scripts/pilot.py` (41 qadamli uchdan-uchga oqim), har bosqich hisobotida chiqish bilan |
 | 5. `.env.example`, ishga tushirish, worker/scheduler, rollback | ✅ pastdagi bo'limlarda |
 
 ### Kanal publish uchun operatsion qadam
@@ -2329,9 +2329,20 @@ soxta ID ishlatardi ("CAND1", "d1"). Endi `tests/test_m28.py` haqiqiy UUID
 va token uzunliklari bilan tekshiradi hamda manbani skanerlab, ro'yxatga
 kiritilmagan yangi dinamik prefiksni topadi (qaror FS).
 
+### Uchinchi aylanma (tashqi tekshiruv, `c111306`)
+
+| # | Topilma | Tuzatish |
+|---|---|---|
+| 1 | **Muhim:** ikki taklifning hujjat tanlovi aralashardi — B uchun tanlangan hujjat A korxonasiga ulashilardi | Har klaviatura o'z SESSIYA TOKENIGA ega; nomzodlik sessiyadan olinadi; mos kelmasa rozilik yozilmaydi (qarorlar FW–FY) |
+| 2 | Qoralamani butunlay bo'shatib bo'lmasdi (tugma o'chib qolardi) | Tugma o'zgarishga qaraydi, formadagi qiymatga emas; `check-guards.mjs` ga 6-shart (qaror FZ) |
+
+Birinchisi rozilik YAXLITLIGIGA tegadi: hujjat talaba rozi bo'lmagan
+korxonaga ketishi mumkin edi. Shuning uchun u ishga tushirishdan oldin
+yopildi.
+
 ### Tekshiruv
 
-- **312 test** — har bir tuzatish uchun regressiya testi yozildi va
+- **316 test** — har bir tuzatish uchun regressiya testi yozildi va
   tuzatish QAYTARILGANDA testning yiqilishi alohida tasdiqlandi;
 - ruff, ikkala frontend build, uchala locale to'plamining pariteti;
 - `scripts/pilot.py` — **41 qadam**, bo'shatish oqimi ham ichida;

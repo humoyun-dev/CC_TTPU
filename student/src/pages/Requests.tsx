@@ -130,6 +130,21 @@ export function Requests() {
    * Arizani yuborish ham qoralamani o'zi oladi — bu tugma yuborishga
    * TAYYOR BO'LMAGAN, keyinroq davom ettiriladigan holat uchun.
    */
+  /**
+   * Serverdagi qoralamadan FARQ QILADIGAN maydonlar.
+   *
+   * Saqlash tugmasi SHUNGA qaraydi, "formada qiymat bormi" ga emas.
+   * Ilgari shart `form` da bo'sh bo'lmagan qiymat borligini tekshirardi,
+   * ya'ni talaba HAMMA maydonni o'chirsa tugma o'chib qolar va eski
+   * qoralama serverda qolaverardi — butunlay bo'shatib bo'lmasdi
+   * (tashqi tekshiruv topilmasi).
+   */
+  const patchOf = (f: typeof form) =>
+    Object.fromEntries(
+      Object.entries(f).filter(([k, v]) => (loadedRef.current[k] ?? "") !== v),
+    ) as Record<string, string>;
+  const hasChanges = Object.keys(patchOf(form)).length > 0;
+
   const saveDraft = async () => {
     setBusy(true);
     setErr("");
@@ -145,8 +160,7 @@ export function Requests() {
       // Ilgari shart `v !== ""` edi, ya'ni bo'sh maydon so'rovdan tushib
       // qolardi. Server esa `patch` ni mavjud qoralama bilan QO'SHADI,
       // demak talaba izohni o'chirib "Saqlash" bossa eski izoh bazada
-      // qolar va sahifa qayta ochilganda yana chiqardi — o'chirib
-      // bo'lmasdi (tashqi tekshiruv topilmasi).
+      // qolar va sahifa qayta ochilganda yana chiqardi.
       //
       // Hamma maydonni shartsiz yuborish ham to'g'ri emas: talaba
       // orada BOTDA javob bergan bo'lsa, sahifadagi eskirgan bo'sh
@@ -154,9 +168,7 @@ export function Requests() {
       // KELGAN qiymat bilan. Teginilmagan bo'sh maydon yuborilmaydi
       // (aks holda u "so'raldi va o'tkazib yuborildi" deb belgilanib,
       // bot uni boshqa so'ramay qo'yardi).
-      const patch = Object.fromEntries(
-        Object.entries(form).filter(([k, v]) => (loadedRef.current[k] ?? "") !== v),
-      ) as Record<string, string>;
+      const patch = patchOf(form);
       if (Object.keys(patch).length > 0) {
         await api.saveDraft(draftIdRef.current, patch);
         // Saqlangandan keyin "kelgan qiymat" ham yangilanadi, aks holda
@@ -286,7 +298,7 @@ export function Requests() {
               className="flex-1"
               variant="secondary"
               onClick={saveDraft}
-              disabled={busy || !Object.values(form).some((v) => v !== "")}
+              disabled={busy || !hasChanges}
             >
               {t("requests.saveDraft")}
             </Button>
