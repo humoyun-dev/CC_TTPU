@@ -19,6 +19,7 @@ from app.api.v1.endpoints import (
     lists,
     notifications,
     ops,
+    workbench,
     reports,
     requests,
     students,
@@ -43,6 +44,9 @@ api_router.include_router(
 api_router.include_router(admin.router, prefix="/admin", tags=["admin"])
 api_router.include_router(reports.router, prefix="/admin/reports", tags=["reports"])
 api_router.include_router(ops.router, prefix="/admin/ops", tags=["ops"])
+api_router.include_router(
+    workbench.router, prefix="/admin/workbench", tags=["workbench"]
+)
 api_router.include_router(export.router, prefix="/export", tags=["export"])
 # Korxona havolasi — AUTENTIFIKATSIYASIZ (reja §10). Kirish kaliti yo'ldagi
 # token; har amal servisda to'rt tekshiruvdan o'tadi.

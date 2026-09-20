@@ -302,5 +302,18 @@
   "requests.documents": "Student documents",
   "requests.docShareable": "shareable with employer",
   "requests.docOpen": "Open",
-  "requests.docUnavailable": "link unavailable"
+  "requests.docUnavailable": "link unavailable",
+  "nav.workbench": "Workbench",
+  "workbench.title": "Today's work",
+  "workbench.subtitle": "The coordinator's daily screen",
+  "workbench.needsAttention": "need attention",
+  "workbench.allClear": "nothing open today",
+  "workbench.myRequests": "Requests assigned to me",
+  "workbench.unassigned": "Unassigned queue",
+  "workbench.followups": "Escalated follow-ups",
+  "workbench.documents": "Document review",
+  "workbench.awaitingEmployer": "Awaiting employer reply",
+  "workbench.overdue": "{{n}} overdue",
+  "workbench.silence": "no reply for {{n}} days",
+  "workbench.open": "Open"
 }

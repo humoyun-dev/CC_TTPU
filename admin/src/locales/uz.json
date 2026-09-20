@@ -302,5 +302,18 @@
   "requests.documents": "Talaba hujjatlari",
   "requests.docShareable": "korxonaga ulashish mumkin",
   "requests.docOpen": "Ochish",
-  "requests.docUnavailable": "havola yo'q"
+  "requests.docUnavailable": "havola yo'q",
+  "nav.workbench": "Ish joyi",
+  "workbench.title": "Bugungi ish",
+  "workbench.subtitle": "Koordinatorning kundalik ekrani",
+  "workbench.needsAttention": "e'tibor talab qiladi",
+  "workbench.allClear": "bugun ochiq ish yo'q",
+  "workbench.myRequests": "Menga biriktirilgan arizalar",
+  "workbench.unassigned": "Egasiz navbat",
+  "workbench.followups": "Xodimga o'tgan kuzatuvlar",
+  "workbench.documents": "Hujjat tekshiruvi",
+  "workbench.awaitingEmployer": "Korxona javobi kutilmoqda",
+  "workbench.overdue": "{{n}} tasining muddati o'tgan",
+  "workbench.silence": "{{n}} kundan beri javob yo'q",
+  "workbench.open": "Ochish"
 }
