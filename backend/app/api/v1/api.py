@@ -8,18 +8,38 @@ from app.api.v1.endpoints import (
     applications,
     assistant,
     auth,
+    catalog,
+    companies,
+    consents,
     documents,
+    employer,
     export,
+    followups,
     jobs,
+    lists,
+    ops,
+    reports,
+    requests,
     students,
 )
 
 api_router = APIRouter()
 api_router.include_router(auth.router, prefix="/auth", tags=["auth"])
+api_router.include_router(catalog.router, prefix="/catalog", tags=["catalog"])
 api_router.include_router(students.router, prefix="/students", tags=["students"])
 api_router.include_router(documents.router, prefix="/documents", tags=["documents"])
 api_router.include_router(jobs.router, prefix="/jobs", tags=["jobs"])
 api_router.include_router(applications.router, prefix="/applications", tags=["applications"])
+api_router.include_router(requests.router, prefix="/requests", tags=["requests"])
 api_router.include_router(assistant.router, prefix="/assistant", tags=["assistant"])
+api_router.include_router(companies.router, prefix="/companies", tags=["companies"])
+api_router.include_router(lists.router, prefix="/lists", tags=["candidate-lists"])
+api_router.include_router(consents.router, prefix="/consents", tags=["consents"])
+api_router.include_router(followups.router, prefix="/followups", tags=["followups"])
 api_router.include_router(admin.router, prefix="/admin", tags=["admin"])
+api_router.include_router(reports.router, prefix="/admin/reports", tags=["reports"])
+api_router.include_router(ops.router, prefix="/admin/ops", tags=["ops"])
 api_router.include_router(export.router, prefix="/export", tags=["export"])
+# Korxona havolasi — AUTENTIFIKATSIYASIZ (reja §10). Kirish kaliti yo'ldagi
+# token; har amal servisda to'rt tekshiruvdan o'tadi.
+api_router.include_router(employer.router, prefix="/employer", tags=["employer"])

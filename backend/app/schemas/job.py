@@ -1,10 +1,21 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date, datetime
+
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.models.enums import AppStatus, CEFRLevel, DepartmentType, JobStatus
+from app.models.enums import (
+    CandidacyStatus,
+    CEFRLevel,
+    DepartmentType,
+    JobStatus,
+    Visibility,
+    WorkMode,
+)
+from app.schemas.catalog import CatalogRef
 from app.schemas.common import ORMModel, TimestampedOut
 
 
@@ -12,38 +23,125 @@ class ShortlistResult(BaseModel):
     job_id: uuid.UUID
     scored: int
     shortlisted: int
+    # AI ishlamagani uchun BALLANMAGAN nomzodlar soni (reja §13: "ma'lumot
+    # yetishmasa buni ko'rsat"). Nol bo'lmasa Top-N to'liq emas va xodim
+    # buni BILISHI kerak — aks holda "AI shunday qaror qildi" deb o'ylardi.
     skipped_no_ai: int
+    # Fon jarayonda bajarilsa (reja §13) — kuzatish uchun.
+    task_id: str | None = None
+    state: str | None = None
+
+
+class ShortlistStatus(BaseModel):
+    """Fon saralash holati.
+
+    `PENDING` IKKI ma'noda: "navbatda" va "bunday task yo'q". Celery ularni
+    ajratmaydi, shuning uchun `note` da aniq yozilади.
+    """
+
+    task_id: str
+    state: str
+    result: dict | None = None
+    note: str | None = None
 
 
 class JobCreate(BaseModel):
     company_name: str = Field(max_length=255)
+    # Korxona reestridan. `company_name` matn sifatida ham saqlanadi (snapshot).
+    company_id: uuid.UUID | None = None
     title: str = Field(max_length=255)
-    target_department: DepartmentType
+    # Yo'nalish katalogdan (`GET /catalog/PROGRAM/options`) — enum emas.
+    target_program_id: uuid.UUID
     min_gpa: float = Field(default=0.0, ge=0)
     min_language_level: CEFRLevel | None = None
     required_skills: list[str] = []
     description: str
+    # ── Reja §7 ──
+    # Ko'rinish HAYOT TSIKLIDAN alohida: `CLOSED` = yakunlangan, `PRIVATE` = yopiq.
+    # Standart PUBLIC — ya'ni yopiqlik ANIQ tanlanadi, tasodifan emas.
+    visibility: Visibility = Visibility.PUBLIC
+    headcount: int | None = Field(default=None, ge=1)
+    deadline: date | None = None
+    region_id: uuid.UUID | None = None
+    work_mode: WorkMode | None = None
+    owner_id: uuid.UUID | None = None
 
 
 class JobUpdate(BaseModel):
     title: str | None = None
+    company_id: uuid.UUID | None = None
+    target_program_id: uuid.UUID | None = None
     min_gpa: float | None = Field(default=None, ge=0)
     min_language_level: CEFRLevel | None = None
     required_skills: list[str] | None = None
     description: str | None = None
     status: JobStatus | None = None
+    visibility: Visibility | None = None
+    headcount: int | None = Field(default=None, ge=1)
+    deadline: date | None = None
+    region_id: uuid.UUID | None = None
+    work_mode: WorkMode | None = None
+    owner_id: uuid.UUID | None = None
 
 
 class JobOut(TimestampedOut):
+    """TALABA ko'radigan vakansiya.
+
+    `visibility` bu yerda ATAYLAB YO'Q. Bu sxema talaba lentasida ham
+    ishlatiladi, ya'ni maydon qo'shilsa talaba o'ziga ko'rsatilgan vakansiya
+    YOPIQ ekanini bilib olardi — bu ham ma'lumot. Xodim ko'rinishi —
+    `JobStaffOut`, va u BU SXEMADAN MEROS OLMAYDI (aks holda modelga qo'shilgan
+    har qanday yangi maydon talabaga ham chiqib ketardi).
+    """
+
     created_by: uuid.UUID
     company_name: str
     title: str
-    target_department: DepartmentType
+    target_program_id: uuid.UUID
+    target_program: CatalogRef | None = None
+    # MUZLATILGAN SNAPSHOT — 0006 dan keyingi vakansiyalarda NULL.
+    target_department: DepartmentType | None = None
     min_gpa: float
     min_language_level: CEFRLevel | None = None
     required_skills: list[str] = []
     description: str
     status: JobStatus
+    # Talabaga foydali va sir emas:
+    headcount: int | None = None
+    deadline: date | None = None
+    work_mode: WorkMode | None = None
+
+
+# Talaba javobida HECH QACHON bo'lmasligi kerak bo'lgan maydonlar.
+FORBIDDEN_FOR_STUDENT = frozenset({"visibility", "owner_id", "internal_notes"})
+
+
+class JobStaffOut(ORMModel):
+    """XODIM ko'radigan vakansiya — ko'rinish va mas'ul bilan.
+
+    `JobOut` dan meros OLMAYDI (yuqoridagi izohga qarang).
+    """
+
+    id: uuid.UUID
+    created_at: datetime
+    updated_at: datetime
+    created_by: uuid.UUID
+    owner_id: uuid.UUID | None = None
+    company_id: uuid.UUID | None = None
+    company_name: str
+    title: str
+    target_program_id: uuid.UUID
+    target_program: CatalogRef | None = None
+    min_gpa: float
+    min_language_level: CEFRLevel | None = None
+    required_skills: list[str] = []
+    description: str
+    status: JobStatus
+    visibility: Visibility
+    headcount: int | None = None
+    deadline: date | None = None
+    region_id: uuid.UUID | None = None
+    work_mode: WorkMode | None = None
 
 
 class ApplicationOut(TimestampedOut):
@@ -51,7 +149,8 @@ class ApplicationOut(TimestampedOut):
     student_id: uuid.UUID
     match_score: float | None = None
     ai_reasoning: str | None = None
-    status: AppStatus
+    # `status` -> `candidacy_status` (0005). AI bahosi biznes holatidan ajratildi.
+    candidacy_status: CandidacyStatus
 
 
 class MyApplicationOut(ApplicationOut):
@@ -77,14 +176,73 @@ class CandidateRow(BaseModel):
     student_id: uuid.UUID
     student_name: str
     student_id_number: str
-    department: DepartmentType
+    program: CatalogRef | None = None
     current_gpa: float
     graduation_year: int
     language_level: CEFRLevel | None = None
     verified_skills: list[str] = []
     match_score: float | None = None
     ai_reasoning: str | None = None
-    status: AppStatus
+    candidacy_status: CandidacyStatus
+
+
+class OutcomeIn(BaseModel):
+    """Xodimning qo'lda natija qaydi (reja §9).
+
+    `reason` — bosqich o'tkazib yuborilsa YOKI terminal holatga o'tilsa
+    majburiy (servis tekshiradi, sxema emas: majburiylik HOLATGA bog'liq).
+    """
+
+    new_status: CandidacyStatus
+    reason: str | None = Field(default=None, max_length=2000)
+    # Kim aytdi: xodim o'zi bilib qayd etdi / talaba aytdi / korxona aytdi.
+    # Reja §9 "natija manbai" aynan shu.
+    outcome_source: Literal["STAFF", "STUDENT", "EMPLOYER"] = "STAFF"
+    # Faqat `STARTED` uchun — servis majburiyligini tekshiradi.
+    started_on: date | None = None
+    started_company_id: uuid.UUID | None = None
+    started_position: str | None = Field(default=None, max_length=255)
+
+
+class CandidacyOut(ORMModel):
+    """Nomzodlik — xodim ko'rinishi, natija maydonlari bilan."""
+
+    id: uuid.UUID
+    job_id: uuid.UUID
+    student_id: uuid.UUID
+    candidacy_status: CandidacyStatus
+    status_reason: str | None = None
+    invited_at: datetime | None = None
+    shared_at: datetime | None = None
+    started_on: date | None = None
+    started_company_id: uuid.UUID | None = None
+    started_position: str | None = None
+    outcome_source: str | None = None
+    outcome_recorded_by: uuid.UUID | None = None
+    outcome_recorded_at: datetime | None = None
+    match_score: float | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class StudentSearchRow(BaseModel):
+    """Ro'yxatga qo'shish uchun talaba qatori (reja §8 qidiruvi).
+
+    `CandidateRow` dan meros OLMAYDI: u nomzodlikka bog'langan (AI bahosi,
+    `application_id`), bu esa hali hech qanday nomzodligi yo'q talaba ham
+    bo'lishi mumkin.
+    """
+
+    student_id: uuid.UUID
+    student_name: str
+    student_id_number: str
+    program: CatalogRef | None = None
+    current_gpa: float
+    graduation_year: int
+    course_year: int | None = None
+    language_level: CEFRLevel | None = None
+    verified_skills: list[str] = []
+    unverified_skills: list[str] = []
 
 
 class PipelineJob(BaseModel):
@@ -94,5 +252,5 @@ class PipelineJob(BaseModel):
     title: str
     company_name: str
     status: JobStatus
-    counts: dict[str, int]  # AppStatus.value -> soni
+    counts: dict[str, int]  # CandidacyStatus.value -> soni
     total: int

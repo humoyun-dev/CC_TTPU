@@ -23,7 +23,28 @@ async def list_active_jobs(user: ActingUser, db: DB, pg: Paginate) -> list[JobOu
     return await job_service.list_active(db, limit=pg.limit, offset=pg.offset)
 
 
+@router.get("/{job_id}", response_model=JobOut)
+async def get_job(job_id: uuid.UUID, user: ActingUser, db: DB) -> JobOut:
+    """Bitta vakansiya — lenta kartochkasi va TAKLIF tafsiloti uchun.
+
+    Lentada (`GET /jobs`) faqat `ACTIVE` + `PUBLIC` chiqadi. Bu yo'l esa
+    `visible_jobs()` qo'riqchisidan o'tadi, ya'ni taklif qilingan talaba
+    (`invited_at IS NOT NULL`) O'ZIGA taklif qilingan YOPIQ vakansiyani ham
+    o'qiy oladi. Shu ruxsat servis qatlamida allaqachon bor edi, lekin HTTP
+    yo'li yo'q edi — ya'ni "arizalarim"dagi taklifni ko'rgan talaba nima talab
+    qilinayotganini bila olmasdi.
+
+    Ko'rish huquqi yo'q bo'lsa javob mavjud bo'lmagan ID bilan BIR XIL (404,
+    bir xil matn) — `JobOut` da `visibility` maydoni ham yo'q, aks holda
+    talaba o'ziga ko'rsatilgan vakansiya yopiq ekanini bilib olardi.
+    """
+    # `student` ixtiyoriy: xodim (JOB_READ_PRIVATE) uchun profil shart emas,
+    # talaba uchun esa taklif tekshiruvi aynan shu profil bo'yicha ketadi.
+    student = await student_service.get_by_user(db, user.id, required=False)
+    return await job_service.get_or_404(db, job_id, viewer=user, student=student)
+
+
 @router.post("/{job_id}/apply", response_model=ApplicationOut, status_code=status.HTTP_201_CREATED)
 async def apply(job_id: uuid.UUID, user: ActingUser, db: DB) -> ApplicationOut:
     student = await student_service.get_by_user(db, user.id)
-    return await job_service.apply(db, student, job_id)
+    return await job_service.apply(db, user, student, job_id)
