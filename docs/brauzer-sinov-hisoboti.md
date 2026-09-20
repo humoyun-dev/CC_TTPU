@@ -209,6 +209,24 @@ sonlari haqiqatga mos); katalog boshqaruvi (rahbar); ops paneli; ruxsat
 matritsasi (officer'da Katalog/Ops YO'Q, rahbarda Nomzod ro'yxatlari
 YO'Q).
 
+## Parolni tiklash (2026-09-20, uchinchi tekshiruv)
+
+Bu oqim ikkinchi aylanada ham sinalmagan edi — u xavfsizlikka tegishli,
+shuning uchun alohida tekshirildi. **Nuqson topilmadi**, to'rtta xossa
+tasdiqlandi:
+
+| Tekshiruv | Natija |
+|---|---|
+| Tiklash so'rovi | **202** va *"Agar bunday hisob mavjud bo'lsa…"* — mavjudlik orakuli YO'Q |
+| Parol o'zgargandan keyin ESKI token | **401** *"Sessiya bekor qilingan — qaytadan kiring"* — qaror BM (`token_version` + JWT `tv`, migratsiya 0009) TIRIK ishlaydi |
+| Eski parol bilan kirish | **401** |
+| Yangi parol bilan kirish | **200** |
+| Tiklash havolasini QAYTA ishlatish | **422** — token bir martalik |
+
+Havola pochta yo'q bo'lgani uchun API logiga tushdi va foydalanuvchining
+PROFIL TILIDA yozilgan edi (ruscha) — ya'ni xabar tili to'g'ri
+tanlanadi.
+
 ## Sinalmagan
 
 - **Bot oqimlari** — haqiqiy Telegram tokeni kerak.

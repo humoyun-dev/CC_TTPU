@@ -2490,6 +2490,20 @@ havolani 410 qiladi; natija qaydidagi ikki qo'riqchi ishlaydi; hisobot
 o'tkazib yuborilgan bosqichni 0 deb ko'rsatadi; talaba xodimning ichki
 izohini ko'rmaydi; ro'yxatdan o'tish oqimi to'liq ishlaydi.
 
+### Yaxshilash takliflari (2026-09-20)
+
+`docs/yaxshilash-takliflari.md` — 12 band, qiymat bo'yicha tartiblangan.
+Har band shu sessiyada KO'RILGAN dalilga tayanadi; umumiy maslahat emas.
+
+Eng yuqoridagi uchtasi: **CI yo'q** (hamma tekshiruv qo'lda), **bot
+deyarli sinalmagan** (holbuki u asosiy kanal va servis qatlamidagi
+500 lar unga ham tegardi), **kirish/ro'yxatdan o'tishda tezlik cheklovi
+yo'q** (pochta bombardimoni mumkin).
+
+To'rtta band SIZNING QARORINGIZNI talab qiladi: Telegramsiz talabaga
+push (uch variant), ma'lumot olish/o'chirish huquqi, rozilik muddati,
+va hisobot unumdorligini qachon o'lchash.
+
 ### Hali ochiq
 
 - **Reja §15 1-bandi** — push va PR. Ish `feature/employment-crm` da

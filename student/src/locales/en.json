@@ -13,7 +13,7 @@
   "onboarding.studentId": "Student ID number",
   "onboarding.firstName": "First name",
   "onboarding.lastName": "Last name",
-  "onboarding.program": "Department",
+  "onboarding.program": "Programme",
   "onboarding.programEmpty": "The programme list has not been filled in yet",
   "onboarding.gpa": "GPA",
   "onboarding.gradYear": "Graduation year",
