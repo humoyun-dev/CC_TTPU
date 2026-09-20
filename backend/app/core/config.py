@@ -27,6 +27,12 @@ class Settings(BaseSettings):
 
     # Redis / Celery
     REDIS_URL: str = "redis://redis:6379/0"
+    # Bot FSM holati ALOHIDA Redis DB'da. `REDIS_URL` (DB 0) da Celery brokeri,
+    # natija backendi va `tok:`/`code:` bo'shliqlari yashaydi — FSM'ni o'sha
+    # yerga qo'shish `FLUSHDB` yoki kalit to'qnashuvi paytida ikkalasini birga
+    # yo'q qilardi. Aniq qiymat berilmasa `REDIS_URL` dan DB raqami almashtiriladi.
+    BOT_FSM_REDIS_DB: int = 3
+    BOT_FSM_REDIS_URL: str | None = None
 
     # JWT
     JWT_SECRET_KEY: str
@@ -55,6 +61,54 @@ class Settings(BaseSettings):
 
     # Email tasdiqlash havolasi amal qilish muddati
     EMAIL_VERIFY_TTL_HOURS: int = 24
+
+    # ── Botdagi 6 xonali pochta kodi (qarorlar B, O, P) ────────────────────
+    # ATAYLAB LOGIN'DAN ALOHIDA: `LOGIN_MAX_ATTEMPTS` (10) ni qayta ishlatish
+    # biri ikkinchisini jimgina o'zgartirardi — kodni qattiqlashtirsak parol
+    # lockout'i ham qattiqlashardi.
+    EMAIL_CODE_TTL_SECONDS: int = 600        # kod 10 daqiqa yashaydi
+    EMAIL_CODE_MAX_ATTEMPTS: int = 5         # 10^6 makon uchun yetarli
+    CODE_RESEND_COOLDOWN_SECONDS: int = 60   # pochtaga spam yuborilmasin
+    # Parol o'rnatish/tiklash havolasi (qaror E). Qisqa: havola Telegram
+    # chatida qolib ketadi.
+    PASSWORD_SET_TTL_SECONDS: int = 900
+
+    # Outbox drenaji qanchalik tez-tez ishlaydi (Celery beat).
+    OUTBOX_DRAIN_SECONDS: int = 60
+
+    # ── Korxona havolasi (reja §10) ──
+    # Muddat KALTA: havola parolsiz kirish krediti, ya'ni uni ko'rgan har kim
+    # nomzodlar ro'yxatini ochadi. Uzoq muddat "bir marta yuborib, abadiy
+    # ochiq qoldirish" degani bo'lardi.
+    EMPLOYER_LINK_TTL_DAYS: int = 14
+    # Bir ro'yxat uchun bir vaqtda FAOL havolalar soni. Cheksiz bo'lsa
+    # rotatsiyaning ma'nosi qolmaydi: eski havolalar ham ishlab turardi.
+    EMPLOYER_LINK_MAX_ACTIVE: int = 3
+
+    # ── Kuzatuv (reja §11) ──
+    # Intervallar SOZLANADIGAN bo'lishi SHART (reja §11). 2/5/7 — rejaning
+    # TAKLIFI, qat'iy talab emas ("repo spetsifikatsiyasiga ko'r-ko'rona
+    # bog'lama"): birinchi savol taqdim etilgandan 2 kun keyin, javob
+    # bo'lmasa 5 kun, keyin 7 kun. Biznes tasdiqlagach `.env` da o'zgaradi —
+    # kod o'zgarmaydi.
+    FOLLOWUP_INTERVALS_DAYS: str = "2,5,7"
+    # Urinishlar tugagach nomzodlik xodimga vazifa bo'lib o'tadi.
+    FOLLOWUP_STAFF_DUE_DAYS: int = 3
+    # Beat har qancha vaqtda navbatni tekshiradi.
+    FOLLOWUP_TICK_SECONDS: int = 3600
+
+    @property
+    def followup_intervals(self) -> list[int]:
+        """`"2,5,7"` -> `[2, 5, 7]`. Buzuq qiymatda standartga QAYTADI.
+
+        Jimgina bo'sh ro'yxatga tushib qolish xavfli: kuzatuv umuman
+        yurmaydi va buni hech kim sezmaydi.
+        """
+        try:
+            days = [int(x.strip()) for x in self.FOLLOWUP_INTERVALS_DAYS.split(",") if x.strip()]
+        except ValueError:
+            days = []
+        return days or [2, 5, 7]
     # Tasdiqlash/bog'lash havolalari shu manzil asosida quriladi (frontend origin'i)
     PUBLIC_BASE_URL: str = "http://localhost:8080"
 
@@ -139,6 +193,16 @@ class Settings(BaseSettings):
         if "*" in items:
             raise ValueError("BACKEND_CORS_ORIGINS '*' bo'la olmaydi — aniq domenlar ro'yxati")
         return items
+
+    @property
+    def bot_fsm_redis_url(self) -> str:
+        """FSM uchun Redis URL — `REDIS_URL` bilan bir xil host, boshqa DB."""
+        if self.BOT_FSM_REDIS_URL:
+            return self.BOT_FSM_REDIS_URL
+        from urllib.parse import urlsplit, urlunsplit
+
+        parts = urlsplit(self.REDIS_URL)
+        return urlunsplit(parts._replace(path=f"/{self.BOT_FSM_REDIS_DB}"))
 
     @property
     def is_production(self) -> bool:

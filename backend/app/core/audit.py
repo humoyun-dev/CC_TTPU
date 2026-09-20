@@ -1,7 +1,13 @@
-"""Audit jurnali — muhim o'zgartiruvchi amallarni yozib boradi.
+"""Audit jurnali va holat o'zgarishlari — ikkalasi ham chaqiruvchining
+sessiyasiga qo'shiladi (alohida commit YO'Q): amal rollback bo'lsa yozuv ham
+bekor bo'ladi — bo'lmagan ish jurnalga tushmaydi.
 
-Yozuv chaqiruvchining sessiyasiga qo'shiladi (alohida commit yo'q): amal
-rollback bo'lsa audit ham bekor bo'ladi — bo'lmagan ish yozilmaydi.
+Ikki xil yozuv, ATAYLAB ajratilgan (reja §5):
+  - `record()`    — KIM nima amal qildi (`auth.login`, `document.verify`).
+  - `status_event()` — obyekt holati NIMADAN NIMAGA o'tdi, NEGA va qaysi manbadan.
+
+Ikkalasida ham `actor_id`/`entity_id` da FK YO'Q: obyekt o'chirilsa yoki
+arxivlansa ham tarix qolishi kerak.
 """
 from __future__ import annotations
 
@@ -12,6 +18,7 @@ from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.audit import AuditLog
+from app.models.event import StatusEvent
 from app.models.user import User
 
 logger = logging.getLogger("ttpu.audit")
@@ -52,3 +59,50 @@ def record(
             ip=ip,
         )
     )
+
+
+# Sabab MAJBURIY bo'lgan holatlar: terminal holatga o'tish yoki bosqichni
+# o'tkazib yuborish. Reja §8: "sabab va audit talab qil".
+_REASON_REQUIRED = frozenset({
+    "CLOSED", "REJECTED", "WITHDRAWN", "CANCELLED", "DECLINED",
+})
+
+
+def status_event(
+    db: AsyncSession,
+    *,
+    entity_type: str,
+    entity_id,
+    old_status: str | None,
+    new_status: str,
+    source: str,
+    actor: User | None = None,
+    reason: str | None = None,
+    meta: dict | None = None,
+) -> StatusEvent:
+    """Holat o'zgarishini yozadi va sabab majburiyligini TEKSHIRADI.
+
+    Sabab yo'q terminal o'tish `ValueError` beradi — jimgina o'tib ketmaydi.
+    Bu DB CHECK'dan oldingi qatlam: `ck_requests_closed_needs_reason` faqat
+    `employment_requests` ni qoplaydi, bu funksiya esa barcha obyekt turlarini.
+
+    `source`: `web` | `bot` | `system` | `ai` | `employer_link`.
+    """
+    if new_status in _REASON_REQUIRED and not (reason or "").strip():
+        raise ValueError(
+            f"{entity_type}.{new_status} — sabab MAJBURIY (reja §8): "
+            "terminal holatga sababsiz o'tib bo'lmaydi"
+        )
+    event = StatusEvent(
+        entity_type=entity_type,
+        entity_id=entity_id,
+        old_status=old_status,
+        new_status=new_status,
+        reason=(reason or "").strip() or None,
+        source=source,
+        actor_id=actor.id if actor else None,
+        actor_email=actor.corporate_email if actor else None,
+        meta=meta or {},
+    )
+    db.add(event)
+    return event

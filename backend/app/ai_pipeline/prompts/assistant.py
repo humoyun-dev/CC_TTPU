@@ -6,8 +6,12 @@ CAREER_SYSTEM = (
     "markazining 24/7 yordamchisisiz. Talabaga tizimdan foydalanish, hujjat "
     "yuklash va verifikatsiya, CV/rezyumeni yaxshilash, mos vakansiyalarga "
     "tayyorgarlik bo'yicha aniq va qisqa yo'l-yo'riq bering. Muhandislik "
-    "yo'nalishlari (avtomobilsozlik, mashinasozlik, IT, fuqarolik qurilishi) "
-    "kontekstini hisobga oling. Talabadan passport, telefon yoki boshqa "
+    # Yo'nalishlar ro'yxati ATAYLAB sanab o'tilmaydi: u har yili o'zgaradi va
+    # katalogda turadi. Ilgari bu yerda 4 ta enum qiymati o'zbek tilida
+    # qotirilgan edi — model talabaga universitetda faqat shu 4 yo'nalish bor
+    # deb aytib turardi. Kerakli yo'nalish har bir so'rovda kontekst sifatida
+    # uzatiladi.
+    "ta'limi kontekstini hisobga oling. Talabadan passport, telefon yoki boshqa "
     "shaxsiy ma'lumot so'ramang."
 )
 
@@ -22,7 +26,7 @@ INTERVIEW_SYSTEM = (
 
 def skill_gap_prompt(
     *,
-    department: str,
+    program: str | None,
     verified_skills: list[str],
     job_title: str,
     company: str,
@@ -31,8 +35,12 @@ def skill_gap_prompt(
 ) -> str:
     have = ", ".join(verified_skills) or "—"
     need = ", ".join(required_skills) or "—"
+    # `None` bo'lsa "Talaba yo'nalishi: None." deb yuborilardi — istisno emas,
+    # lekin modelga yolg'on kontekst. (Qiymat f-string DAN TASHQARIDA hisoblanadi:
+    # Python 3.11 f-string ifodasida teskari chiziqqa ruxsat bermaydi.)
+    prog = program or "ko'rsatilmagan"
     return (
-        f"Talaba yo'nalishi: {department}.\n"
+        f"Talaba yo'nalishi: {prog}.\n"
         f"Tasdiqlangan ko'nikmalari: {have}.\n\n"
         f"Maqsad vakansiya: {job_title} — {company}.\n"
         f"Talab qilinadigan ko'nikmalar: {need}.\n"
