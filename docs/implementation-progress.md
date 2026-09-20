@@ -1,0 +1,2204 @@
+# Bandlik CRM — bajarilgan ish va keyingi qadam
+
+> Reja: `docs/TTPU_AI_Agent_Ish_Rejasi.md` · Spetsifikatsiya: `docs/employment-crm-spec.md`
+>
+> Qoida: **tekshirilmagan narsa "ishlaydi" deb yozilmaydi.** Har bandda qanday
+> tekshirilgani va haqiqiy natija ko'rsatiladi.
+
+---
+
+## Holat jadvali
+
+| Bosqich | Nomi | Holat |
+|---|---|---|
+| 0 | Joriy tizim auditi | ✅ **bajarildi** (2026-09-18) |
+| 1 | Ma'lumotlar modeli, rollar, audit | ✅ **bajarildi** (2026-09-18) |
+| 2 | Profil, so'rovnoma, ariza | ✅ **bajarildi** (2026-09-18) |
+| 3 | Korxonalar va yopiq vakansiyalar | 🟡 **davom etmoqda** — backend + admin UI (2026-09-18) |
+| 4 | Nomzodlar ro'yxati va rozilik | ⬜ |
+| 5 | Xabarnoma + qo'lda natija — **Reliz 1** | ⬜ |
+| 6 | Korxona uchun maxsus havola | ⬜ |
+| 7 | Avtomatik kuzatuv va xodim vazifalari | ⬜ |
+| 8 | Hisobotlar va eksport | ⬜ |
+| 9 | AI va operatsion mustahkamlash | ⬜ |
+
+---
+
+## Bosqich 0 — auditi (2026-09-18)
+
+Branch: `feature/employment-crm` (`main` dan ajratilgan; `main` ga yozilmadi).
+
+### Bajarilgan ish
+
+- `CC_TTPU` modellari, endpointlari, bot oqimlari, migratsiyalari va UI'si o'qildi;
+  natija `docs/employment-crm-spec.md` §2 da xaritalandi.
+- Referens repo `ttpu_crm` (lokalda `~/projects/personal/ttpu_crm`) o'qildi:
+  `docs/korxona-va-lead-spec.md`, `server/bot2/models.py`, `server/crm/models.py`,
+  `server/vacancies/models.py`, `server/internships/models.py`,
+  `server/employers/models.py`, `bot2_service/src/bot2_service/states.py`,
+  `induction_handlers.py`. Natija — spec §3: qayta ishlatiladigan 8 yechim va
+  **reja referensni rad etadigan 7 joy**.
+- Ro'yxatdan o'tish oqimi uchidan-uchiga kuzatildi (web + bot) va 9 ta kamchilik
+  qayd etildi (spec §2.4).
+- Muhokama natijasida **12 ta yangi qaror** qotirildi (spec §4.2, A–L).
+- Bot-first ro'yxatdan o'tish va parol o'rnatish/tiklash oqimlari loyihalandi
+  (spec §5).
+- Maqsad ma'lumotlar modeli, rol matritsasi, holat o'tishlari va migratsiya yo'li
+  yozildi (spec §6–§9), `AppStatus` backfill xaritasi taklif qilindi.
+
+### Baseline tekshiruvi — haqiqiy natijalar
+
+Muhit: `backend/docker-compose.yml` (db + redis + minio + api).
+Redis host porti bog'lanmadi — 6379 ni boshqa (ish) stack egallagan; testlar
+compose tarmog'i ichida `redis:6379` orqali boradi. Override fayl scratchpad'da,
+repoga qo'shilmadi.
+
+| Tekshiruv | Buyruq | Natija |
+|---|---|---|
+| Migratsiyalar | `docker compose run --rm api alembic upgrade head` | ✅ `0001 → 0004` toza o'tdi |
+| Backend testlar | `docker compose run --rm api pytest -q` | ✅ **65 passed in 4.66s** |
+| Talaba frontend | `cd student && npm run build` (`tsc --noEmit && vite build`) | ✅ 1634 modul, 820ms |
+| Admin frontend | `cd admin && npm run build` (`tsc --noEmit && vite build`) | ✅ 1632 modul, 798ms |
+
+**Oldindan mavjud xato topilmadi.** Baseline toza — Bosqich 1 dagi har qanday
+regressiya shu bosqichda kiritilgan bo'ladi.
+
+### Bajarilmagan / ataylab qoldirilgan
+
+- To'liq ruxsat matritsasi (obyekt × amal × rol) — Bosqich 1 da spec §7 ga qo'shiladi.
+- Referensdagi `dashboard/` (Next.js) UI o'qilmadi: kod ko'chirilmaydi, biznes
+  qoidalari esa `docs/` va modellardan olindi.
+- Bot va nginx konteynerlari ko'tarilmadi — baseline uchun kerak emas edi.
+
+### Bloklovchi sabab
+
+Yo'q.
+
+---
+
+## Bosqich 1 — ma'lumotlar modeli, rollar, audit (2026-09-18)
+
+Migratsiya: `0005_employment_crm`. Branch: `feature/employment-crm`.
+
+### Yangi jadvallar (14)
+
+`catalog_items`, `companies`, `company_contacts`, `student_languages`,
+`employment_surveys`, `employment_requests`, `candidate_lists`,
+`candidate_list_members`, `consent_records`, `followup_tasks`,
+`employer_access_links`, `employer_access_logs`, `status_events`,
+`notification_outbox`.
+
+Modellar 4 ta yangi faylda (har obyektga alohida fayl ochilmadi):
+`catalog.py` (1), `company.py` (4), `placement.py` (6), `event.py` (2) — 13 sinf.
+14-jadval `StudentLanguage` mavjud `student.py` ga qo'shildi.
+
+### Kengaytirilgan jadvallar
+
+- **`students`**: `program_id` (katalog FK), `course_year`, `region_id`,
+  `work_mode`, `available_from`, `portfolio_url`, `data_source`, `verified_by`,
+  `verified_at`, `archived_at`
+- **`jobs`**: `company_id`, `owner_id`, `visibility`, `headcount`, `deadline`,
+  `region_id`, `work_mode`
+- **`applications`**: `candidacy_status`, `status_reason`, `ai_shortlisted_at`,
+  `invited_at`, `shared_at`, `started_on`, `started_company_id`,
+  `started_position`, `outcome_source`, `outcome_recorded_by`,
+  `outcome_recorded_at`
+
+### Rollar
+
+`UserRole` ga `DEPARTMENT_HEAD` qo'shildi. Ruxsat matritsasi —
+`app/core/permissions.py` (18 ruxsat × 4 rol, oq ro'yxat printsipi). Seed uchta
+xodim hisobini yaratadi: `admin` (officer), `rahbar` (head), `super` (texnik).
+
+### O'zgartirilgan xatti-harakat (reja §5 talabiga ko'ra hujjatlashtirilgan)
+
+| # | Nima o'zgardi | Nega |
+|---|---|---|
+| 1 | `applications.status` (`app_status_enum`) olib tashlandi → `candidacy_status` | Eski enum AI natijasini (SHORTLISTED/RECOMMENDED) biznes natijasi (ACCEPTED/REJECTED) bilan aralashtirardi. AI tomoni endi `ai_shortlisted_at` da (reja §5) |
+| 2 | `SUPER_ADMIN` biznes amallarini bajara olmaydi | Reja §5: "Texnik adminning biznes vakolatini avtomatik kengaytirma" |
+| 3 | Dosye eksporti nomzodlik holatini **o'zgartirmaydi** (ilgari SHORTLISTED → RECOMMENDED qilardi) | PDF yaratilishi "korxonaga taqdim etildi" degani emas. Taqdim etish rozilikni serverda tekshirishi shart (reja §8) — mexanizm Bosqich 4 da |
+| 4 | `applications` → `jobs`/`students` FK: CASCADE → **RESTRICT** | Talaba yoki vakansiyani o'chirish joylashish tarixini yo'q qilardi (reja §5). O'chirish o'rniga `archived_at` |
+| 5 | Talabaning "arizalarim" ro'yxati `invited_at IS NULL` nomzodlikni **ko'rsatmaydi** | AI ichki saralashi yaratgan nomzodlikni talaba ilgari ko'rib qolardi (reja §3, §8) |
+| 6 | `list_active` (talaba lentasi) `visibility = PUBLIC` bilan filtrlanadi | PRIVATE vakansiya sizib chiqmasin (reja §7). Qolgan yo'llar — Bosqich 3 |
+| 7 | `auth.telegram_not_linked` matni yangilandi | Eskisi "OTP orqali kiring" deb turgan edi, OTP esa olib tashlangan |
+
+Invariant: **`invited_at IS NOT NULL` ⟺ talaba bu nomzodlikdan xabardor.**
+Talaba o'zi ariza topshirsa vaqt darhol qo'yiladi; AI saralashi esa `INTERNAL` +
+`invited_at = NULL` qoldiradi.
+
+### Tekshiruv — haqiqiy natijalar
+
+| Tekshiruv | Buyruq | Natija |
+|---|---|---|
+| Migratsiya (toza baza) | `alembic upgrade head` | ✅ `0001 → 0005` |
+| Downgrade → upgrade aylanishi | `alembic downgrade 0004 && alembic upgrade head` | ✅ |
+| **Eski ma'lumotli migratsiya** | `pytest tests/test_m9.py::test_migration_preserves_old_data` | ✅ backfill tekshirildi |
+| Backend testlar | `pytest -q` | ✅ **72 passed** (65 baseline + 7 yangi) |
+| Ruxsat self-check | `python -m app.core.permissions` | ✅ |
+| OpenAPI | `python -c "from main import app; app.openapi()"` | ✅ 28 yo'l |
+| Talaba frontend | `npm run build` | ✅ |
+| Admin frontend | `npm run build` | ✅ |
+| Seed | `python scripts/seed.py` | ✅ 6 hisob, 3 rol |
+
+`tests/test_m9.py` (7 test) reja §5 qabul mezonlarini qoplaydi:
+
+1. **Eski ma'lumotli migratsiya** — 0004 ga tushirib, o'sha davr qatorlari
+   yoziladi, so'ng 0005 ga chiqariladi va tekshiriladi: korxona backfill
+   (registr + bo'sh joy farqi bitta qatorga yig'ilishi), `program_id`,
+   `student_languages`, beshta status xaritasi, `ACCEPTED → OFFERED` (STARTED
+   emas), eski ustun olib tashlangani, turi esa qolgani.
+2. **Ruxsatlar** — texnik adminda biznes vakolati yo'qligi, talabada hech
+   qanday xodim ruxsati yo'qligi, rahbarning doirasi.
+3. **DB cheklovlari** — bir turga bitta faol ariza, CLOSED uchun majburiy sabab,
+   rozilik doirasining majburiyligi, RESTRICT o'chirishni to'xtatishi.
+4. **INTERNAL yashirinligi** va **PRIVATE vakansiya lentaga chiqmasligi**.
+
+### Migratsiya testi topgan xato
+
+Birinchi yozilishida backfill faqat `btrim` ishlatgani uchun `"EPAM Systems"` va
+`"EPAM  Systems"` (ichida ikki probel) **ikki** korxona yaratgan. Endi nom
+`regexp_replace(btrim(x), '\s+', ' ', 'g')` bilan normallashtiriladi. Test shu
+holatni ataylab tekshiradi.
+
+### Bajarilmagan / ataylab qoldirilgan
+
+- `students.department` va `jobs.target_department` ENUM ustunlari **ko'chirilmadi**
+  (Bosqich 1 doirasida). `program_id` yonida turadi va backfill qilingan.
+
+  > **TUZATISH (2026-09-18):** bu bandning dastlabki sababi noto'g'ri yozilgan edi
+  > — "saralash SQL'i `department` enum tartibiga tayanadi" degan da'vo xato.
+  > Tartibga tayanadigan yagona joy — `cefr_level`
+  > (`shortlisting_tasks.py:89`). `department` faqat **tenglik** bilan
+  > solishtiriladi (`:82`), ya'ni katalog FK'siga o'tkazish arzon va xavfsiz.
+  > Foydalanuvchi yo'nalishlar **har yili o'zgarishi mumkin** deganidan keyin
+  > ko'chirish 0006 da bajarilmoqda: PG enumda yashaydigan ro'yxat har yangi
+  > qiymat uchun migratsiya talab qilardi.
+- `Job.visibility` ni xodim **UI/API orqali qo'ya olmaydi** — `JobCreate`/`JobUpdate`
+  sxemalariga kirmadi (Bosqich 3). Model va filtr tayyor, mavjud qatorlar `PUBLIC`.
+- `StaffTask` alohida jadval qilinmadi. Reja §5 uni sanamaydi; `FollowUpTask` da
+  `assigned_to` + `due_at` + `flag_reason` bor va §11 talabini qoplaydi. Kerak
+  bo'lsa Bosqich 7 da alohida jadval qo'shiladi.
+- `ConsentRecord.allowed_document_ids` — JSONB massiv, junction jadval emas. FK yo'q,
+  shuning uchun **o'qish paytidagi tekshiruv majburiy** (kodda izohlangan).
+- `catalog_items` da faqat PROGRAM qatorlari bor (enumdan ko'chirilgan). REGION va
+  INDUSTRY ro'yxatlari bo'sh — ularni to'ldirish biznes ma'lumotiga bog'liq (§10, 2-savol).
+
+### Bosqich 1 da HAL QILINMAGAN xavf
+
+Dosye PDF'i talabaning to'liq PII'sini (ism, talaba ID, GPA, til darajasi) o'z
+ichiga oladi va **hech qanday rozilik tekshirilmaydi**. `export.py` docstring'ida
+yozilgan. Bu Bosqich 4 (rozilik) va Bosqich 6 (havola) vazifasi. 0005 holatni
+yomonlashtirmadi, lekin yaxshilamadi ham.
+
+### Bloklovchi sabab
+
+Yo'q.
+
+---
+
+## 0006 — yo'nalish ENUM dan katalogga (2026-09-18)
+
+Foydalanuvchi: *"ma'lumotlarni bilmayman, o'rnini qoldir keyinchalik to'ldiriladi,
+har yili o'zgarishi mumkin yo'nalishlar."*
+
+To'ldirib bo'ladigan o'rin uchun enum ko'chishini tugatish kerak edi: har yili
+o'zgaradigan ro'yxat PostgreSQL ENUM'da yashay olmaydi (har yangi qiymat —
+migratsiya, `ALTER TYPE` dan qiymat o'chirib bo'lmaydi), va `students.department`
+`NOT NULL` enum bo'lib turganda yangi yo'nalish qo'shilsa **talaba uni tanlay
+olmasdi**.
+
+### Bosqich 1 hisobotidagi TUZATISH
+
+O'sha hisobotda "M3 saralash SQL'i `department` enum tartibiga tayanadi" deb
+yozilgan — **bu xato edi**. Tartibga tayanadigan yagona joy `cefr_level`
+(`language_level >= min_language_level`, `shortlisting_tasks.py:90`).
+`department` faqat **tenglik** bilan solishtirilgan (`:83`), ya'ni ko'chirish
+arzon va saralashga ta'sir qilmaydi.
+
+### Doira: 169 joy, 41 fayl
+
+O'zgarish ko'p joyga tarqagani uchun avval **to'liq sanoq** o'tkazildi (4 ta
+mustaqil qidiruv + qarshi tekshiruvchi). Sanoq va tanqidchi topgan narsalar:
+
+| Topilma | Nima bo'lardi |
+|---|---|
+| `shortlisting_tasks.py:83` | `department` yozilishi to'xtasa SQL'da `NULL = NULL` → NULL, filtr **nol qator** qaytaradi va saralash **xatosiz, logsiz** bo'sh natija beradi |
+| `_profile_text` / `_job_text` | Eski vektorlar enum KODIdan qurilgan; nomga o'tsak eski va yangi vektorlar aralashib semantik ball **jimgina** siljiydi |
+| `dossier_service.py:78, :94` | `str(None)` → korxonaga ketadigan **rasmiy PDF**da "None" yozuvi (istisno emas, xato natija) |
+| 4 ta Pydantic maydoni | `department: DepartmentType` non-Optional → NULL ustun javob validatsiyasida **500** beradi (frontend emas, backend yiqiladi) |
+| `idx_students_department_gpa`, `idx_jobs_status_dept` | ORM `__table_args__` da e'lon qilinmagan (0001 xom SQL) → `--autogenerate` ularni o'chirishni taklif qilardi; qo'lda yozilganda esa ishlatilmaydigan ustunda qolib ketardi |
+| `prompts/assistant.py:9` | 4 ta yo'nalish AI tizim promptida **o'zbek prozasida qotirilgan** — model talabaga universitetda faqat shu 4 yo'nalish bor deb aytib turardi |
+| `pii_masker.py:56` | `None` jimgina `"department": null` bo'lib **tashqi modelga** ketardi — nomzod yo'nalish kontekstisiz baholanardi |
+| `StudentProfileUpdate` | Yo'nalish umuman o'zgarmas edi: xato tanlagan talaba tuzata olmasdi, xodimda ham yo'l yo'q edi |
+| `test_m0.py:63` | Paritet testi **faqat** backend lokallarini qoplardi; 6 ta frontend lokal fayli qoplanmagan, `fallbackLng: "uz"` esa yetishmagan kalitni jimgina o'zbekcha ko'rsatardi |
+| `admin.py:68` | `model_dump()` auditga xom UUID yozardi — jurnal o'qilmas bo'lib qolardi |
+
+Tanqidchi sanoqning **7 ta da'vosini rad etdi** (masalan `pii_masker` istisno
+bermaydi; TSX qatorlari buzilmaydi — 500 backendda chiqadi; `StudentPublicCard`
+va `PG_ENUM_NAMES` o'lik kod). Ular bo'yicha ortiqcha "tuzatish" qilinmadi.
+
+### O'zgargan narsalar
+
+- **Migratsiya `0006`**: `jobs.target_program_id` (FK, backfill, NOT NULL),
+  `students.program_id` NOT NULL; `department` va `target_department`
+  **NULLABLE** muzlatilgan snapshot; indekslar `program_id` ga ko'chdi.
+  NOT NULL dan oldin **qo'riqchi** `DO` bloki — xom `NotNullViolation` o'rniga
+  nima qilish kerakligi yozilgan xabar.
+- **`catalog_items` CRUD**: `GET /catalog/{type}/options` (har qanday
+  foydalanuvchi, tilga mos nom), `GET /catalog/{type}` + `POST` + `PATCH`
+  (`CATALOG_WRITE`). **DELETE yo'q** — faqat `is_active=false`.
+- **`CatalogRef`** (uchta nom) ichki joylash uchun, **`CatalogOption`**
+  (bitta `label`) tanlov endpointi uchun. `CatalogItem.label` — metod, atribut
+  emas, ya'ni `from_attributes` bilan bitta sxema yetmasdi.
+- **`scripts/reembed.py`** — embeddinglarni katalog nomi bilan qayta quradi.
+  Migratsiyadan keyin ishga tushirish **shart** (migratsiya tashqi AI xizmatini
+  chaqira olmaydi).
+- **Talaba yo'nalishni tuzatadi**, lekin faqat `data_source = SELF_REPORTED`
+  bo'lganda; `STAFF_VERIFIED` dan keyin 409 (qaror I).
+- **Seed** katalog kodlariga tayanadi va topilmasa mavjud kodlarni ko'rsatib
+  to'xtaydi (`.get()` → `None` → xom `NotNullViolation` yo'li yopildi).
+- **Frontendlar**: qattiq `DEPARTMENTS` massivi olib tashlandi, yo'nalish
+  `GET /catalog/PROGRAM/options` dan keladi; ro'yxat bo'sh bo'lsa tugma o'chadi.
+  i18n kaliti `*.department` → `*.program` (+ `programEmpty`).
+- **Lokal paritet tekshiruvi** `npm run build` ichiga qo'shildi
+  (`scripts/check-locales.mjs`). **Pytest'ga qo'yilmadi**: frontend lokallari
+  backend test konteyneriga mount qilinmagan (`.:/app`), ya'ni u hech qachon
+  ishlamaydigan test bo'lardi — bu yo'q qoplamadan yomonroq.
+
+### Tekshiruv — haqiqiy natijalar
+
+| Tekshiruv | Natija |
+|---|---|
+| `python -m compileall app tests scripts alembic` | ✅ |
+| `ruff check` (app, tests, scripts, 0005, 0006) | ✅ toza |
+| `alembic upgrade head` (0001→0006) | ✅ |
+| `alembic downgrade 0005 && upgrade head` | ✅ |
+| `pytest -q` | ✅ **79 passed** (65 baseline + 14 yangi) |
+| `python -m app.core.permissions` | ✅ |
+| `python scripts/seed.py` | ✅ 6 hisob; `department` NULL, `program_id` to'lgan |
+| `scripts/reembed.py --dry-run` | ✅ |
+| OpenAPI | ✅ 32 yo'l (28 + 4 katalog) |
+| `student` / `admin` build (+ lokal paritet) | ✅ |
+| Lokal paritet buzilganda | ✅ `EXIT=1` bilan yiqiladi (qo'lda sinaldi) |
+
+Yangi testlar: 0006 backfill tekshiruvlari (FK, NOT NULL/NULLABLE holati,
+indeks almashinuvi, snapshot saqlangani), `list_candidates` (**ilgari umuman
+qoplanmagan** — ORM obyektini ichki sxemaga validatsiya va eager loading),
+yo'nalishni tuzatish/qulflash, bot til zaxirasi, seed'ning baland ovozda
+to'xtashi, `skill_gap_prompt` "None" yozmasligi.
+
+### Yo'l-yo'lakay tuzatilgan xatolar
+
+1. **Backfill faqat `btrim` ishlatgani uchun** `"EPAM Systems"` va
+   `"EPAM  Systems"` ikki korxona yaratardi → `regexp_replace` bilan
+   normallashtirildi (0005 migratsiya testi topdi).
+2. **`seed.py` da f-string ichida teskari chiziq** — Python 3.11'da sintaksis
+   xatosi. **Ruff buni tutmadi** (u yangi grammatika bilan parse qiladi) va
+   mening birinchi yakuniy tekshiruvim `2>/dev/null` bilan yashirdi. Shu sababli
+   tekshiruv ro'yxatiga `compileall` qo'shildi.
+3. **Admin `<Select>`** birinchi variantni ko'rsatib, holatni bo'sh qoldirardi
+   (tugma o'chib turardi) → avtomatik tanlash effekti.
+
+### Bajarilmagan / ataylab qoldirilgan
+
+- `students.department`, `jobs.target_department` ustunlari va
+  `TYPE department_type` **o'chirilmadi** — muzlatilgan snapshot, 0007 ishi.
+  `DepartmentType` va `PG_ENUM_NAMES` yozuvi ham shu sababli qoldi
+  (`PG_ENUM_NAMES` ni hech kim o'qimaydi — o'lik hujjat).
+- `catalog_items` da faqat PROGRAM qatorlari (enumdan ko'chirilgan 4 ta,
+  **to'liq ro'yxat emas**). REGION/INDUSTRY bo'sh.
+- Katalog boshqaruvi uchun **admin UI ekrani yo'q** — faqat API. Ro'yxatni
+  hozircha `POST /api/v1/catalog` orqali to'ldirish kerak.
+- `CATALOG_WRITE` faqat `SUPER_ADMIN` da. Vakansiya yaratadigan
+  `PLACEMENT_OFFICER` yo'nalish qo'sha olmaydi — tanqidchi buni ta'kidladi;
+  biznes qarori kerak (spec §10 ga qo'shildi).
+- Dosye PDF'idagi rozilik bo'shlig'i o'zgarmadi (Bosqich 4/6).
+
+## Bosqich 2 — boshlandi (2026-09-18)
+
+Kod yozishdan OLDIN integratsiya nuqtalari va xavflari xaritalandi (4 mustaqil
+qidiruv + qarshi tekshiruvchi). Tekshiruvchi **8 blocker** va **11 e'tibordan
+chetda qolgan xavf** topdi, hamda sanoqning **9 da'vosini rad etdi**. Natijada
+12 qadamli tartib chiqdi; qadamlar 0–3 bajarildi.
+
+### Tasdiqlangan mavjud nuqsonlar (uchtasini o'zim tekshirdim)
+
+| Nuqson | Holat |
+|---|---|
+| `POST /auth/telegram` `email_verified` ni **tekshirmaydi** (`/login` esa "barcha rollar uchun" deb tekshiradi) | ✅ tuzatildi. Bugun ekspluatatsiya qilinmaydi (bog'lash faqat JWT orqali), lekin bot orqali ro'yxatdan o'tish **ikkinchi bog'lash yo'lini** qo'shadi |
+| `student_service.onboard` `Student(**payload.model_dump())` — sxemaga Student ustuni bo'lmagan maydon qo'shilsa `TypeError` (bot oqimining OXIRGI qadamida 500) | ⏳ qaror K bilan bir commitda tuzatiladi (6/7-qadam) |
+| `students.current_gpa` `NOT NULL`, lekin spec §5 GPA'ni majburiy minimumga kiritmagan | ✅ hal qilindi — qaror **M**: 7 savol, GPA kiradi. `NULL` bo'lsa `current_gpa >= min_gpa` filtri talabani **jimgina** chiqarib tashlardi |
+
+### Qotirilgan yangi qarorlar (spec §4.3, M–S)
+
+`M` 7 majburiy savol (GPA ham) · `N` bot mavjud qatorga yozmaydi va javob
+o'zgarmaydi (orakul yo'q) · `O` kod (pochta + telegram_id) juftligiga bog'lanadi
+· `P` limit kutayotgan kodni o'chirmaydi (teskari DoS) · `Q` confirm
+`telegram_id` mosligini tekshiradi · `R` officer o'ziga oladi, boshqaga tayinlash
+rahbarda · `S` `PLATFORM` kanali bu bosqich doirasidan tashqarida.
+
+### Bajarilgan qadamlar
+
+**0. Qarorlar spec'ga yozildi** (§4.3 jadvali — har qaror qaysi xavfni yopishi bilan).
+
+**1. `tokens.py` — 6 xonali kod primitivi.** Yangi: `PURPOSE_EMAIL_CODE`,
+`PURPOSE_PASSWORD_SET`, `issue_code`, `verify_code`, `drop_code`,
+`peek_code_attempts`, `peek`. Sozlamalar: `EMAIL_CODE_TTL_SECONDS=600`,
+`EMAIL_CODE_MAX_ATTEMPTS=5`, `CODE_RESEND_COOLDOWN_SECONDS=60`,
+`PASSWORD_SET_TTL_SECONDS=900` — **login lockout'idan ataylab alohida**
+(`LOGIN_MAX_ATTEMPTS=10` ni qayta ishlatish biri ikkinchisini jimgina
+o'zgartirardi).
+
+Uch dizayn qarori kod ichida izohlangan:
+- kalit `code:{purpose}:{subject}` va **kod qiymatda** → `compare_digest`, hamda
+  bitta subyektda bir vaqtda bitta kod. Uzun tokenlar (`tok:`) bilan bo'shliq
+  **aralashmaydi**: aralashsa hujumchi 10⁶ ni sinab kutayotgan **istalgan** kodga
+  tushardi va o'zi mo'ljallamagan subyektni olardi.
+- `verify_code` kodni **o'chirmaydi** (GETDEL emas) — DB yozuvi yiqilsa talaba
+  oqim o'rtasida, kodsiz va cooldown tufayli yangisini olmasdan qolardi.
+- urinish hisoblagichi ham juftlikda → hujumchining xatolari **o'z** juftligiga
+  yoziladi, qurbon bloklanmaydi.
+
+**2. `_bind_telegram` ajratildi.** Poyga (TOCTOU) mantig'i endi bitta joyda —
+ikki chaqiruvchi bo'lgani uchun nusxalanib, biri tuzatilmay qolmasin.
+`email_verified` presharti shu yerda. `/auth/telegram` dagi bo'shliq ham yopildi.
+
+**3. Auth endpointlari + lokal kalitlar + mailer + notifications.**
+`POST /auth/bot/register/start`, `/bot/register/verify`, `/password/reset`,
+`/password/confirm`, `/set-password`; `MeOut.has_password`;
+`mailer.send_code`/`send_password_set`; `notifications.send_message` ga
+`reply_markup`. 15 yangi lokal kalit × 3 til.
+
+Bitta nozik joy: `/set-password` **login lockout'ini tozalaydi** — 10 marta xato
+parol kiritib o'zini qulflagan talaba parolni tiklagandan keyin ham 429 olardi va
+yangi parol ishlamayapti deb o'ylardi.
+
+**Qo'shimcha:** so'rovnoma servisi (`survey_service` + `schemas/survey.py`) —
+append-only, idempotent, `is_job_seeking` **hosil qilinadi** (denormallashtirilgan
+ustun qo'yilmadi: append-only jadvalda u darhol eskirardi).
+
+### Tekshiruv
+
+| Tekshiruv | Natija |
+|---|---|
+| `compileall` + `ruff` | ✅ |
+| `alembic upgrade head` | ✅ 0001→0006 |
+| `pytest -q` | ✅ **102 passed** (mavjudlari; 8–11 qadam testlari 12-qadamda) |
+| OpenAPI | ✅ 46 yo'l |
+| Celery | ✅ `drain-outbox` beat + task ro'yxatda |
+| Bot routerlari | ✅ `['registration', 'auth', 'requests', 'actions']` |
+| Ikkala frontend build + lokal paritet | ✅ |
+| Bot dispetcheri | ✅ `['registration', 'auth', 'actions']`, `RedisStorage` |
+| seed, ruxsat self-check, ikkala frontend build | ✅ |
+
+`tests/test_m10.py` — kod primitivining har bir xavfsizlik xossasi (subyektga
+bog'lanish, limit, teskari DoS yo'qligi, bo'shliq ajratilgani), bog'lash
+invarianti, va HTTP darajasida: **orakul yo'qligi** (band va bo'sh pochta uchun
+javob bayt-baytiga bir xil), parolsiz tasdiqlangan hisob yaratilishi, boshqa
+`telegram_id` tasdiqlay olmasligi, tokenning bir martaligi, parol o'rnatilgandan
+keyin kirish ishlashi.
+
+### Qadamlar 5–7 (bajarildi)
+
+**5. Bot shassisi.** Bitta commitda, chunki har biri ikkinchisini ko'rinmas
+qiladi:
+
+| O'zgarish | Nima jimgina buzilardi |
+|---|---|
+| `RedisStorage` **alohida Redis DB'da** (`BOT_FSM_REDIS_DB=3`) | `Dispatcher()` standart `MemoryStorage` bilan ishlardi — bot restartida yarim to'ldirilgan har bir oqim yo'qolardi. DB 0 da Celery brokeri va `tok:`/`code:` bo'shliqlari yashaydi |
+| `registration` routeri **birinchi** | `auth.router` dagi `CommandStart()` har qanday `/start` ni o'ziga oladi — keyin ulangan router kirish nuqtasini **umuman ko'rmasdi** |
+| Private filtr **dispetcher darajasida**, `message` va `callback_query` ga | Ilgari filtr har routerda alohida va faqat `message` da edi → inline tugmalar **guruhda** ham javob berardi. Endi yangi router uni unutib qo'ya olmaydi |
+| Deep-link prefiksi (`lk_`) | Har qanday `/start <arg>` bog'lash tokeni deb qabul qilinardi, ya'ni yangi turdagi havola "yaroqsiz" bo'lib o'lardi. Prefikssiz eski havolalar ishlashda davom etadi |
+| `_request` da xato chegarasi | (a) `httpx.ConnectError` handlerdan ko'tarilib ketardi va talaba **hech qanday** javob olmasdi; (b) FastAPI 422 `detail` — pydantic lug'atlari ro'yxati, `str()` bo'lsa Telegramga xom Python repr tushardi |
+| Menyu **uch tilda** (`menu_btn` filtri) | `F.text == "💼 Vakansiyalar"` faqat o'zbekcha ishlardi: tilini RU/EN qilgan talaba tugmani bosganda bot javob bermasdi va xato ham chiqmasdi |
+
+Bot matnlari uchun ikkinchi katalog ochilmadi — backend `i18n` ishlatiladi, ya'ni
+mavjud paritet testi ularni ham qoplaydi (74 kalit × 3 til).
+
+**6. Ro'yxatdan o'tish FSM'i** (`handlers/registration.py`): til → pochta → kod →
+hisob → 7 majburiy savol → profil → menyu. Xato bo'lganda FSM **saqlanadi** —
+talaba oxirgi savolga qayta javob berib davom etadi.
+
+**7. So'rovnoma avtomatik yaratiladi** (qaror K) — `onboard` ichida, **shu
+tranzaksiyada**, `idempotency_key = "{student_id}:reg"`. Shu bilan birga
+`Student(**payload.model_dump())` splat xatosi tuzatildi: sxemada endi `Student`
+ustuni bo'lmagan 4 ta maydon bor (bandlik javoblari) va splat ularni
+konstruktorga uzatib `TypeError` berardi — bot oqimining **oxirgi** qadamida 500.
+Konstruktor endi aniq sanab yoziladi, va test sxemadagi ustun bo'lmagan
+maydonlar ro'yxatini qulflaydi.
+
+### Qadamlar 8–11 (bajarildi)
+
+**9. `audit.status_event`** — `record()` yonida, bir xil "commit qilmaslik"
+shartnomasi bilan. Terminal holatga (`CLOSED`/`REJECTED`/`WITHDRAWN`/
+`CANCELLED`/`DECLINED`) sababsiz o'tish `ValueError` beradi. Bu DB CHECK'dan
+oldingi qatlam: `ck_requests_closed_needs_reason` faqat arizalarni qoplaydi.
+
+**8. Ariza servisi + endpointlari** (`request_service`, `endpoints/requests.py`,
+`schemas/request.py`). To'rtta nozik qaror:
+
+| Qaror | Nega |
+|---|---|
+| `get_or_create_draft` (har safar yangi emas) | `uq_active_request_per_student_type` qismli indeksi bitta talabada har tur bo'yicha bitta yopilmagan arizaga ruxsat beradi, va `DRAFT` ham "ochiq". "Yangi yarat" mantig'i web'da ariza ochilganda botdagi qoralama tufayli `IntegrityError` berardi |
+| `draft_data` uchun **yangi lug'at** (`{**eski, **patch}`) | SQLAlchemy JSONB ustunining ICHKI o'zgarishini kuzatmaydi: `req.draft_data["x"] = 1` UPDATE ham yaratmaydi, `updated_at` triggeri ham ishlamaydi — xato ham, log ham yo'q. Ma'lumot jimgina yo'qolardi |
+| `next_field` **serverda** | Bot FSM'i faqat kursorni saqlaydi, ya'ni web'da to'ldirilgan maydon botda qayta so'ralmaydi (reja §6) |
+| `idempotency_key` **serverda** quriladi (`{student_id}:{type}`) | Ustun butun jadval bo'yicha UNIQUE — umumiy mijoz kodi bir xil kalit yuborsa ikkinchi talabaning arizasi 500 bilan rad etilardi |
+
+Talaba va xodim javoblari **alohida sxemalar** (meros olmaydi):
+`EmploymentRequest` ga yangi ichki maydon qo'shilishi bilan u talaba javobiga
+ham chiqib ketardi va buni hech narsa to'xtatmasdi. `FORBIDDEN_FOR_STUDENT`
+ro'yxati qo'riqchi sifatida turadi.
+
+`close()` yagona: status + sabab + `closed_at` **birga**. CHECK flush paytida
+ishlaydi, ya'ni statusni bir joyda, sababni boshqa joyda qo'yadigan kod
+portlaydi; CHECK `closed_at` ni talab qilmaydi, uni unutgan yo'l esa hisobotlarda
+arizani abadiy "yopilmagan" deb sanardi. Kalit ham bo'shatiladi — aks holda
+yopilgan ariza talabaga shu turda yangi ariza yuborishga to'sqinlik qilardi.
+
+**10. Outbox** — `outbox_service.enqueue` (biznes tranzaksiyasining ICHIDA,
+commit qilmaydi), `notification_tasks.drain_outbox`, Celery beat va
+`[program:beat]`. Uch qo'riqchi:
+
+- `ON CONFLICT DO NOTHING` — oddiy INSERT `IntegrityError` berib **chaqiruvchining
+  butun tranzaksiyasini** bekor qilardi: takroriy bildirishnoma talabaning
+  arizasini ham yo'q qilib yuborardi.
+- `FOR UPDATE SKIP LOCKED` — ikkinchi worker qulflangan qatorni o'tkazib
+  yuboradi, ya'ni talaba xabarni ikki marta olmaydi.
+- **Tarjima kaliti topilmasa `SENT` QILINMAYDI.** `t()` kalit topilmasa kalitning
+  o'zini qaytaradi va u formatlanadi ham — talaba `"request.submitted"` degan
+  matn olib, qator yopilib ketardi.
+
+**11. Xodim navbati** (`/admin/requests`): filtrlangan navbat (qoralamalar
+chiqmaydi), `claim` (o'ziga olish — `assigned_to` majburan chaqiruvchi),
+`assign` (boshqaga — faqat rahbar, qaror R), `review` (holat + tashqi javob +
+ichki izoh + muddat). `assign` maqsadli xodimda `REQUEST_REVIEW` borligini
+tekshiradi: ko'ra olmaydigan odamga biriktirilgan ish jimgina yo'qolardi.
+
+### Uchidan-uchiga smoke (testlar emas, qo'lda tekshiruv)
+
+Ariza oqimi 9 qadamda tekshirildi va **haqiqiy xato topildi**: takroriy submit
+409 berardi. `submit()` ichidagi idempotency tarmog'i **o'lik kod** edi —
+`get_or_create_draft` undan oldin "tahrirlab bo'lmaydi" deb 409 ko'tarardi.
+Tarmoq uzilib mijoz qayta yuborsa, arizasi o'tgan bo'lsa ham talaba xato
+ko'rardi. Tuzatildi: idempotency tekshiruvi `get_or_create_draft` DAN OLDIN.
+
+Smoke natijasi: qoralama botda → web'da **o'sha ariza** davom etadi → yuborish →
+takroriy submit **1 ta qator, xatosiz** → outbox + `status_event(source="bot")`
+→ `NEEDS_INFO` + tashqi javob → sababsiz yopish **rad etiladi** → sabab bilan
+yopiladi (status+sabab+vaqt birga, kalit bo'shaydi) → yopilgandan keyin yangi
+ariza ochiladi.
+
+Outbox drenaji alohida tekshirildi: takroriy `dedup_key` dublikat yaratmadi va
+tranzaksiyani buzmadi; `PLATFORM` → `SKIPPED`; **yo'q tarjima kaliti `SENT`
+bo'lmadi**.
+
+### Bot oqimi va UI (qadamlar 8–11 ustiga)
+
+**Botda ariza oqimi** (`bot/handlers/requests.py`). Bot hech qanday biznes
+qarorini o'zi qabul qilmaydi:
+
+- keyingi savolni **server** aytadi (`next_field`) — bot savol tartibini
+  bilmaydi, aks holda web'da to'ldirilgan maydonni qayta so'rardi;
+- majburiy maydonlar ro'yxati ham serverdan (`missing`);
+- har javob **darhol DB'ga** yoziladi, FSM'da faqat kursor turadi.
+
+Shu yerda ikki nuqson topildi va tuzatildi:
+
+1. **`submit` qoralamadagi qiymatlarni o'chirib yuborardi.** Payload'da yo'q
+   maydon `None` bo'lib ustunni tozalardi — bot bosqichma-bosqich to'ldirib,
+   keyin qisman payload bilan yuborsa, talaba javob bergan maydonlar arizada
+   bo'sh turardi. Endi payload ustun, unda yo'q maydon **qoralamadan** olinadi
+   (JSONB'dagi matnlar qaytarib o'giriladi).
+2. **O'tkazib yuborilgan savol cheksiz qayta so'ralardi.** `next_field` bo'sh
+   qiymatni "javob berilmagan" deb sanardi. Endi "so'ralganmi" = **kalit
+   bormi**; bo'sh qiymat "so'raldi va o'tkazib yuborildi" degani. Majburiylikni
+   `missing_required` alohida tekshiradi.
+
+**Talaba UI** (`student/src/pages/Requests.tsx`): forma ochilganda
+`POST /requests/me/draft/{type}` chaqiriladi, ya'ni **botda boshlangan ariza
+web'da to'ldirilgan holda ochiladi**. `internal_notes` tipda ham yo'q — backend
+uni talaba javobiga qo'ymaydi, qo'shsak UI bo'sh joy ko'rsatib turardi.
+
+**Parol o'rnatish sahifasi** (`#/set-password?token=...`) va Login'da
+"parolni tiklash" — bu **bloklovchi** edi: bot orqali ro'yxatdan o'tgan
+talabada parol yo'q va u web'ga umuman kira olmasdi.
+
+**Admin UI** (`admin/src/pages/Requests.tsx`): filtrlangan navbat, o'ziga olish,
+ko'rib chiqish. `internal_notes` faqat shu ekranda; forma talabaga ko'rinadigan
+va ko'rinmaydigan maydonni aniq ajratib yozadi. `CLOSED` da sabab bo'lmasa tugma
+o'chadi.
+
+Menyuda ikki yangi yozuv, uch tilda (102 backend + 98 talaba + 64 admin kalit).
+
+### 12-qadam: qabul testlari (bajarildi)
+
+`tests/test_m11.py` — reja §6 ning uchala qabul mezoni va jim ishdan
+chiqishlarga qarshi qo'riqchilar:
+
+| Test | Nimani qulflaydi |
+|---|---|
+| `bot_draft_continues_on_web` | Mezon 1: ikki kanal bitta qatorni davom ettiradi |
+| `draft_patch_actually_persists` | Patch **commitdan keyin** yangi sessiyada o'qiladi — JSONB ichki o'zgarishi kuzatilmasligi tufayli ma'lumot jimgina yo'qolmasin |
+| `skipped_field_is_not_asked_again` | O'tkazib yuborilgan savol qayta so'ralmaydi (bot bir savolda aylanib qolmaydi) |
+| `double_submit_creates_one_request_and_one_outbox_row` | Mezon 2: bitta ariza + **bitta outbox** + bitta holat hodisasi |
+| `other_students_request_is_404_not_403` | Mezon 3 / IDOR: 403 mavjudligini oshkor qilardi |
+| `internal_fields_are_absent_from_student_schema` | Sxemalar bir-biridan meros olmasligi + `FORBIDDEN_FOR_STUDENT` |
+| `internal_notes_never_reach_outbox_payload` | Ichki izoh bildirishnoma payload'iga ham tushmaydi |
+| `close_sets_reason_and_timestamp_together` | `closed_at` unutilsa ariza abadiy "yopilmagan" sanalardi |
+| `status_event_requires_reason_for_terminal_status` | Terminal holatga sababsiz o'tish `ValueError` |
+| `staff_queue_excludes_drafts_and_claim_forces_self` | Qoralama navbatda chiqmaydi; `claim` chaqiruvchini majburlaydi |
+| `permission_matrix_separates_claim_from_assign` | Qaror R: matritsa jimgina kengaytirilmasin |
+| `outbox_drain_task_is_registered_with_beat` | Task ro'yxatda + beat jadvalida (busiz `.delay()` jimgina yo'qoladi) |
+| `duplicate_dedup_key_does_not_abort_caller_transaction` | Takroriy xabar talabaning **arizasini** yo'q qilmasin |
+| `drain_does_not_mark_sent_when_template_key_is_missing` | Talaba `"notify.xyz"` matnini olib, qator `SENT` bo'lmasin |
+| `platform_channel_is_skipped_not_retried_forever` | Qaror S: o'quvchisiz kanal abadiy qayta urinmasin |
+
+**Testlar yana ikkita haqiqiy xato topdi:**
+
+1. **`_notify_student` da lazy load.** `request.student` atributiga murojaat
+   munosabat yuklanmagan bo'lsa `MissingGreenlet` berardi — ya'ni ariza
+   yuborish 500 bo'lardi. Mening `if student is None` fallback'im foydasiz edi:
+   istisno AYNI atribut o'qishda ko'tariladi. Endi `db.get` ishlatiladi
+   (identity map'dan oladi, qo'shimcha so'rov qilmaydi).
+2. **`updated_at` ni dedup kalitida o'qish.** U `onupdate=func.now()` ustuni —
+   flushdan keyin SQLAlchemy uni **eskirgan** deb belgilaydi va o'qish
+   qo'shimcha SELECT chaqiradi (yana `MissingGreenlet`). Dedup kaliti endi
+   holat hodisalari ketma-ketligidan olinadi.
+
+**Yon ta'sir topildi va yopildi:** `test_m9` dagi migratsiya testi sxemani 0004
+ga tushirib `employment_surveys` va boshqa 0005/0006 jadvallarini **o'chiradi**.
+Seed qilingan bazada testlar ishlatilsa, talabalar so'rovnomasiz qolib, hech
+qaysi "ish izlovchi" filtriga tushmasdi — va seed ularni "o'tkazib yuborgani"
+uchun bu abadiy qolardi. Endi seed yetishmagan so'rovnomani **tiklaydi** va test
+faylida yon ta'sir hujjatlashtirilgan (prod bazada bu testni ishlatish mumkin
+emas).
+
+### Bosqich 2 — yakuniy tekshiruv
+
+| Tekshiruv | Natija |
+|---|---|
+| `compileall` | ✅ |
+| `ruff check app tests scripts` | ✅ toza |
+| `alembic upgrade head` | ✅ 0001→0006 |
+| `downgrade 0005 && upgrade head` | ✅ |
+| `pytest -q` | ✅ **117 passed** (102 + 15) |
+| `seed` | ✅ 6 hisob + 3 so'rovnoma; qayta ishga tushirishda tuzatadi |
+| Ruxsat self-check | ✅ |
+| Bot dispetcheri | ✅ `['registration','auth','requests','actions']`, `RedisStorage` |
+| Celery beat | ✅ `drain-outbox` |
+| OpenAPI | ✅ 46 yo'l |
+| Ikkala frontend build + lokal paritet | ✅ |
+
+### Hali sinalmagan (tashqi hisob kerak)
+
+- **Haqiqiy Telegram bilan bot oqimi** — `TELEGRAM_BOT_TOKEN` kerak. Testlar
+  kodni Redis va DB orqali tekshiradi, Telegram API chaqirilmaydi.
+- **Pochta yuborish** — `SMTP_HOST` kerak. Kod `send()` ning `bool` natijasini
+  tekshiradi, lekin haqiqiy yetkazish sinalmagan.
+- **Outbox worker + beat jonli** — `_drain_once()` to'g'ridan-to'g'ri
+  chaqirilib tekshirilgan; Celery beat jadvali bo'yicha ishlashi sinalmagan.
+
+### Eski qolgan qadam (12) — bajarildi
+
+12. Test to'plami: bot qoralamasi web'da davom etishi, ikki marta submit → bitta
+    qator + bitta outbox, boshqa talabaning arizasi 404 (403 emas),
+    `internal_notes` talaba sxemasida va outbox payload'ida yo'qligi, har bot
+    routerida ikkala private filtr, `celery_app.tasks` ichida drenaj taski.
+
+    Foydalanuvchi qarori bo'yicha testlar oxirida bir yig'iladi — shu sababli
+    8–11 qadamlar hozircha **faqat smoke bilan** tekshirilgan.
+
+---
+
+## Bosqich 3 — boshlandi (2026-09-18)
+
+Reja §7 ning qabul mezoni "to'g'ridan-to'g'ri ID bilan so'rovda ham" deydi, ya'ni
+bu ko'p yo'lli sizish muammosi. Shu sababli avval **barcha yo'llar sanab
+chiqildi** (4 mustaqil qidiruv + qarshi tekshiruvchi): 52 yo'l, **17 tasi
+sizadi**, tekshiruvchi yana 7 ta topdi.
+
+### Ildiz: bitta filtrsiz yordamchi
+
+`job_service.get_or_404` ko'rinishni tekshirmasdi va uni ham XODIM, ham TALABA
+yo'llari chaqirardi. Ya'ni bitta yordamchi orqali beshta yo'l sizardi:
+
+| Yo'l | Nima sizardi |
+|---|---|
+| `POST /assistant/skill-gap` | **Eng xavflisi.** Bitta UUID bilan yopiq vakansiyaning nomi, kompaniyasi, talablari va **to'liq tavsifi** tashqi AI'ga yuborilib, javobda talabaga qaytarilardi. Hech qanday ruxsat tekshirilmasdi |
+| `POST /jobs/{id}/apply` | Talaba yopiq vakansiyaga ariza topshirib, o'ziga `invited_at` **yozib olardi** — ya'ni ko'rish huquqini o'ziga o'zi yaratardi |
+| `GET /applications/me` | Yuqoridagi arizadan keyin yopiq vakansiya nomi va kompaniyasi ko'rinardi |
+| Javob kodlari | 404 / 409 / 201 farqi istalgan ID uchun vakansiya bor-yo'qligini va holatini tasdiqlardi (orakul) |
+| `export.py` | `get_or_404` ni chetlab o'tib **o'z `select(Job)`** ini yozgan edi |
+
+### Yechim: yagona qo'riqchi
+
+`job_service.visible_jobs(viewer, student)` — barcha vakansiya so'rovi shundan
+boshlanadi. Nega marshrut darajasida emas:
+
+- `jobs` jadvaliga **oltita** so'rov bor, **to'rt modulda**. Har biriga alohida
+  `WHERE` yozish — yettinchi so'rov qo'shilganda unutiladigan naqsh, va
+  `export.py` buni allaqachon ko'rsatgan.
+- FastAPI bog'liqligi ham yaramaydi: so'rovlarning uchtasi HTTP kontekstida
+  emas (`shortlisting_tasks` Celery taski o'z sessiyasini ochadi).
+
+`get_or_404(db, job_id, *, viewer, student=None)` — `viewer` **kalit so'zli va
+standart qiymatsiz**, ya'ni uni tushirib qoldirgan kod `TypeError` bilan darhol
+yiqiladi. Bu darhol ishladi: mavjud test signaturani yangilamagani uchun
+yiqildi, jimgina himoyasiz ishlamadi.
+
+**Tartib majburiy edi:** "taklif qilingan talaba yopiq vakansiyani ko'radi"
+istisnosini `apply` yopilmaguncha qo'yib bo'lmaydi — aks holda talaba o'ziga
+taklif "yasab" olardi. Shuning uchun avval `apply` yopiq vakansiyaga o'tmaydigan
+qilindi, keyin istisno qo'shildi.
+
+**404, hech qachon 403 va boshqacha matn ham emas:** yopiq vakansiya va mavjud
+bo'lmagan ID **bayt-baytiga bir xil** javob beradi. Farq o'z-o'zidan orakul.
+
+### Tekshiruvchi topgan ikkita MENING xatom
+
+1. **Bot 500 berardi.** `actions.py:96` `a['status']` o'qiydi, sxema esa 0005 dan
+   keyin `candidacy_status` yuboradi. Bosqich 1 da maydonni qayta nomlaganda bu
+   o'quvchini o'tkazib yuborganman — "Arizalarim" tugmasi `KeyError` bilan
+   yiqilardi.
+2. **Audit orqali sizish.** `meta=payload.model_dump()` vakansiya nomi va
+   tavsifini `audit_log` ga yozardi, `GET /admin/audit` esa `AUDIT_READ`
+   ({HEAD, SUPER_ADMIN}) bilan qo'riqlanadi, `JOB_READ_PRIVATE` esa
+   {OFFICER, HEAD} da. Ya'ni **texnik admin yopiq vakansiya mazmunini audit
+   jurnalidan o'qiy olardi** va buni hech qanday vakansiya filtri to'xtatmasdi.
+   Endi auditga faqat maydon **nomlari** yoziladi.
+
+### Qo'shilgan narsalar
+
+- **Korxonalar** (`company_service`, `endpoints/companies.py`, 6 yo'l): reestr,
+  kontaktlar, hamkorlik holati, ichki izoh. **O'chirish yo'q** — arxivlash, va
+  faol vakansiyasi bo'lsa 409. Kontakt AYNAN shu korxonaga tegishliligi
+  tekshiriladi (IDOR).
+- `CompanyOut` / `CompanyPublicOut` — **meros olmaydi**: Bosqich 6 da korxonaga
+  o'z kartochkasi ko'rsatiladi va modelga qo'shilgan ichki maydon u yerga chiqib
+  ketmasligi kerak.
+- **Vakansiya maydonlari ochildi**: `visibility`, `headcount`, `deadline`,
+  `company_id`, `owner_id`, `region_id`, `work_mode`. Korxona va viloyat
+  havolalari tekshiriladi (arxivlangan korxonaga yangi vakansiya biriktirilmaydi).
+- `JobOut` / `JobStaffOut` — **meros olmaydi**, va `visibility` faqat xodim
+  sxemasida: talaba lentasida bo'lsa, talaba o'ziga ko'rsatilgan vakansiya yopiq
+  ekanini bilib olardi.
+- **Admin UI**: korxonalar reestri (qidiruv, arxiv, kontaktlar, ichki izoh).
+
+### Xodim vakansiyalarini ko'rish — men jo'natayotgan regressiya
+
+Qo'riqchi qo'yilgandan keyin admin UI **yiqilishga yaqin** edi va buni test
+tutmasdi: `admin/src/lib/api.ts` dagi `jobs()` `GET /jobs` ga borardi, ya'ni
+**talaba lentasiga** — u esa `ACTIVE` + `PUBLIC` bo'yicha filtrlaydi. Ya'ni
+`visibility` yozuvchi maydonga aylangan zahoti **xodim o'zi yaratgan yopiq
+vakansiyani ro'yxatda ko'rmay qolardi**. Xodim uchun alohida yo'l kerak edi:
+
+- `job_service.staff_list(db, viewer, *, status, visibility, company_id, ...)` —
+  `visible_jobs()` ustiga qurilgan, ya'ni ruxsati yo'q xodim shu yo'l bilan ham
+  yopiqni ko'rmaydi.
+- `GET /admin/jobs` (`CandidateReader`) → `JobStaffOut`, `status` / `visibility`
+  / `company_id` filtrlari bilan.
+- Admin klienti shu yo'lga qayta ulandi.
+
+### Saralashda vakansiya holati
+
+`shortlisting_tasks.run_shortlist` vakansiya **holatini** tekshirmasdi:
+`CLOSED` yoki `ARCHIVED` vakansiya ham saralanardi va natijalar hech kim
+ko'rmaydigan joyga tushardi. Endi `{"error": "job_not_open", "status": ...}`
+qaytadi, endpoint esa 409 beradi. **Ko'rinish filtri bu yerda ataylab yo'q** —
+yopiq vakansiyaga nomzod saralash aynan kerakli xatti-harakat; kodda izoh
+qoldirilgan, keyingi o'quvchi "unutilgan filtr" deb qo'shib qo'ymasin.
+
+### Admin formasi
+
+`visibility` (PRIVATE tanlanganda ogohlantirish satri), korxona tanlovi
+(`company_id` va `company_name` suratini birga yozadi), `headcount`, `deadline`;
+ro'yxatda holat/ko'rinish filtri va PRIVATE nishoni. 13 yangi kalit × 3 til.
+
+### Tekshiruv
+
+| Tekshiruv | Natija |
+|---|---|
+| `compileall` | ✅ `EXIT=0` |
+| `ruff check` | ✅ toza, `EXIT=0` |
+| `alembic upgrade head` | ✅ `0006 (head)` |
+| `pytest -q` | ✅ **134 passed** (117 + 10 yopiq vakansiya + 7 AI siyosati/erishiladiganlik) |
+| OpenAPI | ✅ 53 yo'l |
+| ruxsat matritsasi | ✅ `permissions: OK` |
+| seed | ✅ (3 ta so'rovnoma o'zini tuzatdi) |
+| student / admin build | ✅ ikkalasi |
+| til kalitlari | ✅ admin 103×3, backend 102×3, to'liq mos |
+
+`tests/test_m12.py` (10 test): yopiq vakansiya va mavjud bo'lmagan ID **bir xil
+javob** berishi; ruxsatli xodim ko'rishi va **texnik admin ko'rmasligi**; ariza
+yo'li yopiq vakansiyaga o'tmasligi va qator yaratmasligi; skill-gap 404 berishi;
+lentada chiqmasligi **lekin taklif qilingan talaba ID bilan o'qiy olishi**;
+eksport umumiy qo'riqchini ishlatishi; `viewer` kalit so'zi standart qiymatsizligi;
+audit faqat maydon nomlarini yozishi; va oxirgisi — **HTTP darajasida** javoblar
+bayt-baytiga bir xil bo'lishi (servis qatlamidagi `detail` solishtiruvi yetarli
+emas: talaba status kodini ham ko'radi).
+
+Qo'lda o'tkazilgan HTTP smoke (9 tekshiruv, hammasi o'tdi) shu testga ko'chirildi
+— qo'lda tekshiruv regressiyani tutmaydi.
+
+### Tashqi AI siyosati (reja §9) — qaror T
+
+Bu Bosqich 3 ning **qaror kutayotgan** bandi edi. Kodni o'qib chiqqach ma'lum
+bo'ldi: siyosat mavjud, lekin **asimmetrik** qo'llangan.
+
+| Yo'l | Talaba tomoni | Vakansiya tomoni (ILGARI) |
+|---|---|---|
+| `embed_text` | `_profile_text` — ism/telefon YO'Q | `_job_text` — **korxona nomi + to'liq tavsif** |
+| `score_candidate` | `mask_student_profile` + anon token | `_job_context` — **niqobsiz** |
+| `chat` (skill-gap) | yo'nalish + tasdiqlangan ko'nikma | `company=` va `job_description=` **to'g'ridan-to'g'ri** |
+
+Ya'ni talabani anonimlashtirish uchun alohida qatlam yozilgan, vakansiya esa
+uchala yo'ldan ham o'z holicha chiqib ketardi. **Yopiq vakansiya qo'riqchisi
+buni qoplamaydi** va shu muhim: qo'riqchi *kimga ko'rsatishni* hal qiladi,
+*tashqariga nima ketishini* emas — ochiq vakansiyaning korxona nomi ham
+Gemini'ga borardi.
+
+**Qaror:** tashqi modelga **MAZMUN** ketadi, **ATRIBUTSIYA** ketmaydi.
+`pii_masker.mask_job_context` — talaba niqobi turgan joyda, chunki qoida bitta
+va uni uchta chaqiruv joyi ishlatadi:
+
+- `company` maydoni neytral belgiga (`Ish beruvchi korxona`) almashadi;
+- sarlavha va tavsif ichidagi korxona nomi ham almashadi — registrga sezgir
+  emas, bo'shliqqa bardoshli (`EPAM  Systems` ↔ `epam systems`);
+- tavsifdagi aloqa ma'lumotlari `scrub_text` bilan redaktsiya qilinadi
+  (rekruter pochtasi/telefoni tavsifda uchraydi).
+
+**Nega "yopiq vakansiya embeddingi hisoblanmasin" EMAS.** Yopiq vakansiya —
+markazning asosiy ishi (korxona ochiq e'lon bermaydi, nomzod so'raydi); AI
+saralashni o'sha yerda o'chirish funksiyani eng kerakli joyda o'ldiradi.
+Ikkinchi va texnik sabab: ochiq/yopiq uchun ikki xil matn retsepti bitta
+pgvector indeksida **taqqoslanmaydigan ikki vektor to'plamini** berardi — ball
+xatosiz, logsiz siljirdi. Shu sababli `mask_job_context` ko'rinishga QARAMAYDI.
+
+**Qolgan xavf, ochiq yozilgan:** niqob to'liq nomni tutadi, lekin xodim
+tavsifda korxonani qisqartma yoki brend bilan atasa matn chiqadi. Bo'lakli
+evristika **ataylab yo'q**: "Data Group" korxonasida `data` so'zini qirqish
+embeddingdan eng muhim kasbiy atamani o'chirardi. Chegara
+`test_m13.py::test_mask_company_does_not_scrub_partial_tokens` bilan qulflangan.
+
+**Operatsion talab:** `_job_text` o'zgardi → deploydan keyin
+`python scripts/reembed.py` **SHART** (skript docstringiga ikkinchi sabab
+sifatida yozildi). Aks holda eski va yangi vektorlar aralashadi — 0006 dagi
+bilan bir xil xato sinfi.
+
+**Eski siyosatni qulflab qo'ygan test topildi:** `test_m1::test_job_text_composition`
+`"UzAuto" in txt` ni talab qilardi. U yangi invariantga o'tkazildi (nom YO'Q,
+ko'nikma/yo'nalish/chegara BOR) — o'chirilmadi, teskarisiga aylantirildi.
+
+Tekshiruv: niqob vaqtincha o'chirilib, `test_m13` ning **uchala** yo'l testi
+ham yiqilishi tasdiqlandi (`AssertionError: korxona nomi tashqi AI'ga ketdi`),
+keyin qaytarilgach o'tdi — ya'ni testlar haqiqatan qulflaydi.
+
+### Ruxsat ERISHILADIGANLIGI — katalog ekranini qo'shishda chiqqan ikki teshik
+
+Katalog ekranini yozishga kirishganda ma'lum bo'ldi: `CATALOG_WRITE` =
+{`DEPARTMENT_HEAD`, `SUPER_ADMIN`}, lekin admin qobig'i rollarni **qo'lda
+sanardi** (`role !== "PLACEMENT_OFFICER" && role !== "SUPER_ADMIN"`) — ya'ni
+katalogni to'ldirishi kerak bo'lgan rol **tizimga umuman kira olmasdi**.
+Ekranni shu holatda qo'shish `App.tsx` ning o'z izohi ogohlantirgan holatni
+berardi: panel ochiladi, har so'rov 403.
+
+Ildizni qidirganda **ikkinchi** shunday teshik chiqdi: rahbarda
+`STAFF_TASK_ASSIGN` bor (qaror R), lekin `GET /admin/requests` faqat
+`REQUEST_REVIEW` bilan qo'riqlanardi. Ya'ni rahbar arizani tayinlay olardi,
+lekin navbatni ko'rmaganidan **ariza ID'sini qaydan olishini bilmasdi** —
+endpoint UI orqali erishib bo'lmaydigan holatda turardi.
+
+Ikkalasining ildizi bitta: **UI matritsani takrorlagan**. Yechim ham bitta —
+matritsani yagona manba qilib qoldirish:
+
+| O'zgarish | Nima beradi |
+|---|---|
+| `permissions.perms_for(role)` | rolning barcha ruxsatlari, matritsadan hosil |
+| `MeOut.permissions` → `/auth/me` | UI rolni emas, **imkoniyatni** tekshiradi |
+| `App.tsx`: `if (!me.permissions.length)` | eshik ruxsat bo'yicha; talabada ro'yxat bo'sh, ya'ni avvalgidek kiritilmaydi |
+| `useNavItems()` — har bandda `perm` | rahbar menyuda ishlamaydigan band ko'rmaydi; `perm` qiymati o'sha sahifaning **backend qo'riqchisidan** olingan, taxmin emas |
+| Standart yo'l `items[0]?.to` | qattiq `/pipeline` qoldirilsa, `REPORT_READ` yo'q texnik admin bo'sh 403 ekran bilan ochilardi |
+| `require_any_perm(...)` + `RequestQueueReader` | navbatni ko'rib chiquvchi **yoki** tayinlovchi o'qiydi. Ruxsat KENGAYTIRILMADI — mavjud huquq erishiladigan qilindi; `claim` va `review` avvalgidek faqat `REQUEST_REVIEW` da |
+
+`permissions.py` self-check'iga yangi invariant: har bir xodim rolida kamida
+bitta ruxsat bor (bo'sh bo'lsa u UI'ga kira olmaydi), talabada — hech biri.
+
+**Yo'l-yo'lakay o'zimni tuzatdim:** self-check'ka `assert has_perm(role, X) or
+has_perm(role, X)` yozib qo'ygandim — `if has_perm(role, X)` ichida, ya'ni har
+doim rost, soxta tekshiruv. Bu invariant matritsaning ichki xossasi emas
+(matritsa ↔ endpoint qo'riqchisi bog'liqligi), shuning uchun u o'chirildi va
+o'rniga HTTP testi yozildi: `test_head_can_reach_request_queue_and_catalog`.
+
+### Katalog boshqaruvi ekrani
+
+`admin/src/pages/Catalog.tsx` — PROGRAM / REGION / INDUSTRY yorliqlari, 3 tilda
+nom, kod, tartib, nofaollarni ko'rsatish, satr ichida tahrirlash.
+**O'chirish tugmasi yo'q** — faqat `is_active` almashtirish (yozuvga talaba va
+vakansiya havola qiladi, DB'da RESTRICT). 20 yangi kalit × 3 til (122 ta).
+
+Nega kerak edi: yo'nalishlar ro'yxati loyiha boshida **ma'lum emas** va har yili
+o'zgaradi (shu sababli 0006 da ENUM'dan katalogga ko'chirildi). Ekran bo'lmasa
+"keyinchalik to'ldiriladi" amalda qo'lda `curl` degani edi. Seedda `rahbar`
+hisobi bor, ya'ni darhol sinab ko'rish mumkin.
+
+### Taklif qilingan yopiq vakansiya — o'lik ruxsat tiriltirildi
+
+`visible_jobs()` taklif qilingan talabaga (`invited_at IS NOT NULL`) yopiq
+vakansiyani o'qishga ruxsat beradi va buni `test_m12` servis darajasida
+tekshiradi — lekin **`GET /jobs/{job_id}` yo'li umuman yo'q edi**. Ya'ni ruxsat
+amalda o'lik edi: talaba "arizalarim"da taklifni ko'rardi (lavozim + korxona
+nomi), lekin **nima talab qilinayotganini bila olmasdi** va taklifga javob
+berishga asos yo'q edi.
+
+- `GET /jobs/{job_id}` → `JobOut`, `visible_jobs()` qo'riqchisidan o'tadi.
+  Ruxsat yo'q bo'lsa javob mavjud bo'lmagan ID bilan **bir xil**; `JobOut` da
+  `visibility` maydoni yo'q, ya'ni talaba vakansiya yopiq ekanini bilib olmaydi.
+- Talaba UI: "Arizalarim"da **Tafsilotlar** tugmasi, bosilganda yuklanadi
+  (har qator uchun oldindan so'rov yuborish bekorchi ish). 404 yashirilmaydi —
+  vakansiya yopilgan bo'lsa xato ko'rsatiladi, aks holda bo'sh blok ochilardi.
+
+### Qolgan ish (Bosqich 3)
+
+- **Kanalga publish** kodi bu repoda **umuman yo'q** — reja §7 yopiq vakansiyani
+  Telegram kanalga chiqarishni taqiqlaydi. Qurilganda qo'riqchi bilan birga
+  kelishi kerak (keyin qo'shilgan filtr — unutilgan filtr).
+- ~~**Qaror kerak:** embedding matni yopiq vakansiya tavsifini tashqi AI'ga
+  yuboradi.~~ **HAL QILINDI (qaror T, yuqorida):** atributsiya niqoblanadi,
+  mazmun ketadi; uchala yo'l `mask_job_context` dan o'tadi.
+- ~~Katalog boshqaruvi uchun admin ekrani yo'q.~~ **BAJARILDI** (yuqorida).
+  `catalog_items` da hali faqat 4 ta **o'rin egallovchi** PROGRAM qatori va
+  bo'sh REGION / INDUSTRY turadi — bu ma'lumot kiritish vazifasi, kod emas;
+  endi ekran orqali kiritiladi.
+- ~~Taklif qilingan yopiq vakansiyani talabaga ko'rsatadigan UI yo'q.~~
+  **BAJARILDI** (yuqorida): `GET /jobs/{job_id}` + "Arizalarim"da tafsilot.
+
+---
+
+## Bosqich 4 — nomzodlar ro'yxati va rozilik (2026-09-19)
+
+Reja §8. Bu bosqichning asosiy vazifasi — **hal qilinmagan** deb belgilab
+kelingan bo'shliqni yopish.
+
+### Yopilgan bo'shliq: dosye PII'ni roziliksiz chiqarardi
+
+`export.py` dagi nomzod tanlash sharti shunday edi:
+
+```python
+or_(Application.ai_shortlisted_at.is_not(None),
+    Application.candidacy_status.in_(_ELIGIBLE_STATUSES))
+```
+
+Ya'ni **AI saralagani yetarli** edi. `ai_shortlisted_at` esa `INTERNAL`
+nomzodda ham to'ladi — talabaga hech narsa aytilmagan, rozilik so'ralmagan
+odam to'liq ismi, talaba ID'si, GPA va til darajasi bilan korxonaga
+beriladigan RASMIY hujjatga tushardi. Hech qanday rozilik tekshiruvi yo'q edi.
+
+Endi: dosyega faqat **kuchda rozilik** bergan nomzod kiradi, va har
+nomzodning maydonlari o'sha roziligining `allowed_fields` i bilan cheklanadi.
+
+### PDF quruvchisi rozilik boshqaradigan qilib qayta yozildi
+
+Bu shunchaki filtr qo'shish emas edi. `build_pdf` maydonlarni `c['name']`,
+`c['program']`, `c['current_gpa']` deb o'qirdi — rozilik maydonni chiqarsa
+`KeyError` bilan **500** berardi. Ikkinchi tomoni: `c.get("match_score")` bor
+edi va u endi har doim `None` — ya'ni hujjatda abadiy "—" chop etadigan o'lik
+qator.
+
+- Maydonlar `_CANDIDATE_FIELDS` jadvalidan quriladi, YO'Q kalit uchun qator
+  **umuman qo'shilmaydi**. "—" yozib qo'yish korxonaga "bu ma'lumot yo'q"
+  degan yolg'on signal berardi (aslida bor, lekin ulashishga rozilik yo'q).
+- Ism rozilikda bo'lmasa sarlavha `Nomzod #N` bo'ladi (anonim taqdim etish —
+  haqiqiy holat, `KeyError` emas).
+- `match_score` / `ai_reasoning` bloklari **o'chirildi** (qaror V).
+
+### Yig'ilgan qism
+
+| Narsa | Izoh |
+|---|---|
+| `consent_service` | doira qoidasi (qaror U), `active_for` / `active_for_many` (N+1 emas), idempotent `grant`, `revoke`, `filter_for_employer` |
+| `candidate_list_service` | ro'yxat CRUD, a'zolik (olib tashlash = `removed_at`, sabab majburiy), `request_consent`, `share`, `close`, `other_active_processes` |
+| `GET /admin/students` | reja §8 filtrlari: ism/ID, yo'nalish, kurs, bitiruv yili, bandlik holati, **til (shu daraja VA yuqori)**, min GPA, ko'nikma. Busiz xodim faqat AI saralagan nomzodlar orasidan tanlardi, ya'ni AI ko'rmagan talaba hech qachon ro'yxatga tushmasdi |
+| 11 yangi endpoint | `/lists` (8) + `/consents` (3) |
+| Talaba UI | "Arizalarim"da rozilik tugmalari + alohida "Roziliklarim" sahifasi (bekor qilish, tarix) |
+| Bot | taklifga javob tugmalari (inline), "Roziliklarim" menyusi, bekor qilish |
+| Admin UI | ro'yxatlar ekrani: tuzish, talaba qidiruvi bilan a'zo qo'shish, rozilik so'rash, taqdim etish, yopish, "boshqa korxonalardagi faol jarayonlar" |
+
+### Rozilikni faqat talabaning O'ZI beradi
+
+Xodim uchun rozilik yozish endpointi **yo'q** va bu ataylab: dalil talabaning
+o'z amali bo'lishi kerak. Kanal va IP saqlanadi — smoke testda rozilik
+**botdan** berildi va dalilga `channel=bot` yozildi, holat hodisasi ham
+`source=bot` bilan tushdi.
+
+### Yo'l-yo'lakay topilgan va tuzatilgan uchta xato (MENING)
+
+1. **`model_validate(obj, update=...)` YO'Q.** `update` — `model_copy` ning
+   parametri (pydantic v2). Imzoni tekshirib ko'rdim: `['obj', 'strict',
+   'from_attributes', 'context']`. Bu `TypeError` bilan 500 berardi.
+2. **Eskirgan to'plam (`populate_existing`).** `get_or_404` bitta sessiyada
+   ikkinchi marta chaqirilganda SQLAlchemy identity map'dagi obyektni
+   qaytarib, allaqachon yuklangan `members` to'plamini QAYTA YOZMAYDI. Ya'ni
+   "o'qi → a'zo qo'sh → qayta o'qi" ketma-ketligida javob **a'zosiz** ro'yxat
+   ko'rsatardi — xatosiz, logsiz. Test buni tutdi.
+3. **`MissingGreenlet` yana ikki joyda:** (a) `add_member` javobida yangi
+   qatorning `member.student` munosabati yuklanmagan edi — endpoint to'liq
+   ro'yxatni qaytaradigan qilindi; (b) `student_respond` javobida
+   `updated_at` (`onupdate=func.now()`) flushdan keyin expire bo'lib, javob
+   sxemasi uni o'qiyotganda lazy load chaqirilardi — aniq `refresh`.
+
+Bundan tashqari o'zimning `add_member` endpointida
+`member.student if member.candidacy_id or True else None` degan ma'nosiz
+satr qolgan edi (har doim `member.student`) — olib tashlandi.
+
+### Vakansiyasiz ro'yxatda rozilik so'rash bloklandi (qaror Z)
+
+Birinchi yozganimda vakansiyasiz ro'yxat uchun ham xabar yuborardim. Lekin
+nomzodlik bo'lmasa talabaning **javob beradigan joyi yo'q**: xabar keladi,
+"roziman" tugmasi esa "Arizalarim"da paydo bo'lmaydi. Bu Bosqich 3 da
+tuzatgan "erishib bo'lmaydigan ruxsat" xatosining aynan o'zi, shuning uchun
+409 qo'ydim: ro'yxat rejalashtirish uchun vakansiyasiz turishi mumkin, lekin
+rozilik so'rashdan oldin vakansiya belgilanadi.
+
+### Tekshiruv
+
+| Tekshiruv | Natija |
+|---|---|
+| `compileall` / `ruff` | ✅ `EXIT=0` |
+| `pytest -q` | ✅ **150 passed** (134 + 16 yangi) |
+| OpenAPI | ✅ 65 yo'l (53 → 65) |
+| ruxsat matritsasi | ✅ `permissions: OK` |
+| student / admin build | ✅ |
+| til kalitlari | ✅ backend 119×3, student 121×3, admin 162×3 |
+
+`tests/test_m14.py` (16 test): roziliksiz dosye 409; rozilik berilgach 200;
+bekor qilingach yana 409; vakansiya doirasi boshqa vakansiyani qoplamasligi;
+korxona doirasi barchasini qoplashi; `grant` idempotentligi; doirasiz rozilik
+rad etilishi; AI maydonlari chiqmasligi; tor rozilik hurmat qilinishi; PDF
+qisman maydonlar bilan yiqilmasligi; **to'liq oqim** (INTERNAL jim → INVITED →
+DECLINED/CONSENTED → SHARED); a'zolik o'zi huquq bermasligi; ikki ro'yxat bir
+nomzodlik yaratishi; olib tashlashda sabab majburiyligi va tarix saqlanishi;
+vakansiyasiz ro'yxatda rozilik so'rash bloklanishi.
+
+Uchidan-uchiga HTTP smoke (13 tekshiruv, hammasi o'tdi) — muhim natijalar:
+
+```
+3) ROZILIKSIZ taqdim etish: 409
+6) BOTDAN rozilik: 200 nomzodlik=CONSENTED
+7) dalil: kanal=bot doira=Smoke muhandis / SmokeKorxona v=v1
+8) taqdim etish: 200 {'shared': 1, 'blocked': []}
+9) dosye: 200 b'%PDF' chiqarilgan=0
+11) bekordan keyin dosye: 409
+12) nomzodlik hodisalari: [('INTERNAL','INVITED','web'), ('INVITED','CONSENTED','bot'), ('CONSENTED','SHARED','web')]
+13) xabarlar: ['notify.consent_requested', 'notify.shared_with_employer']
+```
+
+13-satr muhim: xabarlar ANIQ ikkita va tartibda — `INTERNAL` bosqichda
+talabaga hech narsa ketmagan (reja §8 qabul mezoni), "yuborildi" xabari esa
+`shared_at` bilan bir paytda ketgan, bir soniya oldin emas.
+
+### Qolgan ish (Bosqich 4)
+
+- `followup_tasks` (kuzatuv savollari navbati) — jadval 0005 da bor, servis
+  yo'q. Reja §11 bo'yicha `SHARED` hodisasidan boshlanadi.
+- `employer_access_links` / `employer_access_logs` — **Bosqich 6** vazifasi
+  (korxona uchun maxsus havola), jadvallar tayyor turibdi.
+- Rozilik matni (`text_version = "v1"`) hozir kod ichidagi kalitlar bilan
+  ko'rsatiladi. Yuridik matn kelsa yangi versiya kiritiladi va eski rozilik
+  yangi matnni qoplamaydi — mexanizm shunga tayyor.
+
+---
+
+## Bosqich 5 — ishonchli xabarnoma va qo'lda natija qaydi (2026-09-19)
+
+Reja §9. **Reliz 1 shu bosqich yakunida.**
+
+Bu bosqich ko'p qismi allaqachon qurilgan infratuzilma ustiga tushdi, shuning
+uchun avval **sanoq** o'tkazildi (4 mustaqil o'quvchi: outbox, natija qaydi,
+kuzatuv, semantika). Sanoq 31 ta yetishmayotgan narsa va **18 ta nuqson**
+topdi — ulardan ikkitasi shu sessiyada men yozgan kodda edi.
+
+### Reja §9 ning 6 maydoni: beshtasi bor edi, bittasi o'lik
+
+| Maydon | Holat |
+|---|---|
+| `dedup_key` | ✅ `UNIQUE` + `ON CONFLICT DO NOTHING` |
+| retry/backoff | ✅ 1/2/4/8/16 daqiqa (izoh "32" deb yozilgan edi — tuzatildi: oltinchi urinishdan keyin `FAILED`, ya'ni oltinchi kechikish qo'llanmaydi) |
+| `attempts` | ✅ |
+| **`provider_message_id`** | ❌ **ustun bor edi, hech qachon yozilmasdi** |
+| `last_error` | ⚠️ bor, lekin umumiy matn ("Telegram API rad etdi") |
+| `sent_at` | ✅ |
+
+`send_message` va `mailer.send` `bool` qaytarardi, ya'ni Telegramning
+`result.message_id` si va provayderning haqiqiy xato sababi TASHLANARDI.
+Yechim — `app/core/delivery.py` dagi `SendResult`:
+
+- `message_id` saqlanadi;
+- `error` — Telegramning `description` maydoni (umumiy matn emas);
+- `ambiguous` — **timeout/uzilish**, ya'ni yuborilgan-yubormagani BILINMAYDI;
+- `__bool__` ATAYLAB aniqlangan: dataclass o'zi har doim rost bo'lardi va
+  mavjud `if not sent:` chaqiruvlari jimgina teskari ishlardi.
+
+### Drenajdagi uchta nosozlik (eng og'iri)
+
+**1. Docstring yolg'on gapirardi.** "Har birini ALOHIDA commit qiladi"
+deyilgan, kodda esa commit BITTA — 50 qatorlik tsikldan keyin. Falokat
+sahnasi haqiqiy: SMTP javob bermasa (15s timeout) 30 qator 450s oladi,
+Celery `task_time_limit=300` da taskni **o'ldiradi**, commit bajarilmaydi →
+muvaffaqiyatli yetkazilgan xabarlarning qaydi rollback bo'ladi va `attempts`
+ham saqlanmaydi. Keyingi tikda xuddi shu qatorlar qaytadan olinadi: **talaba
+xabarni har tikda qayta oladi**, qator hech qachon `FAILED` bo'lmaydi.
+Endi qatorlar BITTADAN olinadi va har biri alohida commit qilinadi.
+
+**2. Zaharli qator butun navbatni bloklardi.** `_deliver` ning birinchi amali
+`t(template_key, **payload)`, u esa `str.format` chaqiradi: shablonda
+`{company}` bor-u payload'da yo'q bo'lsa `KeyError`. Tsiklda `try/except`
+yo'q edi, ya'ni istisno tashqariga chiqib commitni bajarilmas qilardi va
+zaharli qator `created_at` bo'yicha HAR SAFAR birinchi bo'lib olinardi —
+bitta nosoz qator tufayli **hech kim hech qanday xabar olmasdi**. Endi har
+qator `try/except` ichida, xato qatorga yoziladi.
+
+**3. Celery vaqt limiti.** `_TIME_BUDGET_SECONDS = 180` — task
+`task_soft_time_limit` (240s) dan oldin O'ZI to'xtaydi.
+
+### Telegram bog'lanmagan holat: xato emas, kanal yo'qligi
+
+`OutboxStatus.SKIPPED` aynan shu uchun yaratilgan, lekin drenaj undan
+foydalanmasdi: `telegram_id` yo'qligi oddiy provayder xatosi kabi 6 marta
+qayta urinilib ~31 daqiqadan keyin `FAILED` bo'lardi. Monitoringda "provayder
+ishlamadi" bilan "kanal mavjud emas" aralashardi.
+
+Endi qoida BITTA joyda — `_unavailable_channel(row, user)`. U ikki holatni
+ham qoplaydi (PLATFORM va bog'lanmagan Telegram) va `attempts` ni
+OSHIRMAYDI: `attempts` HAQIQIY yuborish urinishlarini sanaydi. Ilgari PLATFORM
+`attempts=0` bilan skip bo'lardi, Telegram esa `attempts` ni oshirardi — bir
+xil hodisa, ikki xil hisob.
+
+### Qo'lda natija qaydi
+
+`applications` da natija ustunlari 0005 dan beri BOR edi (`started_on`,
+`started_company_id`, `started_position`, `outcome_source`,
+`outcome_recorded_by/at`) — lekin **yozadigan kod yo'q edi**, ya'ni
+`INTERVIEW`/`OFFERED`/`STARTED` holatlariga hech qanday yo'l bilan yetib
+borilmasdi. Pipeline ekrani `STARTED` ustunini ko'rsatardi, u ustunga
+o'tkazish tugmasi esa yo'q edi.
+
+`candidacy_service` qo'shildi va u ikki narsani birlashtiradi:
+
+- **Ruxsat etilgan o'tishlar jadvali** (`NORMAL`). Ilgari ketma-ketlik
+  hech qayerda yozilmagan edi: uchta o'tish uchta funksiyada uchta boshqa
+  shaklda tekshirilardi, to'rtinchi joy (`job_service.apply`) esa hech narsa
+  tekshirmasdi — `DECLINED` dan `SHARED` ga o'tib ketish mumkin edi.
+- **Bosqich o'tkazib yuborish** taqiqlanmaydi (korxona to'g'ridan-to'g'ri ish
+  taklif qilishi mumkin), lekin **sabab majburiy** va auditga
+  `skipped_stage: true` yoziladi (reja §8).
+
+`STARTED` uchun korxona, lavozim va sana MAJBURIY. Kelajakdagi sana rad
+etiladi — "boshlaydi" va "boshladi" boshqa narsalar. Yakunlangan nomzodlik
+o'zgartirilmaydi (409), aks holda "talaba rad etdi" dan keyin xodim uni
+qaytarib qo'yishi mumkin bo'lardi.
+
+**IDEMPOTENT:** bir xil holat qayta yuborilsa yangi `status_event` yozilmaydi
+(reja §9 qabul mezoni) — aks holda "necha marta suhbatga chaqirildi" hisoboti
+xodim tugmani ikki marta bosgani uchun yolg'on chiqardi.
+
+### Ish boshlash → bandlik holati snapshot'i
+
+`SurveySource.PLACEMENT` enumi "STARTED nomzodlikdan avtomatik" deb izohlangan
+edi, lekin chaqiruvchi kod yo'q edi. Natijada ish boshlagan talaba
+so'rovnomasida `SEEKING` bo'lib qolardi va **xodim uni yangi ro'yxatlarga
+qo'shib yurardi**. Endi `STARTED` qaydi `EmploymentSurvey(status=EMPLOYED,
+source=PLACEMENT, recorded_by=<xodim>)` yozadi — reja §12 dagi "o'zi bildirgan
+/ markaz tasdiqlagan" ajratmasi shu bilan ta'minlanadi.
+
+Smoke testda tasdiqlandi: qayddan keyin talaba `SEEKING` qidiruvidan chiqib
+`EMPLOYED` qidiruviga o'tdi.
+
+### Migratsiya 0007 — natija butunligi
+
+`applications` jadvalida **birorta CHECK yo'q** edi. Uchtasi qo'shildi:
+
+- `ck_applications_shared_needs_time` — taqdim etilgan nomzodlikda vaqt
+  bo'lishi shart. `candidate_lists` da ekvivalenti bor edi, `applications` da
+  yo'q — va aynan shu sababli quyidagi nuqson jimgina o'tib ketgan.
+- `ck_applications_started_needs_details` — yarim to'ldirilgan "ish boshladi"
+  qatori hisobotda son bo'lib turadi-yu, korxona kesimida ko'rsatilmaydi.
+- `ck_applications_outcome_source` — `STAFF`/`STUDENT`/`EMPLOYER`. Ustun
+  `VARCHAR(20)` bo'lib qoladi (PG enum emas: Bosqich 6 da `EMPLOYER` havolasi
+  qiymat qo'shadi va har safar `ALTER TYPE` yozishdan CHECK arzon).
+
+Backfill CHECKdan OLDIN: mavjud nomuvofiq qatorlar tuzatiladi, aks holda
+`ADD CONSTRAINT` yiqilib migratsiya yarim yo'lda to'xtardi. To'ldirib
+bo'lmaydigan `STARTED` qatorlar `OFFERED` ga qaytariladi va sabab ustunga
+yoziladi — "taklif berilgan" fakti saqlanadi, tasdiqlanmagan "boshladi"
+da'vosi olib tashlanadi.
+
+Cheklovlar ORM `__table_args__` da ham e'lon qilindi: 0006 dagi dars —
+e'lon qilinmagan cheklovni `alembic --autogenerate` "ortiqcha" deb o'chirishni
+taklif qiladi.
+
+### Sanoq topgan boshqa nuqsonlar (hammasi tuzatildi)
+
+| Nuqson | Oqibati |
+|---|---|
+| `share()` `applications.shared_at` ni YOZMASDI | Holat `SHARED`, vaqt `NULL`. `idx_applications_shared` indeksi shu ustunga qurilgan, 0005 eski qatorlarga backfill qilgan, kuzatuv (reja §11) shundan boshlanadi — ya'ni "taqdim etilgan nomzodlar" hisoboti YANGI qatorlarni umuman ko'rmasdi |
+| Dosye `ai_shortlisted_at` ni yetarli deb bilardi | AI saralagan, lekin talabaga hech narsa aytilmagan `INTERNAL` nomzod PDF'ga tushardi. Korxona doirasidagi roziligi bor talaba BOSHQA vakansiya bo'yicha ham eksport qilinardi, va eksport `status_event` yozmaydi, xabar yubormaydi — ya'ni ma'lumot korxonaga ketardi-yu, tizimda izi ham, talabada xabari ham bo'lmasdi. Endi dosye = TAQDIM ETILGAN ro'yxatning rasmiy ko'rinishi |
+| `status_reason` ustuni hech qachon yozilmasdi | "Nega rad etildi" savoliga javob ustunda emas, boshqa jadvalda edi; kartochka uni o'qisa har doim bo'sh chiqardi |
+| `NotificationChannel` izohi "PLATFORM har doim ishlaydi" deb yozardi | KODGA TESKARI. Shunga ishongan dasturchi zaxira kanal sifatida PLATFORM ishlatardi va xabar jimgina tashlanardi |
+| `ambiguous` faqat YOZILARDI, o'qilmasdi (**mening bir soat oldingi kodim**) | `delivery.py` izohi "operator `last_error` da ko'radi" deb da'vo qilardi, lekin pochta yo'lida matn "SMTP: Connection reset" bo'lib oddiy yetkazilmaslikdan farq qilmasdi. Endi `NOANIQ (dublikat bo'lishi mumkin)` prefiksi matnga qo'shiladi |
+| Botda rozilik ogohlantirishi YO'Q edi | Spec (qaror Y) "botda ham ko'rsatiladi" deb da'vo qilardi. Bot — birlamchi kanal, ya'ni web'ga kirmagan talaba "bekor qilsam yuklab olingan nusxa qaytarib olinmaydi" ogohlantirishini umuman ko'rmasdi, keyin esa "o'chirildi" deb o'ylardi. Yuridik nizoda `text_version="v1"` uning ko'rganini tasdiqlagan bo'lardi |
+| UI "Rozilik so'raldi: 10 ta" deb YETKAZILGANINI tasdiqlardi | O'sha paytda qatorlar hali `PENDING`. Matn "navbatga qo'yildi" ga o'zgartirildi va fon yetkazishi haqida eslatma qo'shildi |
+| Talabaga XOM enum ko'rsatilardi ("SHARED") | Talaba buni "korxona ko'rdi" deb tushunishi mumkin — aslida faqat yuborilgan. Reja §9 aynan shu aralashtirishni taqiqlaydi. 11 holat × 3 til, web va botda |
+| `outcome_source` izohi kichik harfda yozilgan edi | "staff" va "STAFF" ikki xil qiymat bo'lib, reja §12 ajratmasi buzilardi |
+
+### Tekshiruv
+
+| Tekshiruv | Natija |
+|---|---|
+| `compileall` / `ruff` / ruxsat matritsasi | ✅ `EXIT=0` |
+| `alembic upgrade head` | ✅ `0007 (head)`, downgrade→upgrade aylanishi ham |
+| `pytest -q` | ✅ **166 passed** (150 + 16 yangi) |
+| OpenAPI | ✅ 66 yo'l |
+| seed | ✅ |
+| student / admin build | ✅ |
+| til kalitlari | ✅ admin 182×3, student 132×3, backend 130×3 |
+
+`tests/test_m15.py` (15 test): `SendResult.__bool__` xatoda yolg'on bo'lishi;
+`message_id` o'qilishi; Telegramning haqiqiy `description` saqlanishi; timeout
+`ambiguous` deb belgilanishi; o'qilmaydigan 200 javob YUBORILGAN deb
+hisoblanishi (aks holda dublikat); drenaj `provider_message_id` ni yozishi;
+xato matni saqlanib qator retry'ga tushishi; Telegram bog'lanmagan holat
+`attempts` ni sarflamasdan `SKIPPED` bo'lishi; noaniqlik `last_error` da
+ko'rinishi; oddiy o'tish va IDEMPOTENTLIK; bosqich o'tkazishda sabab
+majburiyligi; `STARTED` uchun uch maydon va kelajak sanasi rad etilishi;
+`PLACEMENT` snapshot yaratilishi; yakunlangan nomzodlik qayta ochilmasligi;
+DB CHECK xom SQL bilan yozilgan yarim `STARTED` qatorni to'sishi.
+
+Uchidan-uchiga HTTP smoke (10 tekshiruv, hammasi o'tdi):
+
+```
+3) bosqich o'tkazib + maydonsiz: 422 -> "SABAB majburiy"
+5) ish boshlash: 200 -> STARTED | Backend muhandis | manba=EMPLOYER
+6) yakunlangandan keyin: 409
+7) SEEKING qidiruvda: []   EMPLOYED qidiruvda: ['Kamola Tursunova']
+9) hodisalar: [('SHARED','INTERVIEW','-'), ('INTERVIEW','OFFERED','sabab'), ('OFFERED','STARTED','-')]
+10) so'rovnomalar: [('SEEKING','REGISTRATION'), ('EMPLOYED','PLACEMENT','O5 Korxona')]
+```
+
+### Qolgan ish
+
+- **`PLATFORM` kanali** — reja §9 uni talab qiladi, spec (qaror S) esa ataylab
+  doiradan chiqargan. Bu **bilib qabul qilingan qarz**: yoki in-app
+  bildirishnoma o'quvchisi qo'shiladi, yoki qaror S reja bilan kelishtiriladi.
+  Hozircha kod izohlari ikkalasini ham aniq yozadi.
+- **Outbox holatini ko'rsatadigan ekran yo'q.** `FAILED`/`SKIPPED` qatorlarni
+  faqat worker logida ko'rish mumkin, ya'ni xodim "xabar yetmadi" ni bilmaydi.
+  Reja §13 (Bosqich 9) "muvaffaqiyatsiz xabarlar ko'rinishi" deb shuni
+  talab qiladi — Bosqich 5 doirasidan tashqarida, lekin UI matnlari endi
+  "navbatga qo'yildi" deb HALOL yozadi.
+- **`followup_tasks`** — reja §11, ya'ni **Bosqich 7**. Model to'liq, lekin
+  o'lik: servis, worker, bot callback va interval sozlamalari yo'q. Oldingi
+  hisobotda buni Bosqich 4/5 qoldig'i deb yozganman — **xato**, u Bosqich 7.
+  Sanoq shuni ham topdi: `FollowUpStage.OFFER/START` va
+  `CandidacyStatus.OFFERED/STARTED` bir xil bosqichni IKKI XIL nom bilan
+  ataydi (`'OFFER'` vs `'OFFERED'`), ya'ni `CandidacyStatus(task.stage.value)`
+  `ValueError` beradi — Bosqich 7 da aniq xaritalash yozilishi kerak.
+- Kuzatuv savoli tugmali bo'lishi kerak, lekin `NotificationOutbox` da
+  `reply_markup` maydoni yo'q — Bosqich 7 da outbox kengaytiriladi yoki
+  kuzatuv uni chetlab o'tadi (chetlab o'tsa reja §9 kafolatlari yo'qoladi).
+
+---
+
+## Bosqich 6 — korxona uchun maxsus havola (2026-09-20)
+
+Reja §10. Jadvallar (`employer_access_links`, `employer_access_logs`) 0005 da
+tayyor edi va yaxshi loyihalangan — token xeshi, prefiks, muddat, bekor
+qilish, rotatsiya zanjiri va **bloklangan urinishlarni ham yozadigan**
+append-only jurnal. Migratsiya kerak bo'lmadi.
+
+### Asosiy qoida: parolsiz ≠ tekshiruvsiz
+
+Korxona uchun akkaunt tizimi birinchi relizga kirmaydi (reja §3), kirish
+kaliti — havoladagi token. Butun modul shu farq ustiga qurilgan: **har bir
+amal** (ko'rish, yuklab olish, qiziqish bildirish) to'rt narsani QAYTADAN
+tekshiradi:
+
+1. havola (mavjud, muddati o'tmagan, bekor qilinmagan);
+2. nomzodning ro'yxatdagi a'zoligi (olib tashlanmagan);
+3. nomzodlikning TAQDIM ETILGAN holati;
+4. talabaning **HOZIRGI** roziligi.
+
+Uchtasi (a'zolik + holat + rozilik) `candidate_access()` da — bitta joyda.
+Ilgari uni uchta yo'lga alohida yozib qo'yganimda to'rtinchi yo'l
+qo'shilganda biri unutilishi aniq edi.
+
+### Presigned URL RAD ETILDI
+
+MinIO `presigned_get_url` beradi va bu oson yo'l bo'lardi. Lekin bir marta
+berilgan presigned havola **rozilik bekor qilingandan keyin ham** 15 daqiqa
+ishlab turadi — bu reja §10 ning "har amal joriy rozilikni qayta tekshirsin"
+talabini buzadi, va "fayllar public storage orqali chetlab o'tilmasin"
+bandiga ham to'g'ri kelmaydi. Shuning uchun hujjat **ilova orqali oqib
+o'tadi**: `Cache-Control: no-store` va `Content-Disposition: attachment`.
+
+### Hujjatlar: birinchi relizda ochilmaydi va bu ATAYLAB
+
+Reja §10: "Birinchi relizda roziliksiz asl CV'ni ochma". v1 rozilik matni
+faqat profil maydonlarini qoplaydi (`DEFAULT_ALLOWED_FIELDS`), ya'ni
+`allowed_document_ids` odatda **bo'sh** bo'ladi va hujjat ro'yxati bo'sh
+chiqadi. Mexanizm esa tirik va sinalgan: rozilikka hujjat ID'si yozilsa
+ochiladi.
+
+Hujjat uchun uchta shart: rozilikda **aniq sanab o'tilgan**, AYNAN shu
+talabaga tegishli, va **xodim tasdiqlagan** (`status = AI_VERIFIED` VA
+`verified_by IS NOT NULL`). Oxirgisi qat'iyroq: AI avtomatik tasdiqlaganda
+`verified_by` bo'sh qoladi, qaror I esa korxonaga faqat xodim tasdiqlagan
+ma'lumot borishini talab qiladi.
+
+Korxonaga sabab AYTILMAYDI — hammasi bir xil 404. Aniq sabab faqat jurnalda
+(`document_not_in_consent`, `document_not_staff_verified`,
+`document_belongs_to_another_student`, `not_a_member`, ...), ya'ni markaz
+ko'radi, korxona esa qaysi tekshiruv ishlaganini bilmaydi.
+
+### Token
+
+`secrets.token_urlsafe(32)` — 256 bit. Bazada faqat SHA-256 xeshi; xom token
+**faqat yaratish/rotatsiya javobida**, bir marta. Auditga havola ID'si va
+12-belgili prefiks yoziladi, token XOM KO'RINISHDA YOZILMAYDI (reja §10).
+Admin UI bu blokni ataylab ko'zga tashlanadigan qilib ko'rsatadi: "hozir
+nusxa oling, qayta ko'rsatilmaydi".
+
+Faol havolalar soni cheklangan (`EMPLOYER_LINK_MAX_ACTIVE = 3`) — cheksiz
+bo'lsa rotatsiyaning ma'nosi qolmaydi, eskilari ham ishlab turardi.
+
+Muddati o'tgan/bekor qilingan havola uchun **410**, mavjud bo'lmagani uchun
+**404**. Farqdan xavf yo'q: tokenni ko'rgan odam uni allaqachon biladi, ya'ni
+"bu token bir vaqtda ishlagan" degan ma'lumot unga yangilik emas. Buning
+o'rniga korxona nima qilishini aniq biladi — yangi havola so'rash.
+
+### Korxona sahifasi: HTML, yangi bog'liqliksiz
+
+Uchinchi Vite ilovasi bitta sahifa uchun ortiqcha, Jinja2 ham bitta sahifa
+uchun yangi bog'liqlik. Sahifa `html.escape` bilan qo'lda yozilgan — dosye
+PDF'idagi bilan bir xil naqsh, va u YAGONA himoya bo'lgani uchun test bilan
+qulflangan: korxona nomiga `<img src=x onerror=...>`, talaba ismiga
+`<script>` yozib tekshirildi.
+
+Kontent muzokarasi: brauzer `text/html` so'raydi → sahifa; `*/*` (curl,
+testlar) → JSON. Standart javob mashina o'qiydigan bo'lib qoladi.
+
+Sahifada `X-Robots-Tag: noindex, nofollow` va `Cache-Control: no-store` —
+havola ortidagi ma'lumot PII.
+
+### Noto'g'ri talqinning oldi olindi
+
+Reja §10 ikki narsani aniq ogohlantiradi va ikkisi ham **majburiy maydon**
+qilib qo'yilgan:
+
+- `EmployerViewOut.disclaimer` — javobdan olib tashlab bo'lmaydi. Matn:
+  havola KIRISH KALITI, korxonani **autentifikatsiya qilmaydi**; jurnal
+  havola ochilganini qayd etadi, aniq shaxsning ko'rganini tasdiqlamaydi.
+- Admin UI jurnal ustida aynan shu matnni ko'rsatadi — hisobot yozadigan
+  odam "falonchi HR ko'rdi" deb talqin qilmasligi uchun.
+
+Qiziqish bildirish **holatni o'zgartirmaydi**: nomzodlik bosqichini faqat
+xodim qo'lda qayd etadi (reja §9). Qiziqish — signal, qaror emas; aks holda
+tashqi tomon tizimning biznes holatini boshqarib ketardi. Ro'yxat egasiga
+outbox orqali xabar ketadi, `dedup_key` esa takroriy bosishda yangi xabar
+yaratmaydi.
+
+### Yo'l-yo'lakay tuzatilgan narsalar
+
+- **`MissingGreenlet` (8 test)**: `resolve()` da ro'yxatning korxona va
+  vakansiya munosabatlari, `visible_candidates()` da talabaning yo'nalish va
+  ko'nikmalari eager yuklanmagan edi. Sessiya `expire_on_commit=False` bilan
+  ishlaydi, ya'ni commit aybdor emas — faqat eager load yetishmagan.
+- **Smoke skriptimda soxta ijobiy**: "xom token javobda bormi" tekshiruvi
+  `"token" in k` deb yozilgan va `token_prefix` kalitiga mos kelib "bor"
+  degan. Endi test aniq: `"token" not in rows[0]` va `token not in str(rows)`.
+- **Docker compose override**: hostdagi 6379 portni ISH loyihasining
+  `savdochi_redis` konteyneri band qilgan. `ports: []` yetmaydi — compose
+  ro'yxatlarni QO'SHIB birlashtiradi; `ports: !override []` kerak. Ish
+  konteyneriga tegilmadi.
+
+### Tekshiruv
+
+| Tekshiruv | Natija |
+|---|---|
+| `compileall` / `ruff` / ruxsat matritsasi | ✅ `EXIT=0` |
+| `pytest -q` | ✅ **185 passed** (166 + 19 yangi) |
+| OpenAPI | ✅ 73 yo'l (66 → 73) |
+| student / admin build | ✅ |
+| til kalitlari | ✅ admin 195×3, student 132×3, backend 133×3 |
+
+`tests/test_m16.py` (19 test) — reja §10 qabul mezonining har bir bandi:
+muddati o'tgan havola (410 + jurnal), bekor qilingan havola (410 + jurnal),
+noma'lum token (404), rotatsiya eskisini o'ldirishi, **roziligi bekor
+qilingan nomzod ro'yxatdan tushishi**, olib tashlangan a'zo ko'rinmasligi,
+`CONSENTED` (taqdim etilmagan) nomzod ko'rinmasligi, **tasdiqlanmagan fayl
+bloklanishi**, rozilikda yo'q hujjat bloklanishi, **document ID almashtirish**
+bloklanishi (boshqa talabaning hujjati rozilikka yozilgan bo'lsa ham),
+**boshqa ro'yxat nomzodi** bloklanishi, xom token bazada/auditda/javobda
+bo'lmasligi, faol havola chegarasi, taqdim etilmagan ro'yxatga havola
+berilmasligi, talaba havolani boshqara olmasligi, qiziqish qayd etilishi va
+takroriy bosishda yangi xabar yaratilmasligi, HTML escaping, JSON standart
+bo'lib qolishi.
+
+Uchidan-uchiga smoke (9 tekshiruv):
+
+```
+1) havola: 201 token uzunligi=43 prefiks=Czsfgc_XIjlm
+3) korxona JSON: nomzod=1, hujjatlar=[] (v1 rozilik hujjatni qoplamaydi)
+4) korxona HTML: 200 text/html cache=no-store
+6) jurnal: [('INTEREST','ok'), ('VIEW','ok'), ('VIEW','ok')]
+7) rozilik bekor qilingach: nomzod=0
+8) rotatsiya: eski havola 410, yangi 200
+```
+
+### Qolgan ish (Bosqich 6)
+
+- **Tezlikni cheklash yo'q.** Token 256 bit, ya'ni topib olish amalda
+  mumkin emas, lekin qo'lga tushgan havola bo'yicha cheksiz so'rov yuborish
+  mumkin. Reja §10 buni talab qilmaydi; reja §13 (Bosqich 9,
+  "operatsion mustahkamlash") doirasiga kiradi.
+- **CV ichidagi kontaktlar** uchun haqiqiy redaksiya yo'q. Hozir hujjat
+  umuman ochilmaydi (v1 rozilik qoplamaydi), ya'ni reja §10 talabi
+  buzilmaydi. Hujjat ulashish yoqilganda redaksiya YOKI hujjat darajasidagi
+  alohida rozilik matni kerak bo'ladi.
+- Korxona sahifasi faqat o'zbek tilida (`Accept-Language` faqat ogohlantirish
+  matniga ta'sir qiladi). Maydon yorliqlari kodda o'zbekcha.
+
+---
+
+## Bosqich 8 — hisobotlar va eksport (2026-09-20)
+
+Reja §12. Beshta hisobot oilasi + noyob sanoq + CSV eksport. Migratsiya
+kerak bo'lmadi — barcha ma'lumot mavjud jadvallarda.
+
+### Eng muhim qaror: konversiya manbai — `status_events`, joriy holat EMAS
+
+Joriy holatni tartib bo'yicha solishtirish oson yo'l bo'lardi: "holati
+`OFFERED` bo'lsa, demak `INTERVIEW` dan o'tgan". Lekin Bosqich 5 da bosqichni
+**o'tkazib yuborish** joriy qilingan (korxona suhbatsiz taklif qilishi
+mumkin, sabab majburiy). Ya'ni `OFFERED` nomzodda suhbat **bo'lmagan** bo'lishi
+mumkin, va tartib bo'yicha sanoq suhbat konversiyasini SOXTA oshirardi.
+
+Endi har bosqich `status_events` da o'sha `new_status` bilan yozuv
+BORLIGIGA qarab sanaladi. Test buni aniq qulflaydi: namunadagi 6-nomzod
+suhbatsiz taklif olgan va `INTERVIEW` sanog'iga KIRMAYDI.
+
+**Qolgan chegara, javobda ochiq yozilgan:** 0005 migratsiyasi eski
+nomzodliklar uchun `status_events` yozmagan (jadval shu migratsiyada
+yaratilgan). Ular "taklif qilingan, keyingi bosqichga yetmagan" bo'lib
+ko'rinadi. `caveat` maydoni buni aytadi.
+
+### Ikkinchi qaror: KOGORTA usuli
+
+Konversiya denominatori — shu oraliqda **taklif qilingan** nomzodliklar
+(`invited_at`). Keyingi bosqichlar AYNAN SHU to'plam bo'yicha sanaladi,
+sanadan qat'i nazar.
+
+Muqobil usul ("har bosqichni o'z sanasi bilan sanash") foizlarni ma'nosiz
+qilardi: yanvarda taklif qilingan 100 kishi va martda ishni boshlagan 5 kishi
+BOSHQA odamlar — ularning nisbati konversiya emas. Reja §12 qabul mezoni
+("o'n nomzoddan ikki talaba ish boshlagan namunada natija ikki") ham kogorta
+usuliga mos.
+
+`INTERNAL` nomzodliklar kogortada YO'Q: `invited_at` bo'sh, ya'ni talabaga
+hech narsa aytilmagan (reja §8 — ichki tayyorlash jim).
+
+### Uchinchi qaror: tushuntirish PAYLOADDA, hujjatda emas
+
+Reja §12: "Sana filtrida qaysi hodisa sanasi ishlatilishini va foizlar
+denominatorini hujjatlashtir." Har javob `date_field` va `denominator`
+maydonlarini QAYTARADI, admin UI ularni har hisobot ostida ko'rsatadi, va
+CSV faylning boshida ikki ustunli metama'lumot qatorlari turadi.
+
+Sabab: sonlarni ko'rgan odam hujjatni o'qimaydi. Fayl esa dashboarddan
+ajralib, pochta orqali sayohat qiladi — tushuntirish u bilan birga ketishi
+kerak.
+
+**Korxonalar hisobotida har ustun O'Z sanasini ishlatadi** va bu ham javobda
+yozilgan: martda taqdim etilgan nomzod may oyida ishni boshlashi mumkin,
+bitta sana bilan filtrlasak "may hisobotida ish boshlagan 0" chiqardi.
+Shuning uchun `denominator` matni ustunlarni foiz sifatida solishtirmaslikni
+ANIQ aytadi.
+
+### To'rtinchi qaror: bo'sh denominator `null`, 0 EMAS
+
+Nol denominatorli foiz aniqlanmagan. `0%` deb ko'rsatish "konversiya nol"
+degan YOLG'ON o'qiladi — aslida o'lchash uchun ma'lumot yo'q. UI `—`
+ko'rsatadi. `_pct(5, 0) is None` alohida test bilan qulflangan.
+
+### Noyob sanoq (reja §12 qabul mezoni)
+
+Uchta o'lcham ALOHIDA qaytadi va ularning bir xil emasligi `denominator`
+matnida yozilgan:
+
+| O'lcham | Ma'nosi |
+|---|---|
+| `list_memberships` | ro'yxat a'zoliklari (bir talaba bir necha ro'yxatda) |
+| `unique_students_in_lists` | NOYOB talaba |
+| `candidacies` | nomzodliklar |
+| `unique_students_invited` | noyob taklif qilingan talaba |
+| `start_events` | ish boshlash hodisalari |
+| `unique_students_started` | noyob ish boshlagan talaba |
+
+Test: bir talaba ikki ro'yxatda → `list_memberships = 2`,
+`unique_students_in_lists = 1`.
+
+### Manba ajratmasi (reja §12)
+
+Bandlik hisobotida `employed_confirmed` (markaz tasdiqlagan,
+`SurveySource.PLACEMENT` — Bosqich 5 da qo'shilgan snapshot) va
+`employed_self_reported` (talabaning o'zi bildirgani, TEKSHIRILMAGAN)
+alohida ustunlar. Ikkisi bir xil ishonchga ega emas va hisobotda
+aralashmasligi kerak.
+
+Bu hisobotda **sana filtri YO'Q** va bu ataylab: u HOLAT kesimi ("hozir
+nechta talaba band"), hodisa oqimi emas. `date_field: null` qaytadi va UI
+"sana filtri yo'q (holat kesimi)" deb yozadi.
+
+### Eksport
+
+CSV (UTF-8 **BOM** bilan — busiz Excel o'zbek/kirill harflarini buzadi).
+Sonlar aynan dashboard endpointlaridan olinadi — eksport uchun alohida SQL
+yozilmadi, aks holda ikkisi jimgina bir-biridan uzoqlashardi (reja §12
+qabul mezoni: "eksport dashboard bilan mos"). Test CSV va JSON sonlarini
+bayt-baytiga solishtiradi.
+
+Ruxsat: eksport va dashboard **bir xil** bog'liqlikni (`ReportReader` =
+`REPORT_READ`) ishlatadi. Alohida "eksport ruxsati" kiritilsa matritsa ikki
+joyda yashardi. Test talabaning ikkalasidan ham 403 olishini tekshiradi,
+rahbar (`DEPARTMENT_HEAD`) esa ikkalasini oladi.
+
+**PII CHIQMAYDI:** hisobotlar agregat sonlar va guruh nomlaridan iborat —
+chiqadigan shaxsiy ma'lumot yo'q. Nomzodlar ro'yxati kerak bo'lsa alohida,
+`CANDIDATE_READ` bilan qo'riqlangan yo'l bor.
+
+**ponytail:** `.xlsx` uchun yangi bog'liqlik (openpyxl) qo'shilmadi — CSV
+Excelda ochiladi va bitta jadval uchun yetarli. Ko'p varaqli formatli kitob
+kerak bo'lsa o'sha paytda qo'shiladi.
+
+### Smoke testda topilgan SQL xatosi (testlar tutmagan)
+
+`GROUP BY coalesce(username, email, '—')` PostgreSQL'da yiqiladi:
+
+```
+column "users.username" must appear in the GROUP BY clause
+```
+
+Sabab nozik — asyncpg `SELECT` va `GROUP BY` dagi `'—'` literalini IKKI
+ALOHIDA bind parametr ($1 va $2) qiladi, PostgreSQL esa ularni boshqa-boshqa
+ifoda deb ko'radi. Yechim: guruhlash XOM USTUNLAR bo'yicha, yorliqni Python
+tomonida yasash.
+
+**Nega testlar tutmadi:** `requests` va `staff` hisobotlari uchun test
+yozmagandim — 11 test o'tgan, ikki endpoint esa hech qachon chaqirilmagan.
+Smoke test ularni chaqirdi va darhol yiqildi. Endi ikkalasi ham testda
+(13 test).
+
+### Tekshiruv
+
+| Tekshiruv | Natija |
+|---|---|
+| `compileall` / `ruff` / ruxsat matritsasi | ✅ `EXIT=0` |
+| `alembic current` | ✅ `0007 (head)` |
+| `pytest -q` | ✅ **198 passed** (185 + 13 yangi) |
+| OpenAPI | ✅ 80 yo'l (73 → 80) |
+| student / admin build | ✅ |
+| til kalitlari | ✅ admin 250×3, student 132×3, backend 133×3 |
+
+`tests/test_m17.py` (13 test): **10 nomzoddan 2 tasi ish boshlagan → natija
+2** (reja mezoni), o'tkazib yuborilgan bosqich "bo'lgan" deb sanalmasligi,
+**bir talaba ikki ro'yxatda → noyob talaba 1** (reja mezoni), **CSV
+dashboard bilan bayt-baytiga mos** (reja mezoni), bo'sh denominator `null`
+qaytarishi, `_pct` yordamchisi, manba ajratmasi (tasdiqlangan 2 / o'zi
+bildirgan 1), korxonalar hisoboti (so'rov/o'rin/yuborilgan/boshlagan),
+eksport ruxsati UI bilan bir xil bo'lishi, noma'lum CSV nomi 404 + mavjudlar
+ro'yxati, `date_to` KIRISHI, egasiz ariza alohida ko'rinishi, xodim
+ko'rsatkichlari (bajarish 33.3%, kechikkan 1).
+
+### Yo'l-yo'lakay
+
+Dev bazadan yana orfan qatorlar tozalandi: yarim yo'lda to'xtagan smoke
+skriptlaridan 3 talaba, 4 vakansiya, 3 korxona va 1 xodim. Ular hisobot
+sonlarini buzardi (`no_survey` sanog'i, phantom korxonalar). Endi baza aynan
+seed holatida (3 talaba, 6 foydalanuvchi, 0 vakansiya).
+
+Shu tozalash yo'lida bitta narsa TASDIQLANDI: qoldiq korxonalar bugungi sana
+bilan yaratilgan edi, chunki `test_m9` migratsiya testi 0005 ni qayta yuritib
+ularni `jobs.company_name` dan backfill qilgan — bo'shliq normalizatsiyasi
+bilan ("  epam   systems  " → "epam systems"). Ya'ni 0005 backfilli
+ishlayapti.
+
+### Qolgan ish (Bosqich 8)
+
+- PDF hisobot yo'q (dosye PDF bor, hisobot uchun emas). Reja §12 "Excel/PDF"
+  deydi; CSV + mavjud PDF yo'li talab mazmunini qoplaydi, lekin rektorat
+  bosma hisobot so'rasa `reportlab` bilan qo'shiladi.
+- `requests` va `unique-counts` uchun CSV yo'q (ular jadval emas, kalit/qiymat
+  ko'rinishida). Kerak bo'lsa `_CSV_SPECS` ga qo'shiladi.
+- Xodim ko'rsatkichlarida "biriktirish PAYTI" saqlanmaydi — ariza kelgan sana
+  bo'yicha filtrlanadi. Chegara `caveat` da yozilgan; aniq o'lchash kerak
+  bo'lsa `assigned_at` ustuni qo'shiladi.
+
+---
+
+## Bosqich 7 — avtomatik kuzatuv va xodim vazifalari (2026-09-20)
+
+Reja §11. `FollowUpTask` modeli 0005 dan beri to'liq, lekin **o'lik** edi:
+servis, worker, bot callback va sozlamalar yo'q. Ikki texnik to'siq va bitta
+biznes savoli bor edi — uchtasi ham hal qilindi.
+
+### To'siq 1: enum nomlari mos kelmasdi
+
+`FollowUpStage.OFFER/START` va `CandidacyStatus.OFFERED/STARTED` bir xil
+bosqichni ikki xil nom bilan ataydi, ya'ni tabiiy ko'rinadigan
+`CandidacyStatus(task.stage.value)` **`ValueError`** beradi.
+`FollowUpStage.CONTACT` va `DONE` uchun juftlik umuman yo'q.
+
+Yechim — ANIQ xaritalash (`STAGE_TO_STATUS`), va u ikkita muhim qarorni ham
+o'z ichiga oladi:
+
+| Bosqich | Nomzodlik holati | Nega |
+|---|---|---|
+| `CONTACT` | `None` | Aloqa biznes bosqichi EMAS, tekshiruv. "Korxona qo'ng'iroq qildi" degan holat yo'q va bo'lishi ham kerak emas |
+| `INTERVIEW` | `INTERVIEW` | Talaba aytdi -> `outcome_source="STUDENT"` |
+| `OFFER` | `OFFERED` | Bir xil |
+| `START` | **`None`** | `STARTED` uchun korxona, lavozim va sana SHART (0007 CHECK, qaror AG). Talaba tugmasi ularni bera olmaydi |
+
+Ya'ni **«ishni boshladim» javobi holatni o'zgartirmaydi** — xodimga vazifa
+yaratadi. Aks holda yarim to'ldirilgan `STARTED` qatori DB cheklovida
+yiqilardi, yoki (cheklov bo'lmasa) hisobotda "qayerda ishlaydi" savoliga
+javob bermaydigan son bo'lib turardi.
+
+### To'siq 2: outboxda tugma yo'q edi
+
+Kuzatuv savoli **bir martalik tokenli tugma** bilan ketishi kerak (reja
+§11), lekin `notification_outbox` da tugma uchun joy yo'q edi. Ikki yo'l bor
+edi:
+
+  (a) Kuzatuv outboxni chetlab o'tsin. Oson, lekin reja §9 ning butun
+      ishonchlilik apparatini YO'QOTADI: tranzaksion yozuv, dedup,
+      retry/backoff, `provider_message_id`. DB rollback bo'lsa xabar ketib
+      qolardi.
+  (b) Outbox kengaytirilsin — **bitta JSONB ustun** (migratsiya 0008).
+
+(b) tanlandi. Tugmalar matn KALITI bilan saqlanadi, matnning o'zi emas —
+yetkazish paytida foydalanuvchi tilida renderlanadi (`payload` bilan bir xil
+mantiq). Faqat Telegram; pochtada tugma yo'q va bu yetkazishni BUZMAYDI,
+chunki:
+
+### Pochta foydalanuvchisi uchun web yo'li
+
+Telegram bog'lanmagan talaba savolni pochtadan matn sifatida oladi. Tugma
+bo'lmasa u javob bera olmasdi — bu Bosqich 3 va 6 da tuzatgan "erishib
+bo'lmaydigan ruxsat" xatosining aynan o'zi bo'lardi.
+
+Shuning uchun `GET /followups/pending` + `POST /followups/{token}/answer`
+qo'shildi va talaba UI "Arizalarim" sahifasining ENG YUQORISIDA savollarni
+ko'rsatadi. Bot ham, web ham BIR XIL servis funksiyasini chaqiradi —
+tekshiruvlar bir joyda.
+
+### To'siq 3 (biznes): intervallar
+
+Reja 2/5/7 kunni **taklif** qiladi va "repo spetsifikatsiyasiga ko'r-ko'rona
+bog'lama" deb ogohlantiradi. Shuning uchun ular `FOLLOWUP_INTERVALS_DAYS`
+sozlamasida (`"2,5,7"`) — biznes tasdiqlagach `.env` da o'zgaradi, kod
+o'zgarmaydi. Kod bloklanmadi.
+
+Buzuq qiymat (`""`, `"a,b"`) standartga QAYTADI: bo'sh ro'yxat jim nosozlik
+berardi — kuzatuv umuman yurmasdi va buni hech kim sezmasdi. Test qulflaydi.
+
+### «Javob yo'q» va «yo'q» — BOSHQA holatlar
+
+`last_answer is None` — javob kelmagan; `False` — talaba «yo'q» dedi. Reja
+§11 ular uchun alohida rejalashtirishni talab qiladi, va uchinchi xato
+`None` ni `False` deb talqin qilish bo'lardi: "talaba javob bermadi" ni
+"korxona aloqaga chiqmadi" deb yozib qo'yish. Admin UI ham uchta holatni
+uch xil ko'rsatadi.
+
+### Bir martalik token
+
+Har savol YANGI `question_token` bilan ketadi va javob berilgach token
+**o'chiriladi**. Ya'ni:
+
+- eski tugma bosilsa token topilmaydi -> 404, bosqich O'ZGARMAYDI;
+- xodim vazifani qo'lga olgach token bekor qilinadi;
+- vazifa to'xtatilsa ham bekor qilinadi.
+
+Egalik ham tekshiriladi: boshqa talaba tokenni bilса ham javob bera olmaydi
+(404 — mavjud bo'lmagani bilan bir xil javob).
+
+### To'xtatish ilgaklari
+
+Reja §11: "Nomzodlik yopilsa yoki bekor qilinsa qolgan vazifalarni to'xtat."
+Uch joydan ulandi:
+
+- `candidacy_service.record_outcome` — terminal holatga o'tganda
+  (`STARTED` ham: maqsadga yetildi);
+- `candidate_list_service.student_respond` — talaba taklifni rad etganda;
+- `followup_service.send_question` — ikkinchi qatlam: vazifa qandaydir
+  sabab bilan to'xtatilmagan bo'lsa ham, terminal holatda savol ketmaydi.
+
+Ikki qatlam ataylab: ilgak bitta joyda unutilsa savol baribir ketmaydi.
+
+### Worker
+
+`tick-followups` beat jadvalida (`FOLLOWUP_TICK_SECONDS`, standart 1 soat).
+`notification_tasks` dagi uchta himoya bu yerda ham: vazifa-ba-vazifa
+commit, zaharli vazifa uchun `try/except` (`next_send_at` suriladi — aks
+holda navbat bloklanardi), va Celery limitidan oldin to'xtaydigan budjet.
+
+`FOR UPDATE SKIP LOCKED` — ikkinchi worker qulflangan vazifani o'tkazib
+yuboradi va xuddi shu savolni ikkinchi marta yubormaydi.
+
+Savol yuborish va YETKAZISH ajratilgan: `tick-followups` navbatga qo'yadi,
+`drain-outbox` yetkazadi. Shu bilan kuzatuv reja §9 kafolatlaridan
+foydalanadi.
+
+### Xodim navbati
+
+Limitdan keyin (yoki «ishni boshladim» javobidan keyin) vazifa xodimga
+o'tadi: mas'ul (vakansiya egasi), `due_at` (`FOLLOWUP_STAFF_DUE_DAYS`) va
+**SABAB**. Sabab majburiy — usiz xodim nima qilishini bilmaydi.
+
+Admin UI `/followups`: "faqat mening", "faqat kechikkan" filtrlari,
+sabab har qatorda, yopish uchun izoh MAJBURIY.
+
+### Tekshiruv
+
+| Tekshiruv | Natija |
+|---|---|
+| `compileall` / `ruff` / ruxsat matritsasi | ✅ `EXIT=0` |
+| `alembic` 0008 + downgrade→upgrade aylanishi | ✅ |
+| `pytest -q` | ✅ **211 passed** (198 + 13 yangi) |
+| beat jadvali | ✅ `drain-outbox` 60s, `tick-followups` 3600s — ikkisi ham ro'yxatda |
+| OpenAPI | ✅ 84 yo'l (80 → 84) |
+| student / admin build | ✅ |
+| til kalitlari | ✅ admin 268×3, student 138×3, backend 143×3 |
+
+`tests/test_m18.py` (13 test) — reja §11 qabul mezonining TO'RT bandi:
+
+- **javobsizlik:** har intervalda qayta so'raladi, `last_answer` `None`
+  qoladi, urinishlar tugagach xodimga o'tadi (mas'ul, `due_at`, sabab, va
+  token bekor qilinadi);
+- **eski callback:** ikkinchi savol yuborilgach birinchi token o'ladi; eski
+  tugma 404 beradi va bosqich O'ZGARMAYDI;
+- **parallel worker:** birinchi "worker" tranzaksiyani ochiq tutganda
+  ikkinchisi bo'sh ro'yxat oladi, xabar BITTA;
+- **terminal holatdan keyin:** `REJECTED` dan keyin vazifa to'xtaydi va
+  keyingi tikda savol ketmaydi; ikkinchi qatlam ham alohida sinaladi.
+
+Plus: idempotent boshlash, korxona/lavozim xabarda, tugmalar tokenli,
+egalik tekshiruvi, «yo'q» javobining javobsizlikdan farqi, «ha» keyingi
+bosqichni yaratishi va holatni `outcome_source="STUDENT"` bilan yozishi,
+«ishni boshladim» holatni O'ZGARTIRMASLIGI, xodim vazifasini izoh bilan
+yopishi, buzuq sozlamaning standartga qaytishi.
+
+### Test izolyatsiyasi buzildi va tuzatildi
+
+Yolg'iz 13/13 o'tgan testlar to'liq ishga tushirishda **7 ta yiqildi** —
+`share()` endi kuzatuv yaratadi, ya'ni:
+
+1. **`followup_tasks` -> `applications` RESTRICT.** To'rt testning tozalash
+   funksiyasi `DELETE FROM applications` da yiqildi. Cheklov to'g'ri
+   ishlagan (reja §5: kuzatuv tarixi nomzodlik bilan birga o'chmasin) —
+   tozalash tartibi noto'g'ri edi. To'rt faylga tuzatish kiritildi.
+2. **Hisobot testlari BUTUN jadval bo'yicha sanaydi.** Boshqa testlarning
+   "bugungi" ma'lumoti oynaga tushib sonlarni buzardi (`INVITED` 11, 10
+   emas). Yechim: hisobot testlari uchun O'ZIGA XOS tarixiy oyna
+   (2024-03), va `created_at` ham aniq belgilanadi — u avtomatik "bugun"
+   bo'lib oynadan tushib qolardi.
+3. **Worker tiki ham global.** `_tick_once` ning AGREGAT sonlari boshqa
+   testlar ma'lumotiga bog'liq edi. Tekshiruv O'Z vazifasi holati va O'Z
+   qabul qiluvchisining navbati bo'yicha qayta yozildi — izolyatsiyaga
+   bog'liq bo'lmagan yagona to'g'ri usul.
+
+### Yo'l-yo'lakay
+
+Dev bazadan yana orfan qatorlar tozalandi: RESTRICT tufayli yarim yo'lda
+to'xtagan test tozalashidan bitta to'plam va yiqilgan smoke skriptlaridan
+ikki to'plam. Baza aynan seed holatida (3 talaba, 6 foydalanuvchi, 0
+vakansiya, 0 kuzatuv vazifasi).
+
+Uchidan-uchiga smoke (12 tekshiruv):
+
+```
+1) taqdim etish: 200 {'shared': 1, 'blocked': []}
+2) kuzatuv: [('CONTACT', 0)]
+4) savol keldi: [('CONTACT', 'F7 Korxona', 'F7 muhandis')]
+5) navbatdagi xabar: [('notify.shared_with_employer', 0), ('followup.ask_contact', 2)]
+6) BOTDAN «ha»: 200
+7) ESKI token: 404
+8) bosqichlar: [('CONTACT', True), ('INTERVIEW', None)]
+9) «ishni boshladim»: flagged=True
+10) holat: SHARED started_on=None  <- STARTED BO'LMADI
+11) xodim navbati: [('START', 'Talaba ishni boshlaganini aytdi — korx...')]
+```
+
+5-satr muhim: kuzatuv savoli **2 tugma** bilan navbatga tushdi, taqdim
+etish xabari esa tugmasiz — outbox kengaytmasi ishlayapti.
+
+### Qolgan ish (Bosqich 7)
+
+- Xodim vazifasi yopilganda nomzodlik holati AVTOMATIK yozilmaydi — xodim
+  `/admin/candidacies/{id}/outcome` orqali alohida qayd etadi. Ikki amalni
+  bitta tugmaga birlashtirish qulay bo'lardi, lekin `STARTED` uchun korxona,
+  lavozim va sana kerak — ya'ni forma baribir ochiladi.
+- `FollowUpStage.DONE` ishlatilmaydi: oxirgi bosqich (`START`) javobidan
+  keyin vazifa xodimga o'tadi va `stopped_at` bilan yopiladi. Enum qiymati
+  qoldirildi (kelajakda "hammasi tugadi" holati kerak bo'lishi mumkin).
+- Kechikkan vazifalar uchun ESKALATSIYA xabari yo'q — navbatda ko'rinadi,
+  lekin xodimga eslatma ketmaydi. Reja §13 (Bosqich 9) "kechikkan vazifalar
+  ko'rinishi" bandiga tegishli.
+
+---
+
+## Bosqich 9 — AI va operatsion mustahkamlash (2026-09-20)
+
+Reja §13. Bosqichning o'ziga xosligi: bandlar bir-biriga o'xshamaydi va
+ko'pi allaqachon qurilgan narsaning **tekshirilmagan da'vosi** bo'lib
+chiqdi. Shuning uchun har band bo'yicha avval kod o'qildi.
+
+### 1. Sessiya bekor qilish — HAQIQIY xavfsizlik teshigi
+
+JWT'da `jti` ham, versiya ham yo'q edi va parol o'zgartirish faqat
+`password_hash` ni yangilardi. Ya'ni **eski tokenlar muddati tugagunicha
+ishlashда davom etardi**.
+
+Falokat sahnasi: telefon o'g'irlandi, talaba parolni o'zgartirdi va "endi
+xavfsiz" deb o'yladi. O'g'ri esa qo'lidagi token bilan profil, hujjat va
+rozilik oqimiga kirishда davom etardi.
+
+Yechim (migratsiya 0009): `users.token_version` + JWT'dagi `tv` da'vosi.
+Har so'rovda solishtiriladi; parol o'zgartirilsa yoki tiklansa versiya
+oshadi va barcha eski tokenlar darhol yaroqsiz.
+
+Nega Redis blacklist EMAS: blacklist har token uchun yozuv talab qiladi va
+Redis o'chsa tokenlar qayta tiriladi. Bitta butun son esa DB'da, parol
+o'zgarishi BILAN BIR XIL tranzaksiyada — rollback bo'lsa ikkalasi ham
+qaytadi.
+
+Uch nozik joy testda qulflangan:
+
+- **`!=`, `<` EMAS.** `<` bilan solishtirsak qo'lda yasalgan katta `tv`
+  bilan token abadiy amal qilardi.
+- **`tv` yo'q tokenlar versiya 0 da ishlaydi.** Aks holda migratsiya barcha
+  foydalanuvchini bir vaqtda tashqariga chiqarib yuborardi.
+- **Bot-service yo'lida tekshirilmaydi:** u tokenni foydalanuvchi nomidan
+  emas, BOT nomidan ko'rsatadi.
+
+**Chegara, ochiq yozilgan:** bu "bitta qurilmadan chiqish" emas — versiya
+oshirilganda foydalanuvchining BARCHA sessiyalari tugaydi. Qurilma bo'yicha
+bekor qilish har token uchun ID saqlashni talab qiladi.
+
+### 2. Keraksiz PII saqlash
+
+`parse_resume` CV'dan `emails` va `phones` ni chiqaradi va ular
+`ai_extracted_data` (JSONB) ga to'liq saqlanib, `DocumentOut` da chiqardi.
+
+Grep bilan tekshirildi: **ular butun kodda hech qayerda o'qilmaydi**. Ya'ni
+talabaning aloqa ma'lumoti rozilik doirasidan TASHQARIDA, JSONB ichida
+ikkinchi nusxa bo'lib yotardi — kelajakdagi har qanday yangi ko'rinish uni
+bilmasdan oshkor qilishi mumkin edi.
+
+Endi saqlashdan oldin tozalanadi (reja §13: "faqat minimal zarur
+ma'lumotni yubor" — saqlashga ham shu tegishli). Ko'nikmalar va ATS balli
+esa saqlanadi, chunki ular ishlatiladi.
+
+### 3. `pii_masker` docstringidagi SOXTA DA'VO
+
+Modul izohi shunday deb yozardi:
+
+> "scrub_text — CV matni Gemini'ga yuborilishidan oldin email/telefon/
+> passport kabi naqshlarni redaktsiya qiladi."
+
+Aslida `scrub_text` **hech qayerda** CV yo'liga qo'llanilmaydi — yagona
+chaqiruvchi `mask_student_profile` (talabaning `bio` si). `parse_resume`
+CV'ni FAYL sifatida modelga beradi va boshqacha bo'lishi ham mumkin emas:
+parsing vazifasining o'zi hujjatni o'qish.
+
+Izoh to'g'rilandi va hujjat/sertifikat uchun HAQIQIY siyosat yozildi
+(reja §13 "siyosatini aniq qil"): fayl o'z holicha ketadi, tizim modelga
+"bu talabaning ismi X" deb AYTMAYDI (ism mosligi bazada solishtiriladi),
+talabaning boshqa ma'lumotlari promptga umuman kirmaydi, va model chiqargan
+aloqa ma'lumotlari saqlanmaydi.
+
+### 4. Uchta mezon ALOHIDA
+
+`decide_document_status` uchtasini allaqachon alohida KIRISH sifatida
+oladi (`confidence`, `name_ok`, `tampered`) — bu yaxshi dizayn edi. Lekin
+natija bitta status + bitta sabab matniga yig'ilardi: ism mos kelmagan
+hujjatda tekshiruvchi ATS ballini KO'RMASDI.
+
+Endi uchtasi `ai_extracted_data["_criteria"]` da va `DocumentOut.criteria`
+da ko'rinadi. Migratsiya yozilmadi — mezonlar ro'yxati kelajakda o'sishi
+mumkin va har safar ustun qo'shish qimmat.
+
+Bitta nozik qaror: **CV'da `person_match` — `None`** ("tekshirilmadi"),
+`False` emas. CV'ni talabaning o'zi yuklaydi va undagi ism har xil
+yozilishi mumkin; `False` yozsak hisobotda "shaxsga tegishli emas" degan
+yolg'on signal bo'lardi. Sertifikatda esa moslik MUHIM — u boshqa odamning
+hujjati bo'lishi mumkin.
+
+### 5. Karyera chati izolyatsiyasi
+
+Reja §13 talab qiladi, va server allaqachon chatga hech qanday DB
+ma'lumoti qo'shmaydi — kontekst faqat mijozdan keladi. Lekin **testi yo'q
+edi**. Endi bor: kelajakda kimdir "foydali bo'lsin" deb profil yoki ichki
+izohni promptga qo'shsa, test yiqiladi.
+
+### 6. Operatsion ko'rinish
+
+Eng ko'p zarar keltirishi mumkin bo'lgan bo'shliq: `notification_outbox` da
+`FAILED` va `SKIPPED` qatorlar to'planardi, lekin ularni KO'RSATADIGAN
+hech narsa yo'q edi — faqat worker logi.
+
+Sahna: xodim panelda "Rozilik so'raldi: 10 ta" deb ko'radi. Telegram tokeni
+muddati o'tgan. 10 qator ~1 soatda `FAILED` bo'ladi. Hech kim ko'rmaydi.
+Xodim bir hafta kutadi, rozilik kelmaydi va u "talabalar javob bermayapti"
+deb korxonaga aytadi.
+
+`GET /admin/ops/health` (`AUDIT_READ`) va admin UI'da "Tizim holati":
+
+| Ko'rsatkich | Nima aytadi |
+|---|---|
+| `by_status` | navbat taqsimoti |
+| `stuck_pending` | 1 soatdan ko'p `PENDING` — drenaj yoki beat o'chgan |
+| `ambiguous_deliveries` | `NOANIQ` belgili xatolar — dublikat bo'lishi mumkin |
+| `recent_errors` | oxirgi 20 xato, HAQIQIY provayder matni bilan |
+| `followups.overdue` / `unassigned` / `due_but_not_sent` | kechikkan, egasiz va yuborilmagan kuzatuv vazifalari |
+| `needs_attention` | panelda ko'rsatiladigan YAGONA son |
+
+PII yo'q: qabul qiluvchi kim ekani qaytarilmaydi, faqat kanal, shablon
+kaliti va xato matni. Va `meaning` maydoni "SENT = provayder qabul qildi,
+talaba o'qidi EMAS" deb ANIQ yozadi — bu noto'g'ri talqin aynan monitoring
+panelida oson bo'lardi.
+
+### 7. Fon saralash (reja §13)
+
+Shortlist sinxron edi va kodda "sekin bo'lsa `.delay` + poll" deb
+belgilangan. Nomzodlar ko'p bo'lsa har biriga LLM chaqirig'i ketadi va
+HTTP timeout'ga urilardi — **eng yomon holat: xodim xato ko'radi, natija
+esa bazaga yozilgan**.
+
+Endi `?background=true` bilan Celery'ga topshiriladi va
+`GET /admin/shortlist-status/{task_id}` holatni beradi. Sinxron yo'l
+STANDART bo'lib qoladi (officer Top-N ni kutadi — normal holat).
+
+Bitta halol izoh javobda: Celery'da `PENDING` **ikki ma'noni** bildiradi —
+"navbatda" va "bunday task umuman yo'q". Natija backend'ida yozuv
+bo'lmagani uchun ularni ajratib bo'lmaydi, shuning uchun `note` da shu
+noaniqlik yozilgan — aks holda xodim mavjud bo'lmagan task'ni abadiy
+kutardi.
+
+### 8. Tiklash, backup va rollback ko'rsatmalari
+
+`docs/implementation-progress.md` dagi "Ish muhitini qayta ko'tarish"
+bo'limi kengaytirildi: worker/scheduler, tiklash, backup/restore, rollback
+va ochiq operatsion qarzlar.
+
+**Alohida fayl ATAYLAB yaratilmadi:** `docs/deployment.md` va
+`security-checklist.md` ni foydalanuvchi 2026-09-18 da o'chirgan. Reja §15
+ko'rsatmalar bo'lishini talab qiladi, lekin qaysi faylda ekanini aytmaydi.
+
+Yozayotganda **ikki da'vomni tekshirib xato topdim:**
+
+- `reconcile_minio.py` flagi `--delete`, men `--fix` deb yozgandim;
+- `mc` MinIO konteynerida **YO'Q** (`which` ham yo'q, tekshirildi) — men
+  `docker compose exec minio mc mirror` deb yozgandim. To'g'ri yo'l:
+  alohida `minio/mc` konteyneri compose tarmog'ida, yoki volume'ni
+  to'g'ridan-to'g'ri arxivlash.
+
+Rollback jadvalida qaysi migratsiya MA'LUMOT YO'QOTADI ochiq yozilgan:
+0007 backfill qaytarilmaydi, 0006 katalogdagi qo'lda qo'shilgan
+yo'nalishlarni yo'qotadi, 0005 esa 14 jadvalni DROP qiladi — ya'ni prodda
+0005/0006 dan orqaga qaytish "backup'dan tiklash" demakdir.
+
+### Tekshiruv
+
+| Tekshiruv | Natija |
+|---|---|
+| `compileall` / `ruff` / ruxsat matritsasi | ✅ `EXIT=0` |
+| `alembic` 0009 + downgrade→upgrade aylanishi | ✅ |
+| `pytest -q` | ✅ **222 passed** (211 + 11 yangi) |
+| OpenAPI | ✅ 86 yo'l (84 → 86) |
+| seed | ✅ |
+| student / admin build | ✅ |
+
+`tests/test_m19.py` (11 test): `tv` da'vosi mavjudligi; parol
+o'zgartirilgach eski token 401 va yangi token ishlashi; `revoke_sessions`
+yordamchisi; yasalgan katta versiya rad etilishi; `tv` siz eski token
+versiya 0 da ishlashi; CV aloqa ma'lumotlari saqlanmasligi (lekin ko'nikma
+va ATS saqlanishi); karyera chatiga DB ma'lumoti tushmasligi;
+`FAILED`/tiqilib qolgan/noaniq qatorlar ko'rinishi va PII qaytarilmasligi;
+`AUDIT_READ` ruxsati (officer ham 403 — audit rahbar va texnikda); uchta
+mezon alohida yozilishi; CV'da `person_match` `None` bo'lishi.
+
+### Qolgan ish (Bosqich 9)
+
+- **`PLATFORM` kanali** — reja §9 talab qiladi, qaror S doiradan
+  chiqargan. Bilib qabul qilingan qarz, hali kelishtirilmagan.
+- **Tezlikni cheklash** yo'q (korxona havolasi va login uchun). Token 256
+  bit, lekin qo'lga tushgan havola bo'yicha cheklov yo'q.
+- **Eskalatsiya xabari** yo'q: kechikkan kuzatuv vazifasi navbatda
+  ko'rinadi, xodimga eslatma KETMAYDI.
+- **Testlar tashqi AI'ga chiqadi:** `GEMINI_API_KEY` sozlangan bo'lsa
+  `_safe_embed` haqiqiy chaqiruv qiladi (bu sessiyada `429
+  RESOURCE_EXHAUSTED` ko'rindi — testlar yiqilmaydi, embedding `None`
+  qoladi). CI'da soxta provayder kerak.
+- Fon saralash uchun **progress** (nechta ballandi) yo'q — faqat holat.
+  `update_state` bilan qo'shish mumkin, lekin `run_shortlist` ichida
+  tsikl yo'q (hammasi `asyncio.gather` bilan parallel).
+
+---
+
+## Keyingi vazifa
+
+**Bosqich 0–9 BAJARILDI.** Qolgani — reja §14 (majburiy yakuniy
+tekshiruvlar) va §15 (topshiriladigan natijalar).
+
+### §14 dan qoplanmagan bandlar
+
+| Band | Holat |
+|---|---|
+| Bot va web orqali ariza, qo'shimcha ma'lumot, qayta yuborish, xodim ko'rib chiqishi | ✅ test_m10/m11 |
+| IDOR va rol tekshiruvlari | ✅ rozilik, hujjat, kontakt, havola, kuzatuv |
+| PRIVATE vakansiyaning list/detail/search/export | ✅ test_m12/m13 |
+| PRIVATE vakansiyaning **publish** yo'li | ❌ kanalga publish kodi repoda YO'Q — qurilganda qo'riqchi bilan birga kelishi kerak |
+| Rozilik, bekor qilish, link muddati, faylga kirish | ✅ test_m14/m16 |
+| Xabar xatosi, takroriy submit, eski callback | ✅ test_m15/m18 |
+| **Parallel worker (outbox)** | ❌ kuzatuv uchun test bor, outbox uchun YO'Q |
+| Korxona natijasi ↔ hisobot sonlari mosligi | ✅ test_m17 |
+| Eski ma'lumot bilan migratsiya | ✅ test_m9 |
+| Backend testlar; ikkala frontend build/typecheck | ✅ har bosqichda |
+| Lokal smoke — haqiqiy tashqi xabar YUBORMASDAN | ⚠️ smoke testlar soxta provayder bilan ishlaydi, lekin `_safe_embed` HAQIQIY Gemini chaqirig'i qiladi |
+
+### §15 topshiriladigan natijalar
+
+| Band | Holat |
+|---|---|
+| 1. Branch/PR, backend, admin UI, talaba UI, bot oqimlari | ⚠️ hammasi ishlaydi, lekin **commit qilinmagan** — PR yo'q |
+| 2. Alembic migratsiyalari + backfill ko'rsatmalari | ✅ 0005–0009, har birida NEGA va backfill izohi |
+| 3. API, permission matrix, status o'tishlari hujjati | ✅ spec §4 (qarorlar A–BL), §7, §8 |
+| 4. Testlar + bajarilgan buyruqlar va HAQIQIY natijalar | ✅ 222 test, har bosqich hisobotida chiqish bilan |
+| 5. `.env.example`, ishga tushirish, worker/scheduler, rollback | ✅ `.env.example` bor; qolgani pastdagi bo'limlarda |
+
+### Tavsiya
+
+Eng katta xavf — **135+ fayl commit qilinmagan**. Reja §15 birinchi bandi
+"ko'rib chiqiladigan branch/PR" deydi. Bosqichlar bo'yicha bo'lib commit
+qilish kerak: hozir bitta xato butun ishni orqaga qaytarish xavfini
+tug'diradi va ko'rib chiqish ham imkonsiz.
+
+---
+
+## Ish muhitini qayta ko'tarish
+
+```bash
+cd backend
+docker compose up -d db redis minio          # 6379 band bo'lsa: pastdagi izohga qara
+docker compose run --rm api alembic upgrade head
+docker compose run --rm api python -m scripts.seed   # `python scripts/seed.py` EMAS
+docker compose run --rm api pytest -q
+cd ../student && npm run build
+cd ../admin   && npm run build
+```
+
+**Host portlari band bo'lsa** (masalan boshqa loyihaning redis'i 6379 ni
+egallagan): override fayl yozing. `ports: []` YETMAYDI — compose ro'yxatlarni
+QO'SHIB birlashtiradi:
+
+```yaml
+# no-redis-port.yml
+services:
+  redis:
+    ports: !override []
+```
+```bash
+docker compose -f docker-compose.yml -f no-redis-port.yml run --rm api pytest -q
+```
+
+---
+
+## Worker va scheduler (reja §15)
+
+Ikki xil jarayon va **ikkisi ham kerak**: worker vazifani bajaradi,
+scheduler (beat) uni CHAQIRADI. Beat ishlamasa xabarlar navbatda to'planib
+qoladi va hech qanday xato chiqmaydi.
+
+```bash
+# Worker (barcha navbatlar)
+docker compose run --rm api celery -A app.workers.celery_app worker \
+    -Q default,verification,shortlisting -l info
+
+# Scheduler — FAQAT BITTA nusxa bo'lishi kerak
+docker compose run --rm api celery -A app.workers.celery_app beat -l info
+```
+
+Prodda ikkalasi `docker/supervisord.conf` da (`[program:worker]`,
+`[program:beat]`).
+
+**Beat NUSXASI BITTA bo'lishi shart.** Ikki beat ishlasa har vazifa ikki
+marta navbatga tushadi. Outboxda `dedup_key` buni to'xtatadi, lekin kuzatuv
+savolida `dedup_key` ga urinish raqami kiradi — ya'ni ikki beat talabaga
+ikkita bir xil savol yuborishi mumkin.
+
+**Beat ishlayotganini tekshirish:** `/admin/ops/health` →
+`followups.due_but_not_sent` va `outbox.stuck_pending`. Ikkisi ham nolga
+teng bo'lishi kerak; o'sib borsa beat o'chgan.
+
+Jadval:
+
+| Vazifa | Davr | Sozlama |
+|---|---|---|
+| `drain-outbox` | 60s | `OUTBOX_DRAIN_SECONDS` |
+| `tick-followups` | 3600s | `FOLLOWUP_TICK_SECONDS` |
+
+---
+
+## Tiklash (reja §13)
+
+### Navbatdagi vazifa yo'qolsa / worker to'xtasa
+
+Outbox **o'z-o'zini tiklaydi**: qator DB'da `PENDING` bo'lib turadi va
+worker qaytgach olinadi. Yo'qotish yo'q, chunki xabar Celery navbatida emas,
+JADVALDA yashaydi (reja §9 tranzaksion outbox).
+
+```bash
+# Nima tiqilib qolgan?
+docker compose exec db psql -U ttpu -d ttpu_placement -c "
+SELECT status, count(*), min(created_at) FROM notification_outbox GROUP BY status;"
+
+# Qo'lda bir marta drenaj (beat kutmasdan)
+docker compose run --rm api python -c "
+import asyncio
+from app.workers.notification_tasks import _drain_once
+print(asyncio.run(_drain_once()))"
+
+# `FAILED` qatorlarni QAYTA urinishga qo'yish (masalan bot tokeni tuzatilgandan keyin)
+docker compose exec db psql -U ttpu -d ttpu_placement -c "
+UPDATE notification_outbox SET status='PENDING', attempts=0, next_attempt_at=NULL
+WHERE status='FAILED' AND last_error LIKE 'Telegram 401%';"
+```
+
+**DIQQAT:** `NOANIQ` belgili xatolarni qayta urinishga qo'yish TAKRORIY
+xabar berishi mumkin — u xabar ketgan bo'lishi ham mumkin edi (reja §9,
+exactly-once YO'Q). `last_error LIKE 'NOANIQ%'` qatorlarni alohida ko'rib
+chiqing.
+
+### Kuzatuv vazifalari
+
+```bash
+docker compose run --rm api python -c "
+import asyncio
+from app.workers.followup_tasks import _tick_once
+print(asyncio.run(_tick_once()))"
+```
+
+### Storage (MinIO) va DB nomuvofiqligi
+
+```bash
+# Sanash (hech narsa o'zgartirmaydi)
+docker compose run --rm api python -m scripts.reconcile_minio
+# Egasiz obyektlarni O'CHIRISH — flag `--delete` (`--fix` EMAS)
+docker compose run --rm api python -m scripts.reconcile_minio --delete
+```
+
+### Embedding drifti
+
+Migratsiya matn retseptini o'zgartirsa (0006 — enum→katalog nomi,
+Bosqich 3 — korxona nomi olib tashlandi) eski va yangi vektorlar bitta
+indeksda aralashadi va saralash balli **jimgina** siljiydi:
+
+```bash
+docker compose run --rm -e PYTHONPATH=/app api python scripts/reembed.py --dry-run
+docker compose run --rm -e PYTHONPATH=/app api python scripts/reembed.py
+```
+
+---
+
+## Backup va restore (reja §13)
+
+```bash
+# Backup: DB + obyektlar ombori ALOHIDA
+docker compose exec -T db pg_dump -U ttpu -Fc ttpu_placement > backup_$(date +%F).dump
+
+# MinIO: `mc` minio KONTEYNERIDA YO'Q (tekshirilgan) — alohida `minio/mc`
+# konteyneri compose tarmog'ida ishga tushiriladi.
+docker run --rm --network ttpu-placement_default \
+    -v "$PWD/minio-backup:/backup" --entrypoint sh minio/mc -c \
+    "mc alias set s3 http://minio:9000 \$MINIO_ROOT_USER \$MINIO_ROOT_PASSWORD && \
+     mc mirror --overwrite s3/ttpu-documents /backup"
+
+# Restore
+docker compose exec -T db psql -U ttpu -d postgres -c "DROP DATABASE ttpu_placement;"
+docker compose exec -T db psql -U ttpu -d postgres -c "CREATE DATABASE ttpu_placement;"
+docker compose exec -T db pg_restore -U ttpu -d ttpu_placement < backup_YYYY-MM-DD.dump
+# MinIO yo'nalishi teskari: /backup -> s3/ttpu-documents
+```
+
+Tarmoq nomini tekshirish: `docker network ls | grep ttpu`. Muqobil (oddiy)
+yo'l — Docker volume'ni to'g'ridan-to'g'ri arxivlash:
+
+```bash
+docker run --rm -v ttpu-placement_minio-data:/data -v "$PWD:/out" \
+    alpine tar czf /out/minio-data.tgz -C /data .
+```
+
+**IKKALASI BIRGA tiklanishi kerak.** Faqat DB tiklansa `student_documents`
+qatorlari MinIO'da mavjud bo'lmagan fayllarga ishora qiladi (`file_path`),
+va korxona havolasi orqali yuklab olish 500 beradi. Faqat MinIO tiklansa
+egasiz fayllar qoladi. Nomuvofiqlikni `reconcile_minio.py` topadi.
+
+`JWT_SECRET_KEY` ni O'ZGARTIRMANG: o'zgarsa barcha sessiyalar bir vaqtda
+uziladi (0009 dagi `token_version` mexanizmidan mustaqil).
+
+---
+
+## Rollback (reja §15)
+
+Migratsiyalar bir qadam orqaga qaytariladi:
+
+```bash
+docker compose run --rm api alembic downgrade -1
+docker compose run --rm api alembic current
+```
+
+**Qaysi migratsiyani qaytarish MA'LUMOT YO'QOTADI:**
+
+| Migratsiya | Downgrade xavfi |
+|---|---|
+| 0009 | `token_version` ustuni o'chadi — xavfsiz (sessiyalar amal qiladi) |
+| 0008 | `buttons` ustuni o'chadi — navbatdagi kuzatuv savollari tugmasiz qoladi |
+| 0007 | Cheklovlar o'chadi. **Backfill QAYTARILMAYDI** — `OFFERED` ga qaytarilgan qatorlar `STARTED` ga tiklanmaydi (tiklash uchun ma'lumot yo'q) |
+| 0006 | `program_id` o'chadi, `department` enumiga qaytadi. Katalogda qo'lda qo'shilgan yo'nalishlar **YO'QOLADI** |
+| 0005 | 14 jadval DROP bo'ladi: rozilik, ro'yxatlar, kuzatuv, jurnal — **hammasi**. Faqat toza bazada |
+
+Ya'ni 0005/0006 dan orqaga qaytish prodda **backup'dan tiklash** demakdir,
+downgrade emas.
+
+Kod tomonida rollback — oddiy git: hech qanday migratsiya bir tomonlama
+ma'lumot formatini o'zgartirmaydi (eski ustunlar 0006 da o'chirilmasdan
+NULLABLE qilingan, muzlatilgan snapshot bo'lib qoladi).
+
+---
+
+## Ochiq operatsion qarzlar
+
+- **`PLATFORM` kanali** — reja §9 talab qiladi, qaror S doiradan chiqargan.
+  Ikkisi hali kelishtirilmagan.
+- **Tezlikni cheklash (rate limit)** yo'q: korxona havolasi bo'yicha
+  cheksiz so'rov yuborish mumkin. Token 256 bit, ya'ni topib olish amalda
+  mumkin emas, lekin qo'lga tushgan havola bo'yicha cheklov yo'q.
+- **Eskalatsiya xabari** yo'q: kechikkan kuzatuv vazifasi navbatda
+  ko'rinadi, lekin xodimga eslatma KETMAYDI.
+- **Testlar tashqi AI'ga chiqadi:** `GEMINI_API_KEY` sozlangan bo'lsa
+  `_safe_embed` haqiqiy chaqiruv qiladi va kvota tugashi mumkin
+  (`429 RESOURCE_EXHAUSTED` — testlar yiqilmaydi, embedding `None` qoladi).
+  CI'da soxta provayder yoki bo'sh kalit ishlatilishi kerak.
+- **`docs/deployment.md` va `security-checklist.md`** foydalanuvchi tomonidan
+  o'chirilgan (2026-09-18). Yuqoridagi bo'limlar reja §15 talab qilgan
+  ishga tushirish, worker/scheduler va rollback ko'rsatmalarini qoplaydi;
+  alohida fayl ATAYLAB yaratilmadi.

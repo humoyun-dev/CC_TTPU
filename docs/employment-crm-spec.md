@@ -1,0 +1,554 @@
+# Bandlik CRM — spetsifikatsiya (Bosqich 0 natijasi)
+
+> Manba: `docs/TTPU_AI_Agent_Ish_Rejasi.md` (reja) + `CC_TTPU` joriy kodi + referens
+> repo `humoyun-dev/ttpu_crm` (lokalda: `~/projects/personal/ttpu_crm`).
+>
+> Bu hujjat **joriy holatni** (kod o'qilib tekshirilgan) va **maqsad modelni** yozadi.
+> Har bir bandda `mavjud` / `qisman` / `yangi` belgisi bor. Tekshirilmagan narsa
+> "ishlaydi" deb yozilmagan.
+>
+> Sana: 2026-09-18. Branch: `feature/employment-crm`.
+
+---
+
+## 1. Doira
+
+Talaba arizasidan korxonaga nomzod yuborish va ish boshlash natijasigacha bo'lgan
+jarayon. Reliz 1 = reja Bosqich 5 yakuni:
+
+```
+ariza → yopiq vakansiya → nomzodlar ro'yxati → rozilik → nazoratli taqdim etish → qo'lda natija
+```
+
+**Bot asosiy kanal** (2026-09-18 qarori). Web — ikkinchi, lekin teng huquqli kanal;
+ikkalasi bitta servis qatlamini ishlatadi.
+
+---
+
+## 2. Tizim xaritasi — CC_TTPU (0005 DAN OLDINGI holat)
+
+> Bu bo'lim Bosqich 0 auditining **yozib qo'yilgan holati** — ya'ni `0005`
+> migratsiyasidan OLDINGI sxema. Bosqich 1 nimani o'zgartirganini §6, §7, §9 va
+> `docs/implementation-progress.md` ko'rsatadi. Bo'lim ataylab o'zgartirilmadi:
+> "nimadan nimaga o'tdik" savoliga javob shu yerda turadi.
+
+Stek: FastAPI + SQLAlchemy 2.0 (async) + Alembic + PostgreSQL 16/pgvector +
+Redis + Celery + MinIO + aiogram + React/TS/Vite (`student/`, `admin/`).
+
+### 2.1. Modellar (`backend/app/models/`)
+
+| Model | Muhim maydonlar | Izoh |
+|---|---|---|
+| `User` | `corporate_email` (uniq), `username` (uniq), `password_hash` (nullable), `email_verified`, `telegram_id` (uniq, BigInt), `role`, `language`, `is_active` | `password_hash IS NULL` = parol hali o'rnatilmagan |
+| `Student` | `user_id` (uniq FK), `student_id_number` (uniq), `first_name`, `last_name`, `phone_number`, `department`, `current_gpa`, `graduation_year`, `language_level` (bitta CEFR), `bio`, `profile_embedding` (pgvector) | PII universitet ichida qoladi |
+| `StudentSkill` | `student_id`, `skill_name`, `proficiency_level`, `is_verified`; uniq(`student_id`,`skill_name`) | |
+| `StudentDocument` | `doc_type`, `file_path` (MinIO), `file_hash` (SHA-256), `status` (DocStatus), `ai_confidence_score`, `ai_extracted_data`, `ai_anomaly_detected`, `review_notes`, `verified_by` | **Tasdiqlash namunasi allaqachon bor** — profil maydonlariga ham shu kerak |
+| `Job` | `created_by`, `company_name` (**oddiy String, FK emas**), `title`, `target_department`, `min_gpa`, `min_language_level`, `required_skills` (array), `description`, `job_embedding`, `status` (DRAFT/ACTIVE/ARCHIVED) | **`visibility` yo'q**, `company_id` yo'q, `headcount` yo'q, `deadline` yo'q, `owner` yo'q |
+| `Application` | `job_id`, `student_id`, `match_score`, `ai_reasoning`, `status` (AppStatus) | Biznes status va AI bahosi **bir modelda** |
+| `AuditLog` | `actor_id`, `actor_email`, `action`, `target_type`, `target_id`, `meta` (JSONB), `ip` | **`old_status`/`new_status`/`reason`/`source` yo'q** |
+
+Enumlar (`models/enums.py`):
+
+- `UserRole` = STUDENT, PLACEMENT_OFFICER, SUPER_ADMIN — **3 ta** (rejada 4 ta rol kerak)
+- `DepartmentType` = 4 ta yo'nalish, **qattiq enum** (yangi yo'nalish = migratsiya)
+- `DocStatus` = PENDING, AI_VERIFIED, NEEDS_REVIEW, REJECTED
+- `JobStatus` = DRAFT, ACTIVE, ARCHIVED
+- `AppStatus` = APPLIED, SHORTLISTED, RECOMMENDED, ACCEPTED, REJECTED
+- `CEFRLevel` = A1..C2, `CEFR_RANK` bilan (saralash formulasi w4)
+
+Migratsiyalar: `0001_initial_schema`, `0002_audit_log`, `0003_document_content_type`,
+`0004_password_auth`.
+
+### 2.2. Endpointlar (`backend/app/api/v1/endpoints/`)
+
+`auth.py`, `students.py`, `jobs.py`, `applications.py`, `documents.py`,
+`assistant.py`, `export.py`, `admin.py`.
+
+### 2.3. Ro'yxatdan o'tish — joriy oqim (faqat web, faqat talaba)
+
+1. `student/src/pages/Login.tsx` — `Mode = login | register | sent | verifying`
+2. `POST /auth/register` — pochta `@ALLOWED_EMAIL_DOMAIN` bo'lishi shart; **har doim 202**
+   (pochta bandligini oshkor qilmaydi); `User(role=STUDENT, email_verified=False)`
+   - Mavjud qatorga autentifikatsiyasiz **yozmaydi**; faqat muddati o'tgan
+     tasdiqlanmagan qator qayta da'vo qilinadi (`auth.py:63` `_is_stale_unverified`)
+3. Tasdiqlash havolasi — **avval commit, keyin pochta** (o'lik havola ketmasin).
+   `SMTP_HOST` bo'sh bo'lsa: DEBUG'da log, prodda umuman yo'q (`core/mailer.py:44`)
+4. `POST /auth/verify-email` → `email_verified=True` + JWT + `is_new_user`
+5. `POST /students/me` — onboarding anketasi (7 maydon)
+6. Ixtiyoriy: `POST /auth/telegram/link` → `t.me/<bot>?start=<token>` →
+   bot `/start <token>` → `POST /auth/telegram/link/consume` (bot-service auth)
+
+Xodim: self-registration yo'q; `username` + parol, admin/seed yaratadi.
+
+### 2.4. Aniqlangan kamchiliklar (tekshirilgan)
+
+| # | Kamchilik | Joy |
+|---|---|---|
+| 1 | Botdan ro'yxatdan o'tib bo'lmaydi — bot faqat **bog'laydi** | `bot/handlers/auth.py:38` |
+| 2 | Bot FSM xotirada — `Dispatcher()` storage'siz, restart holatni o'chiradi | `bot/bot_instance.py:24` |
+| 3 | Onboarding majburiy devor, "keyinroq" yo'q | `students.py:29` |
+| 4 | Parol tiklash yo'q — `tokens.py` da faqat `EMAIL_VERIFY`, `TELEGRAM_LINK` | `core/tokens.py:17` |
+| 5 | `language_level` — **bitta** CEFR maydoni, ko'p tilni saqlay olmaydi | `models/student.py:60` |
+| 6 | Profil ma'lumoti (`student_id_number`, GPA, kurs) tasdiqlanmaydi | `models/student.py` |
+| 7 | `Job.company_name` oddiy matn — korxona obyekti yo'q | `models/job.py:25` |
+| 8 | Vakansiyada `visibility` yo'q | `models/enums.py:60` |
+| 9 | `AuditLog` holat o'zgarishini (old→new, sabab) yozmaydi | `models/audit.py` |
+
+---
+
+## 3. Referens (ttpu_crm) taqqoslash
+
+Django + Next.js. Kodi **ko'chirilmaydi** (reja §1), biznes qoidalari o'rganiladi.
+
+### 3.1. Qayta ishlatiladigan yechimlar
+
+| Referens | Nima beradi | Bizda qanday bo'ladi |
+|---|---|---|
+| `bot2.BotFsmState` | DB'ga saqlanadigan aiogram FSM — bot restartdan keyin tiklanadi | Redis storage (allaqachon bor) + anketa qoralamasi DB'da |
+| `bot2.Bot2Student.registration_source` = `roster` \| `induction` | Ma'lumot **manbasini** saqlaydi: reyestrdan tasdiqlangan yoki tekshiruvsiz | `data_source` + `verified_by`/`verified_at` har bir tasdiqlanadigan maydonda |
+| `bot2.StudentRoster` | Oldindan import qilingan talabalar reyestri | **Hozir yo'q** (TTPU'da reyestr yo'q) — model shaklini kelajakka qoldiramiz, qurmaymiz |
+| `bot2.Bot2SurveyResponse` | Append-only so'rovnoma + `idempotency_key` + `source` (`survey` \| `lead`) | `EmploymentSurvey` aynan shunday: tarix o'chmaydi, idempotency bor |
+| `vacancies.VacancyChannelPost` | Outbox: `idempotency_key` (uniq), `attempts`, `last_error`, `sent_at`, `telegram_message_id` | `NotificationOutbox` uchun tayyor namuna (reja §9) |
+| `crm.AccessLink` + `AccessLog` | Muddatli, bekor qilinadigan token + kirish jurnali | `EmployerAccessLink` (token entropiyasi oshiriladi, xom ko'rinishda loglanmaydi) |
+| `internships.InternshipRequest` | Qismli unique: talabada bir vaqtda faqat bitta `pending` ariza | `EmploymentRequest` uchun aynan shu namuna |
+| So'rovnomaning shoxlanishi | Ishlaydigan talaba → kompaniya/lavozim/ma'lumotnoma; ishlamaydigan → CV/til/sertifikat | Anketani qisqartiradi — qabul qilinadi |
+
+### 3.2. Reja referensni RAD ETADIGAN joylar
+
+Bular ataylab boshqacha — referensga ko'r-ko'rona ergashish xato bo'ladi:
+
+| Referens qanday | Reja nima talab qiladi | Manba |
+|---|---|---|
+| Follow-up **lead yaratilganda** boshlanadi va talabaga darrov "Ma'lumotlaringiz {korxona}ga yuborildi" ketadi | Korxonaga **yuborilmaguncha** bu xabar va follow-up boshlanmasin → `SHARED` hodisasidan boshlanadi | §3, §11 |
+| `share_with_employers` — bitta global boolean, onboardingda bir marta so'raladi | `ConsentRecord`: talaba + korxona/vakansiya doirasi, ruxsat etilgan maydonlar, matn versiyasi, vaqt, bekor qilish | §8 |
+| Korxona `verified` CV'ni ko'radi; rozilik yo'q bo'lsa faqat JSON'dagi telefon yashiriladi | JSON'da yashirish **yetarli emas** — CV ichida kontakt bor. Roziliksiz asl CV ochilmaydi | §10 |
+| Follow-up bosqichlari: `contacted` → `interviewed` → `done` | `INTERNAL → INVITED → CONSENTED/DECLINED → SHARED → INTERVIEW → OFFERED → STARTED`. "Suhbat bo'ldi" ≠ "taklif berildi" ≠ "ish boshladi" | §3, §8 |
+| Kadens qattiq 2/5/7 kun | Sozlanadigan bo'lsin; 2/5/7 — boshlang'ich **taklif**, qotirilgan qiymat emas | §11 |
+| `Vacancy.status` = draft/published/**closed**/archived | `closed` = *yakunlangan*, `private` emas. Ko'rinish (PUBLIC/PRIVATE) lifecycle statusdan **ajratiladi** | §7 |
+| Link ochilishi → `Lead.status = viewing` | Ochilish faqat *kirish hodisasi*; u aniq HR shaxsining ko'rganini tasdiqlamaydi | §10 |
+| `Vacancy.company_name` — oddiy CharField | Vakansiya `Company`ga FK bilan bog'lanadi | §7 |
+
+---
+
+## 4. Qotirilgan qarorlar
+
+### 4.1. Ilgari qotirilgan (loyiha boshidan)
+
+1. PII (ism, telefon) tashqi AI modeliga uzatilmaydi
+2. 3 kanal: web (talaba), admin panel, Telegram bot
+3. 3 til: UZ / RU / EN, tarjima kalitlari orqali
+4. Yagona til shkalasi — CEFR (`CEFR_RANK` saralash formulasida)
+5. Hujjat tasdiqlash: AI baho + xodim yakuniy qarori
+6. Parol autentifikatsiyasi (OTP butunlay olib tashlangan)
+7. Login lockout kaliti = identifikator + IP (faqat identifikator bo'yicha qulflash DoS berardi)
+8. Bot chatiga parol hech qachon kirmaydi
+
+### 4.2. 2026-09-18 da qotirilgan (shu sessiya muhokamasi)
+
+| # | Qaror | Sabab |
+|---|---|---|
+| **A** | **Bot — asosiy kanal.** Talaba to'liq botda ro'yxatdan o'tadi | Foydalanuvchi qarori |
+| **B** | Botda pochta **kod** bilan tasdiqlanadi (havola emas) | Havola web'ga olib chiqadi va "bot asosiy"ni buzadi |
+| **C** | `telegram_id` faqat **kod tasdiqlangandan keyin** bog'lanadi | Aks holda begona odam istalgan `@turin.uz` pochtani kiritib o'z Telegramini band qiladi |
+| **D** | Botda parol **so'ralmaydi** → bot orqali o'tgan talabada `password_hash = NULL` | Parol chat tarixida qoladi |
+| **E** | Parol **o'rnatish** va **tiklash** — bitta mexanizm, web'da boshlanadi, **botda tasdiqlanadi** | D qarori parolsiz hisob yaratadi; web'ga kirish uchun parol o'rnatish kerak — bu tiklash oqimining o'zi |
+| **F** | Telegram bog'lanmagan hisob uchun **pochta zaxira yo'li** qoladi | Aks holda Telegramini yo'qotgan talaba butunlay qulflanib qoladi |
+| **G** | Web'dan ro'yxatdan o'tish **qoladi**, lekin Telegram bog'lanmaguncha profil "to'liq emas" | Bildirishnoma va parol tiklash Telegramsiz ishlamaydi |
+| **H** | Reyestr (HEMIS) **yo'q** — barcha profil ma'lumoti talaba o'zi aytgan gap | Foydalanuvchi tasdiqladi: "student haqida hech qanday ma'lumot yo'q" |
+| **I** | Har bir tasdiqlanadigan maydonda `verified_by` / `verified_at`; korxonaga **faqat tasdiqlangan** ma'lumot ketadi | H dan kelib chiqadi + reja §10, §12 |
+| **J** | Anketa **bosqichma-bosqich**: ro'yxatdan o'tishda ~6 majburiy savol, qolgani "profil to'liqligi %" bilan | Botda 18 savol = yarmi tashlab ketadi (referens ham shunday qilgan) |
+| **K** | So'rovnoma ro'yxatdan o'tish javoblaridan **avtomatik yaratiladi** | Foydalanuvchi qarori |
+| **L** | Ko'p tilni saqlash — `student_languages` jadvali (`language_level` bitta maydoni yetarli emas) | H/§4 "barchasini yig'amiz" |
+
+### 4.3. Bosqich 2 dan oldin qotirilgan (2026-09-18, xavf tahlilidan keyin)
+
+Bosqich 2 kodini yozishdan oldin integratsiya nuqtalari va xavflar xaritalandi
+(4 mustaqil qidiruv + qarshi tekshiruvchi). Quyidagi qarorlar shu tahlildan
+chiqdi — har biri aniq xavfni yopadi.
+
+| # | Qaror | Qanday xavfni yopadi |
+|---|---|---|
+| **M** | Ro'yxatdan o'tishda **7** majburiy savol — **GPA ham kiradi** | `students.current_gpa` `NOT NULL`, va saralash filtri `current_gpa >= min_gpa` bilan solishtiradi. GPA `NULL` bo'lsa SQL'da `NULL >= 3.0` → NULL, ya'ni talaba har bir saralashdan **jimgina** chiqib qoladi. Bitta qo'shimcha savol jim chiqarib tashlashdan arzon |
+| **N** | Bot orqali ro'yxatdan o'tish **mavjud qatorga hech qachon yozmaydi**. Pochta allaqachon band bo'lsa bot **yangi hisob bilan bir xil** matnni qaytaradi va kod YUBORMAYDI | Ikki narsa: (a) mavjud hisobni egallash yo'li yopiladi, (b) "band" va "yuborildi" javoblari farq qilsa bu **pochta mavjudligini oshkor qiluvchi orakul** bo'ladi. Mavjud hisobni Telegramga bog'lash — web→bot deep-link yo'li (o'zgarmaydi) |
+| **O** | 6 xonali kod **(pochta + telegram_id) juftligiga bog'lanadi** — Redis kaliti ikkalasini ham o'z ichiga oladi | Kod 10⁶ makonda. Agar kalit faqat koddan iborat bo'lsa, hujumchi `000000..999999` ni sinab **istalgan** kutayotgan kodga tushadi va o'zi mo'ljallamagan hisobni oladi. Juftlikka bog'lanish qurbonning pochtasiga ketgan kodni **boshqa Telegram** hisobidan ishlatishni ham to'xtatadi |
+| **P** | Urinish hisoblagichi ham **(pochta + telegram_id)** juftligida. Limitga yetganda kutayotgan kod **O'CHIRILMAYDI** | "Limitda kodni o'chir" mantig'i teskari DoS berardi: qurbonning pochtasini biladigan hujumchi 5 marta xato kiritib kodni o'ldiradi va buni cheksiz takrorlaydi. Juftlik kaliti hujumchining urinishlarini **o'z juftligiga** yozadi, qurbonga tegmaydi |
+| **Q** | `/auth/password/confirm` `user.telegram_id == body.telegram_id` ni tekshiradi | `require_bot_service` bot **jarayonini** autentifikatsiya qiladi, foydalanuvchini aniqlamaydi. Tekshiruvsiz token callback'da sayohat qilgani uchun uni **ko'rgan har qanday** telegram_id ishlatib olardi |
+| **R** | Xodim arizani **o'ziga** olishi `REQUEST_REVIEW` bilan, servis `assigned_to` ni majburan chaqiruvchining id'siga qo'yadi. **Boshqa odamga** tayinlash — `STAFF_TASK_ASSIGN` (rahbar) | Matritsada `REQUEST_REVIEW` officer'da, `STAFF_TASK_ASSIGN` rahbarda. Aks holda navbatni ko'radigan officer undan ariza ola olmaydi — va bu "matritsani jimgina kengaytirish" bilan hal qilinardi, aynan `permissions.py` oldini olish uchun yozilgan regressiya |
+| **S** | `NotificationChannel.PLATFORM` bu bosqich doirasidan **tashqarida** — faqat TELEGRAM + EMAIL. Drenaj ishchisi PLATFORM qatorini yuborishga urinmaydi | PLATFORM uchun jadval, endpoint va o'quvchi yo'q. Navbatga qo'yilsa qator `PENDING` da turib, har tikda qayta urinib `FAILED` ga aylanardi — va buni hech kim ko'rmasdi |
+
+### 4.4. Bosqich 3 da qotirilgan (2026-09-18) — tashqi AI siyosati
+
+Reja §9 "tashqi AI'ga yuborish siyosati" bandi shu yerda yopiladi.
+
+| # | Qaror | Qanday xavfni yopadi |
+|---|---|---|
+| **T** | Tashqi modelga vakansiya **MAZMUNI** ketadi, **ATRIBUTSIYASI** ketmaydi. `mask_job_context` korxona nomini (`company` maydoni **va** sarlavha/tavsif ichidagi nom) neytral belgiga almashtiradi, tavsifdagi aloqa ma'lumotlarini `scrub_text` bilan redaktsiya qiladi. Uchala yo'l — embedding, LLM saralash, skill-gap — shu bitta funksiyadan o'tadi | Siyosat **asimmetrik** edi: talaba tomoni `mask_student_profile` + anon token bilan niqoblangan, vakansiya tomoni esa korxona nomini va to'liq tavsifni o'z holicha yuborardi. Yopiq vakansiya qo'riqchisi buni **qoplamaydi** — ochiq vakansiyaning korxona nomi ham tashqariga chiqardi, chunki qo'riqchi kimga ko'rsatishni hal qiladi, tashqariga nima ketishini emas |
+
+**Nega "yopiq vakansiya embeddingi umuman hisoblanmasin" EMAS:**
+
+1. Yopiq vakansiya — bandlik markazining asosiy ishi (korxona ochiq e'lon
+   bermaydi, nomzod so'raydi). AI saralashni o'sha yerda o'chirish funksiyani
+   eng kerakli joyda o'ldiradi.
+2. Ochiq va yopiq vakansiya uchun **ikki xil matn retsepti** bitta pgvector
+   indeksida taqqoslanmaydigan ikki vektor to'plamini berardi — ball xatosiz,
+   logsiz siljirdi. Bu `reembed.py` ogohlantiradigan xato sinfining o'zi.
+
+**Nega "faqat sarlavha + talablar yuborilsin" ham EMAS:** bu ham ikkinchi
+retsept, ya'ni yuqoridagi 2-band; qolaversa tavsif semantik signalning katta
+qismini tashiydi.
+
+**QOLGAN XAVF (kod yopmaydi, ochiq yozilgan):** niqob **to'liq nomni** tutadi
+(registrga sezgir emas, bo'shliqqa bardoshli), lekin xodim tavsifda korxonani
+boshqa nom bilan atasa (qisqartma, brend, "biz" bilan tanishtirish) matn
+tashqariga chiqadi. Bo'lakli evristika **ataylab qo'shilmagan**: "Data Group"
+korxonasida `data` so'zini qirqish embeddingdan eng muhim kasbiy atamani
+o'chirardi. Bu chegara `test_m13.py::test_mask_company_does_not_scrub_partial_tokens`
+bilan qulflangan — "yaxshilash" niyatida kelgan odam avval shu savolga javob
+berishi kerak: moslashtirish sifati qancha pasayadi?
+
+**Operatsion talab:** `_job_text` o'zgardi, ya'ni deploydan keyin
+`python scripts/reembed.py` yuritilishi **SHART** — aks holda eski (korxona
+nomi bilan qurilgan) va yangi vektorlar bitta indeksda aralashadi.
+
+---
+
+### 4.5. Bosqich 4 da qotirilgan (2026-09-19) — rozilik
+
+| # | Qaror | Qanday xavfni yopadi |
+|---|---|---|
+| **U** | Rozilik DOIRASI ikki xil: **vakansiya** (`job_id` to'lgan) faqat shu vakansiya uchun; **korxona** (`job_id IS NULL`) shu korxonaning har qanday vakansiyasi uchun. Vakansiya doirasidagi rozilik boshqa vakansiyani QOPLAMAYDI | Aks holda talaba ko'rgan bitta lavozimga rozi bo'lib, o'zi ko'rmagan boshqa lavozimlarga ham "rozi" bo'lib qolardi |
+| **V** | `allowed_fields` KORXONAGA KETADIGAN hujjatni boshqaradi (`filter_for_employer`). Standart to'plamda `match_score` va `ai_reasoning` **YO'Q** | Ikki sabab: (a) ular AI ning ichki bahosi, xodim tasdiqlagan ma'lumot emas (qaror I); (b) korxona "X bo'yicha kuchsiz" degan izohni o'qisa talabaga zarar yetadi va u bunga rozilik bermagan. `allowed_fields` hech qayerda o'qilmasa, rozilik dekoratsiya bo'lib qolardi |
+| **W** | Dosyega rozilik yo'q nomzod KIRMAYDI; butun so'rov rad etilmaydi, chiqarilganlar soni javob sarlavhasi (`X-TTPU-Excluded-No-Consent`) va auditda. Hech kim qolmasa — **409**, 404 emas | Xodim 10 nomzod tanlab 3 tasi javob bermagan bo'lsa qolgan 7 tasi bilan ishlashi kerak. "404 saralangan nomzod yo'q" esa xodimni yolg'on yo'lga solardi: u saralashni qayta ishga tushirardi, sabab esa boshqa |
+| **X** | A'zolik huquq BERMAYDI. `share()` rozilikni QAYTA o'qiydi, nomzodlik holatiga ishonmaydi | Reja §8 talabi. Talaba rozilik berib keyin bekor qilgan bo'lishi mumkin, nomzodlik esa `CONSENTED` da qolib ketardi — "bir marta tekshirgandim" mantig'i aynan shu yerda buziladi |
+| **Y** | Bekor qilish KEYINGI kirishni to'xtatadi; allaqachon ko'rilgan/yuklab olingan nusxa uchun kafolat **BERILMAYDI** va bu matn UI'da ham, botda ham ko'rsatiladi | Reja §8 shuni aniq talab qiladi. Yumshoq yozilsa talaba "o'chirildi" deb tushunardi |
+| **Z** | Vakansiyasiz ro'yxatda rozilik so'rash **bloklanadi** (409) | Nomzodlik bo'lmasa talabaning javob beradigan joyi yo'q: xabar keladi, "roziman" tugmasi esa paydo bo'lmaydi. Javob berilmaydigan xabar yubormaymiz (Bosqich 3 dagi "erishib bo'lmaydigan ruxsat" xatosining aynan o'zi) |
+
+**Rozilikni faqat talabaning O'ZI beradi.** Xodim uchun yozish endpointi yo'q;
+kanal (`web`/`bot`) va IP dalil sifatida saqlanadi. `text_version` — talaba
+aynan qaysi matnga rozi bo'lgani; matn o'zgarsa eski rozilik yangi matnni
+qoplamaydi.
+
+**10-savol (§10) yopildi:** korxonaga ko'rsatiladigan maydonlar ro'yxati —
+standart to'plam `consent_service.DEFAULT_ALLOWED_FIELDS` (ism, talaba ID,
+yo'nalish, GPA, bitiruv yili, til darajasi, tasdiqlangan ko'nikmalar). Biznes
+keyinroq maydonlarni o'zgartirsa, mexanizm tayyor: `allowed_fields` har
+rozilikda alohida saqlanadi va hujjat shunga qarab quriladi.
+
+---
+
+### 4.6. Bosqich 5 da qotirilgan (2026-09-19) — yetkazish va natija
+
+| # | Qaror | Qanday xavfni yopadi |
+|---|---|---|
+| **AA** | Outbox qatorlari **BITTADAN** olinadi va har biri ALOHIDA tranzaksiyada commit qilinadi | Ilgari 50 qator bitta tranzaksiyada edi (docstring esa teskarisini yozardi). SMTP sekin javob bersa 30 qator 450s oladi, Celery `task_time_limit=300` da taskni o'ldiradi, commit bajarilmaydi → yetkazilgan xabarlarning qaydi rollback bo'lib, talaba xabarni HAR TIKDA qayta oladi va `attempts` hech qachon o'smaydi |
+| **AB** | Har qator `try/except` ichida; kutilmagan istisno qatorga yoziladi | `_deliver` ning birinchi amali `str.format` — shablonda `{company}` bor-u payload'da yo'q bo'lsa `KeyError`. Himoyasiz tsiklda bitta zaharli qator BUTUN navbatni abadiy bloklardi (u `created_at` bo'yicha har safar birinchi olinardi) |
+| **AC** | Kanal mavjudligi BITTA joyda (`_unavailable_channel`) va `attempts` ni oshirmaydi | `attempts` HAQIQIY yuborish urinishlarini sanaydi. Ilgari PLATFORM `attempts=0` bilan skip bo'lardi, bog'lanmagan Telegram esa 6 marta urinib `FAILED` bo'lardi — bir xil hodisa (kanal yo'q), ikki xil hisob, va monitoringda "provayder ishlamadi" bilan aralashardi |
+| **AD** | `SendResult` (`bool` emas): `message_id`, haqiqiy `error`, `ambiguous`. `__bool__` aniqlangan | Reja §9 `provider message ID` va `error` ni saqlashni talab qiladi; ikkisi ham tashlanardi. `__bool__` bo'lmasa dataclass har doim rost bo'lib, mavjud `if not sent:` chaqiruvlari jimgina teskari ishlardi |
+| **AE** | Noaniq yetkazish (`timeout`, uzilish) `last_error` MATNIGA `NOANIQ` prefiksi bilan yoziladi | `ambiguous` DB ustuni emas; saqlanmasa yo'qolardi. SMTP xatni DATA bosqichida qabul qilib javobda uzilsa xat YETKAZILGAN bo'ladi — operator sababini bilmasa uchinchi nusxani qo'lda yuborardi |
+| **AF** | Nomzodlik o'tishlari YAGONA jadvalda (`candidacy_service.NORMAL`); jadvaldan chetga chiqish = "bosqich o'tkazib yuborish" va SABAB majburiy | Ketma-ketlik hech qayerda yozilmagan edi: uchta o'tish uchta funksiyada uchta shaklda tekshirilardi, to'rtinchi joy hech narsa tekshirmasdi — `DECLINED` dan `SHARED` ga o'tib ketish mumkin edi. Reja §8 "o'tkazib yuborish" tushunchasini talab qiladi, u esa faqat xarita bo'lganda aniqlanadi |
+| **AG** | `STARTED` uchun korxona, lavozim va sana MAJBURIY; kelajakdagi sana RAD ETILADI; yakunlangan nomzodlik o'zgartirilmaydi | Yarim to'ldirilgan "ish boshladi" hisobotda son bo'lib turadi-yu, korxona kesimida ko'rsatilmaydi. "Boshlaydi" va "boshladi" — boshqa narsalar (reja §3 ning "yuborildi/o'qildi" qoidasi bilan bir xil mantiq) |
+| **AH** | `STARTED` qaydi `EmploymentSurvey(status=EMPLOYED, source=PLACEMENT, recorded_by=<xodim>)` yozadi | Busiz ish boshlagan talaba so'rovnomasida `SEEKING` bo'lib qolardi va xodim uni YANGI ro'yxatlarga qo'shib yurardi. Reja §12 dagi "o'zi bildirgan / markaz tasdiqlagan" ajratmasi shu bilan ta'minlanadi |
+| **AI** | Dosye = TAQDIM ETILGAN ro'yxatning rasmiy ko'rinishi (holat `SHARED` va undan keyingilar) | Ilgari `ai_shortlisted_at` yetarli edi: AI saralagan, lekin talabaga hech narsa aytilmagan `INTERNAL` nomzod PDF'ga tushardi. Eksport `status_event` yozmaydi va xabar yubormaydi (ataylab — taqdim etish `share()` da), ya'ni ma'lumot korxonaga ketardi-yu, tizimda izi ham, talabada xabari ham bo'lmasdi |
+
+**Migratsiya 0007** — `applications` jadvalida birorta CHECK yo'q edi. Uchtasi
+qo'shildi: `shared_at` majburiyligi (taqdim etilgan holatda),
+`STARTED` to'liqligi, va `outcome_source` qiymatlari
+(`STAFF`/`STUDENT`/`EMPLOYER`). Backfill CHECKdan OLDIN yuritiladi.
+
+**Bilib qabul qilingan qarz:** reja §9 `PLATFORM` kanalini talab qiladi,
+qaror S esa uni doiradan chiqargan. Ikkisi hali kelishtirilmagan — yoki in-app
+o'quvchi qo'shiladi, yoki qaror S reja bilan moslashtiriladi. Kod izohlari
+ikkalasini ham aniq yozadi, ya'ni bu yashirin emas.
+
+---
+
+### 4.7. Bosqich 6 da qotirilgan (2026-09-20) — korxona havolasi
+
+| # | Qaror | Qanday xavfni yopadi |
+|---|---|---|
+| **AJ** | Har amal (ko'rish/yuklab olish/qiziqish) to'rt tekshiruvdan o'tadi va uchtasi (a'zolik + taqdim etish + JORIY rozilik) `candidate_access()` da — BITTA joyda | Bir marta tekshirib "keyin ishonaverish" eng xavfli naqsh bo'lardi: talaba roziligini bekor qilgandan keyin ham havola ishlab turardi. Uchta yo'lga uchta nusxa yozilsa, to'rtinchi yo'l qo'shilganda biri unutiladi |
+| **AK** | Hujjat **ilova orqali oqib o'tadi**, presigned URL BERILMAYDI | Bir marta berilgan presigned havola rozilik bekor qilingandan keyin ham 15 daqiqa ishlaydi — reja §10 ning "har amal joriy rozilikni qayta tekshirsin" va "fayllar public storage orqali chetlab o'tilmasin" bandlarini buzadi |
+| **AL** | Hujjat uchun UCH shart: rozilikda aniq sanab o'tilgan + AYNAN shu talabaga tegishli + **xodim tasdiqlagan** (`AI_VERIFIED` VA `verified_by IS NOT NULL`) | `AI_VERIFIED` o'zi yetarli emas: AI avtomatik tasdiqlaganda `verified_by` bo'sh qoladi, qaror I esa korxonaga faqat xodim tasdiqlagan ma'lumot borishini talab qiladi. "Tegishlilik" sharti esa `document_id` almashtirishni to'sadi — rozilikka boshqa talabaning ID'si yozilgan bo'lsa ham ochilmaydi |
+| **AM** | Korxonaga rad etish sababi AYTILMAYDI — hammasi bir xil 404. Aniq sabab FAQAT jurnalda | Sabablar ajratilsa korxona "bu talaba ro'yxatda bor, lekin roziligi yo'q" degan ma'lumotni olardi — bu ham ma'lumot va u korxonaga tegishli emas |
+| **AN** | Xom token bazada, auditda va xodim javobida YO'Q — faqat SHA-256 xeshi va 12-belgili prefiks. Token faqat yaratish/rotatsiya javobida, bir marta | Reja §10: "tokenni log/auditga xom ko'rinishda yozma". Prefiks havolalarni ajratish uchun yetarli, tiklash uchun emas |
+| **AO** | Muddati o'tgan/bekor qilingan havola — **410**, mavjud bo'lmagani — **404** | Farqdan xavf yo'q: tokenni ko'rgan odam uni allaqachon biladi. Buning o'rniga korxona nima qilishini aniq biladi — yangi havola so'rash |
+| **AP** | Faol havolalar soni cheklangan (standart 3) | Cheksiz bo'lsa rotatsiyaning ma'nosi qolmaydi: eski havolalar ham ishlab turardi |
+| **AQ** | `EmployerViewOut.disclaimer` — **majburiy maydon**, olib tashlab bo'lmaydi | Reja §10: "link tokeni mavjudligi korxonani autentifikatsiya qilgan degani emas" va "jurnal aniq HR shaxsining ko'rganini tasdiqlamaydi". Majburiy maydon bo'lmasa hisobot yozadigan odam osongina teskari talqin qilardi |
+| **AR** | Qiziqish bildirish nomzodlik HOLATINI o'zgartirmaydi — faqat jurnal va xodimga xabar | Bosqichni qo'lda xodim qayd etadi (reja §9). Aks holda tashqi tomon tizimning biznes holatini boshqarib ketardi |
+| **AS** | Korxona sahifasi — server tomonda HTML, `html.escape` bilan. Yangi bog'liqlik (Jinja2) ham, uchinchi frontend ham qo'shilmaydi | Bitta sahifa uchun build/deploy/CI qo'shish ortiqcha. Escaping YAGONA himoya bo'lgani uchun test bilan qulflangan (`<script>`, `<img onerror>`) |
+
+**Hujjatlar birinchi relizda ochilmaydi va bu ATAYLAB:** v1 rozilik matni
+faqat profil maydonlarini qoplaydi, ya'ni `allowed_document_ids` bo'sh
+bo'ladi. Reja §10: "Birinchi relizda roziliksiz asl CV'ni ochma". Mexanizm
+tirik va sinalgan — rozilikka hujjat ID'si yozilsa ochiladi.
+
+---
+
+### 4.8. Bosqich 8 da qotirilgan (2026-09-20) — hisobotlar
+
+| # | Qaror | Qanday xavfni yopadi |
+|---|---|---|
+| **AT** | Konversiya bosqichlari `status_events` dan o'qiladi, joriy holatdan EMAS | Bosqich 5 da bosqichni o'tkazib yuborish joriy qilingan. Joriy holatni tartib bo'yicha solishtirsak, suhbatsiz taklif olgan nomzod "suhbatdan o'tgan" deb sanalardi va suhbat konversiyasi SOXTA oshardi |
+| **AU** | Konversiya — KOGORTA: denominator shu oraliqda TAKLIF qilingan nomzodliklar, keyingi bosqichlar ayni shu to'plam bo'yicha | "Har bosqichni o'z sanasi bilan sanash" foizlarni ma'nosiz qilardi: yanvarda taklif qilingan 100 kishi va martda ishni boshlagan 5 kishi BOSHQA odamlar |
+| **AV** | `date_field` va `denominator` javob PAYLOADIDA qaytadi; UI ularni har hisobot ostida, CSV esa fayl boshida ko'rsatadi | Reja §12 hujjatlashtirishni talab qiladi, lekin sonlarni ko'rgan odam hujjatni o'qimaydi. Fayl esa dashboarddan ajralib pochta orqali sayohat qiladi — tushuntirish u bilan birga ketishi kerak |
+| **AW** | Korxonalar hisobotida HAR USTUN o'z sanasini ishlatadi va `denominator` ularni foiz sifatida solishtirmaslikni aniq aytadi | Martda taqdim etilgan nomzod may oyida ishni boshlashi mumkin. Bitta sana bilan filtrlasak "may hisobotida ish boshlagan 0" chiqardi — hodisa bo'lgan, boshqa oyda |
+| **AX** | Nol denominatorli foiz — `None`, `0` EMAS. UI `—` ko'rsatadi | `0%` "konversiya nol" degan YOLG'ON o'qiladi; aslida o'lchash uchun ma'lumot yo'q |
+| **AY** | Noyob talaba / nomzodlik / hodisa — UCHTA ALOHIDA o'lcham | Reja §12 qabul mezoni: bir talabani ikki ro'yxatga qo'shish noyob talaba sonini oshirmaydi. Bitta "jami" son bu savolga javob bermaydi |
+| **AZ** | Eksport DASHBOARD funksiyalarini chaqiradi, alohida SQL yozmaydi; ruxsat ham BIR XIL bog'liqlik (`REPORT_READ`) | Ikkinchi so'rov yozilsa ikkisi jimgina bir-biridan uzoqlashardi (reja §12 "eksport dashboard bilan mos"). Alohida "eksport ruxsati" esa matritsani ikki joyda yashatardi |
+| **BA** | Hisobotlar FAQAT AGREGAT — PII yo'q | Reja §12 "ichki izoh/shaxsiy ma'lumot ruxsatsiz chiqmasin" talabi shu bilan ta'minlanadi: chiqadigan narsa yo'q. Nomzod ro'yxati alohida, `CANDIDATE_READ` bilan |
+| **BB** | CSV (UTF-8 BOM), `.xlsx` uchun yangi bog'liqlik qo'shilmadi | BOM'siz Excel o'zbek/kirill harflarini buzadi. Ko'p varaqli formatli kitob kerak bo'lsa openpyxl o'sha paytda qo'shiladi |
+
+**Qolgan chegara (javobda `caveat` sifatida):** 0005 migratsiyasi eski
+nomzodliklar uchun `status_events` yozmagan, ya'ni ular konversiyada "taklif
+qilingan, keyingi bosqichga yetmagan" bo'lib ko'rinadi.
+
+---
+
+### 4.9. Bosqich 7 da qotirilgan (2026-09-20) — avtomatik kuzatuv
+
+| # | Qaror | Qanday xavfni yopadi |
+|---|---|---|
+| **BC** | `FollowUpStage` → `CandidacyStatus` ANIQ xaritalash (`STAGE_TO_STATUS`) | Ikki enum bir xil bosqichni ikki xil nom bilan ataydi (`OFFER` vs `OFFERED`), ya'ni tabiiy ko'rinadigan `CandidacyStatus(stage.value)` `ValueError` beradi. `CONTACT` uchun juftlik umuman yo'q |
+| **BD** | `CONTACT` nomzodlik holatini O'ZGARTIRMAYDI | Aloqa biznes bosqichi emas, tekshiruv. "Korxona qo'ng'iroq qildi" degan holat yo'q va bo'lishi ham kerak emas |
+| **BE** | «Ishni boshladim» javobi holatni O'ZGARTIRMAYDI — xodimga vazifa yaratadi | `STARTED` uchun korxona, lavozim va sana SHART (0007 CHECK, qaror AG). Talaba tugmasi ularni bera olmaydi: avtomatik yozsak DB cheklovida yiqilardi yoki hisobotda "qayerda ishlaydi" savoliga javob bermaydigan son bo'lardi |
+| **BF** | Kuzatuv savoli OUTBOX orqali ketadi; outbox `buttons` ustuni bilan kengaytirildi (0008) | Chetlab o'tish osonroq bo'lardi, lekin reja §9 ning butun ishonchlilik apparatini yo'qotardi: tranzaksion yozuv, dedup, retry/backoff, `provider_message_id`. DB rollback bo'lsa xabar ketib qolardi |
+| **BG** | Tugmalar matn KALITI bilan saqlanadi; pochtada tugma yo'q va bu yetkazishni buzmaydi — web yo'li bor (`/followups/pending`) | Telegram bog'lanmagan talaba savolni pochtadan oladi. Web yo'li bo'lmasa u javob bera olmasdi — Bosqich 3 va 6 da tuzatilgan "erishib bo'lmaydigan" xatoning aynan o'zi |
+| **BH** | `last_answer`: `None` — javob YO'Q, `False` — «yo'q» javobi. Alohida rejalashtiriladi va UI'da uch xil ko'rinadi | Uchinchi xato `None` ni `False` deb talqin qilish bo'lardi: "talaba javob bermadi" ni "korxona aloqaga chiqmadi" deb yozib qo'yish |
+| **BI** | Har savol YANGI `question_token` bilan; javob berilgach token O'CHIRILADI | Reja §11: "Eski tugma yangi bosqichni o'zgartirmasin". Token xodim vazifani qo'lga olganda va vazifa to'xtatilganda ham bekor qilinadi |
+| **BJ** | To'xtatish ilgagi UCH joyda: terminal holat, talaba rad etishi, va `send_question` ning o'zi | Ikki qatlam ataylab: ilgak bitta joyda unutilsa savol baribir ketmaydi. Aks holda rad etilgan nomzoddan "ishni boshladingizmi?" deb so'rab turardi |
+| **BK** | Intervallar SOZLAMADA (`"2,5,7"`), buzuq qiymat standartga QAYTADI | Reja 2/5/7 ni TAKLIF qiladi va "ko'r-ko'rona bog'lama" deydi — biznes tasdiqlagach `.env` da o'zgaradi. Bo'sh ro'yxat jim nosozlik berardi: kuzatuv umuman yurmasdi va buni hech kim sezmasdi |
+| **BL** | Savol yuborish va YETKAZISH ajratilgan: `tick-followups` navbatga qo'yadi, `drain-outbox` yetkazadi | Kuzatuv shu bilan reja §9 kafolatlaridan foydalanadi. Bitta taskda qilsak retry/backoff qayta yozilishi kerak bo'lardi |
+
+**Test izolyatsiyasi darsi:** `share()` kuzatuv yaratgani uchun to'rt
+testning tozalash funksiyasi `followup_tasks → applications` RESTRICT da
+yiqildi, hisobot testlari esa boshqa testlarning "bugungi" ma'lumotini
+sanab qoldi. Hisobot testlari endi O'ZIGA XOS tarixiy oynada ishlaydi
+(`created_at` ham aniq belgilanadi), worker testlari esa tikning agregat
+sonlari emas, O'Z vazifasi holatini tekshiradi.
+
+---
+
+### 4.10. Bosqich 9 da qotirilgan (2026-09-20) — mustahkamlash
+
+| # | Qaror | Qanday xavfni yopadi |
+|---|---|---|
+| **BM** | `users.token_version` + JWT `tv` da'vosi; parol o'zgartirish/tiklash versiyani OSHIRADI | JWT'da `jti` ham, versiya ham yo'q edi: parol o'zgartirilgach eski tokenlar muddati tugagunicha ISHLARDI. Telefon o'g'irlangan talaba "parolni o'zgartirdim, endi xavfsiz" deb o'ylardi, o'g'ri esa kirishда davom etardi |
+| **BN** | Versiya `!=` bilan solishtiriladi, `<` bilan EMAS | `<` bo'lsa qo'lda yasalgan katta `tv` bilan token abadiy amal qilardi |
+| **BO** | `tv` yo'q (0009 dan oldingi) tokenlar versiya 0 da ISHLAYDI | Aks holda migratsiya barcha foydalanuvchini bir vaqtda tashqariga chiqarib yuborardi |
+| **BP** | CV'dan chiqarilgan `emails`/`phones` SAQLANMAYDI | Ular butun kodda hech qayerda o'qilmaydi, lekin `DocumentOut` da chiqardi — ya'ni aloqa ma'lumoti rozilik doirasidan TASHQARIDA, JSONB ichida ikkinchi nusxa bo'lib yotardi |
+| **BQ** | Uchta mezon (`ats_score`, `person_match`, `authenticity`) `_criteria` da ALOHIDA | Qaror funksiyasi ularni alohida KIRISH sifatida olardi, lekin natija bitta status + bitta sababga yig'ilardi: ism mos kelmagan hujjatda tekshiruvchi ATS ballini ko'rmasdi |
+| **BR** | CV'da `person_match` — `None` ("tekshirilmadi"), `False` EMAS | CV'ni talabaning o'zi yuklaydi va ism har xil yozilishi mumkin. `False` hisobotda "shaxsga tegishli emas" degan YOLG'ON signal bo'lardi |
+| **BS** | `GET /admin/ops/health` — `FAILED`/tiqilib qolgan/noaniq qatorlar va kechikkan vazifalar KO'RINADI (`AUDIT_READ`) | Ilgari ularni faqat worker logida ko'rish mumkin edi: xodim "Rozilik so'raldi: 10 ta" deb ko'rib, bir hafta kutib, keyin "talabalar javob bermayapti" deb korxonaga aytardi |
+| **BT** | Ops javobida `meaning` maydoni MAJBURIY: "SENT = provayder qabul qildi, talaba o'qidi EMAS" | Bu noto'g'ri talqin aynan monitoring panelida oson bo'lardi |
+| **BU** | Fon saralash (`?background=true`) + holat endpointi; sinqron yo'l STANDART | Nomzodlar ko'p bo'lsa sinxron yo'l HTTP timeout'ga urilardi — eng yomon holat: xodim xato ko'radi, natija esa bazaga yozilgan |
+| **BV** | Celery `PENDING` ning IKKI ma'nosi javobda ochiq yozilgan | "Navbatda" va "bunday task yo'q" ni Celery ajratmaydi; yozilmasa xodim mavjud bo'lmagan task'ni abadiy kutardi |
+
+**Tuzatilgan SOXTA DA'VO:** `pii_masker` docstringi "scrub_text CV matnini
+Gemini'ga yuborishdan oldin redaktsiya qiladi" deb yozardi — aslida
+`scrub_text` CV yo'liga hech qachon qo'llanilmaydi va qo'llanishi ham
+mumkin emas (parsing vazifasining o'zi hujjatni o'qish). Izoh o'rniga
+hujjat/sertifikat uchun HAQIQIY siyosat yozildi (reja §13).
+
+---
+
+---
+
+## 5. Bot-first ro'yxatdan o'tish — maqsad oqimi
+
+```
+/start (token yo'q, foydalanuvchi notanish)
+  │
+  ├─ til tanlash (UZ/RU/EN)
+  │
+  ├─ 1. pochta so'raladi          → @turin.uz tekshiriladi
+  ├─ 2. pochtaga 6 xonali kod     → telegram_id HALI bog'lanmaydi  (qaror C)
+  ├─ 3. talaba kodni botga yozadi
+  ├─ 4. email_verified = TRUE  +  telegram_id bog'lanadi  (atomar)
+  │
+  ├─ 5. majburiy minimum (qarorlar J + M) — 7 savol:
+  │       ism-familiya, talaba ID, yo'nalish (katalogdan), kurs/bitiruv yili,
+  │       GPA, bandlik holati, ish izlash maqsadi
+  │       (GPA majburiy: NULL bo'lsa saralash talabani jimgina chiqarib tashlaydi)
+  │       └─ har qadamdan keyin qoralama DB'ga yoziladi (kamchilik #2)
+  │
+  ├─ 6. EmploymentSurvey avtomatik yaratiladi (qaror K, source="registration")
+  │
+  └─ asosiy menyu   |  profil to'liqligi: 45%
+
+Keyin, ixtiyoriy va bosqichma-bosqich:
+  GPA · tillar+darajalar · ko'nikmalar · joylashuv · ish rejimi ·
+  boshlash imkoniyati · CV · portfolio · izoh
+```
+
+Parol o'rnatish / tiklash (qarorlar D, E, F):
+
+```
+WEB: pochtani kirit → har doim 202 (mavjudlikni oshkor qilmaydi)
+  ├─ telegram_id bor  → BOT: "Parol o'rnatish so'rovi. Siz so'radingizmi? [Ha] [Yo'q]"
+  │                      [Ha] → bot javobida havola: <web>/#/set-password?token=...
+  └─ telegram_id yo'q → pochtaga havola (zaxira yo'l, qaror F)
+       → WEB: yangi parol
+```
+
+`tokens.py` ga bitta yangi maqsad: `PURPOSE_PASSWORD_SET`. Polling kerak emas —
+tasdiqdan keyin havolani bot o'zi beradi.
+
+> **Diqqat (qaror D + mavjud himoya):** `auth.py:110` dagi izoh bo'yicha
+> `POST /auth/register` mavjud qatorga hech qachon yozmaydi. Bu himoya bot orqali
+> yaratilgan `password_hash IS NULL` qatorni ham qoplaydi — ya'ni begona odam uni
+> "parolsiz" deb da'vo qila olmaydi. Parol o'rnatishning yagona yo'li — E oqimi.
+
+---
+
+## 6. Ma'lumotlar modeli — maqsad
+
+Mantiqiy nomlar; amaldagi konvensiyaga moslashtiriladi.
+
+| Obyekt | Holat | Izoh |
+|---|---|---|
+| `Company`, `CompanyContact` | **yangi** | `Job.company_name` matni FK bilan almashtiriladi (expand→backfill→constraint) |
+| `EmploymentSurvey` | **yangi** | Append-only, `idempotency_key`, `source` (`registration`\|`survey`\|`placement`) |
+| `EmploymentRequest` (ariza) | **yangi** | `type`, `status`, `assigned_to`, `submitted_at`, `due_at`, `closed_at`, `closure_reason`; qismli uniq: bir vaqtda bitta faol |
+| `Application` → nomzodlik | **qisman** | Mavjud model kengaytiriladi (parallel jadval yaratilmaydi, reja §3). Biznes status va AI bahosi **ajratiladi** |
+| `CandidateList`, `CandidateListMember` | **yangi** | uniq(`list`,`student`); qo'shish/olib tashlash tarixi |
+| `ConsentRecord` | **yangi** | Talaba + korxona/vakansiya doirasi + ruxsat etilgan maydonlar + matn versiyasi + vaqt + bekor qilish |
+| `StatusEvent` | **yangi** | `actor`, `timestamp`, `old_status`, `new_status`, `reason`, `source` — `AuditLog` bundan ajratiladi |
+| `NotificationOutbox` | **yangi** | DB tranzaksiyasi bilan birga yoziladi, worker commitdan keyin yetkazadi |
+| `FollowUpTask` | **yangi** | `SHARED` dan boshlanadi, sozlanadigan interval |
+| `EmployerAccessLink` | **yangi** | Token + muddat + revoke + rotatsiya; xom token loglanmaydi |
+| `StudentLanguage` | **yangi** | Qaror L — `Student.language_level` o'rnini bosadi |
+| `Job` kengaytmasi | **qisman** | `company_id`, `visibility` (PUBLIC/PRIVATE), `owner_id`, `headcount`, `deadline` |
+| `Student` kengaytmasi | **qisman** | `course_year`, joylashuv, ish rejimi, boshlash imkoniyati, `verified_by`/`verified_at`, `data_source` |
+| `StudentRoster` | **qurilmaydi** | Qaror H — reyestr yo'q. Kelajakda kerak bo'lsa `data_source` allaqachon joyida |
+
+---
+
+## 7. Rollar va ruxsat matritsasi
+
+Joriy: 3 rol. Reja §5 4 ta rol talab qiladi va **texnik adminning biznes vakolatini
+avtomatik kengaytirishni taqiqlaydi**.
+
+Bajarildi (Bosqich 1): `backend/app/core/permissions.py` — yagona haqiqat manbai.
+Oq ro'yxat printsipi: matritsada yo'q rol **rad etiladi**.
+
+| Ruxsat | STUDENT | OFFICER | HEAD | SUPER_ADMIN |
+|---|:-:|:-:|:-:|:-:|
+| `JOB_WRITE` | | ✅ | | |
+| `JOB_READ_PRIVATE` | | ✅ | ✅ | |
+| `CANDIDATE_READ` (PII bilan) | | ✅ | ✅ | |
+| `SHORTLIST_RUN` | | ✅ | | |
+| `CANDIDACY_OUTCOME` | | ✅ | | |
+| `REQUEST_REVIEW` | | ✅ | | |
+| `PROFILE_VERIFY` | | ✅ | | |
+| `DOCUMENT_REVIEW` | | ✅ | | |
+| `COMPANY_WRITE` | | ✅ | | |
+| `LIST_MANAGE` | | ✅ | | |
+| `LIST_SHARE` | | ✅ | | |
+| `DOSSIER_EXPORT` | | ✅ | | |
+| `REPORT_READ` | | ✅ | ✅ | |
+| `CLOSURE_APPROVE` | | | ✅ | |
+| `STAFF_TASK_ASSIGN` | | | ✅ | |
+| `AUDIT_READ` | | | ✅ | ✅ |
+| `USER_ADMIN` | | | | ✅ |
+| `CATALOG_WRITE` | | | | ✅ |
+
+**`STUDENT` da birorta ham xodim ruxsati yo'q** — talaba o'z ma'lumotiga **egalik**
+tekshiruvi orqali kiradi (`student_id == user.student.id`), rol orqali emas.
+Egalikni ruxsat bilan almashtirib bo'lmaydi: aks holda bir talaba boshqasining
+arizasini ko'rardi.
+
+**`SUPER_ADMIN` (texnik) biznes amallarini bajara olmaydi** — reja §5 talabi.
+Seed uchta xodim hisobini yaratadi: `admin` (officer), `rahbar` (head),
+`super` (texnik).
+
+---
+
+## 8. Holat o'tishlari
+
+**Ariza** (`EmploymentRequest`) — nomzodlik statuslaridan **mustaqil**:
+
+```
+DRAFT → SUBMITTED → IN_REVIEW → NEEDS_INFO ⇄ IN_REVIEW
+                             → ELIGIBLE_POOL
+                             → CLOSED  (closure_reason MAJBURIY)
+```
+
+**Nomzodlik** (`Application` kengaytmasi):
+
+```
+INTERNAL → INVITED → CONSENTED → SHARED → INTERVIEW → OFFERED → STARTED
+                   → DECLINED
+terminal: REJECTED · WITHDRAWN · CANCELLED  (sabab majburiy)
+```
+
+Bosqichni o'tkazib yuborish mumkin, lekin **sabab + audit** talab qilinadi.
+
+**Vakansiya**: lifecycle (`DRAFT`/`ACTIVE`/`CLOSED`/`ARCHIVED`) va ko'rinish
+(`PUBLIC`/`PRIVATE`) — **ikki alohida maydon**.
+
+---
+
+## 9. Migratsiya yo'li
+
+Ma'lumot saqlanadi. `expand → backfill → constraint`:
+
+1. **Expand** — yangi jadvallar va nullable ustunlar qo'shiladi; eski ustunlar qoladi
+2. **Backfill** — `Job.company_name` matnidan `Company` qatorlari yaratiladi va
+   `company_id` to'ldiriladi; `Student.language_level` → `StudentLanguage`;
+   mavjud `Application.status` yangi nomzodlik statuslariga xaritalanadi
+3. **Constraint** — `NOT NULL`, unique va FK qo'yiladi; eski ustunlar keyingi
+   relizda o'chiriladi
+
+`AppStatus` xaritasi (backfill uchun taklif, Bosqich 1 da tasdiqlanadi):
+
+| Eski | Yangi |
+|---|---|
+| `APPLIED` | `INTERNAL` |
+| `SHORTLISTED` | `INTERNAL` |
+| `RECOMMENDED` | `SHARED` |
+| `ACCEPTED` | `OFFERED` |
+| `REJECTED` | `REJECTED` |
+
+> `ACCEPTED` → `OFFERED` (`STARTED` emas): eski ma'lumot ish boshlaganini
+> tasdiqlamaydi. `STARTED` faqat xodim qo'lda qayd etganda qo'yiladi (reja §9).
+
+Korxona/talaba o'chirilishi: kaskad **ishlatilmaydi** — arxivlash yoki cheklash,
+audit yo'qolmasin (reja §5).
+
+---
+
+## 10. Ochiq savollar
+
+| # | Savol | Kimga |
+|---|---|---|
+| 2 | ~~TTPU'da nechta yo'nalish bor?~~ **HAL QILINDI (2026-09-18):** foydalanuvchi bilmaydi, keyinchalik to'ldiriladi, har yili o'zgarishi mumkin. Katalogda hozir 4 ta o'rinbosar yozuv turadi; `POST /api/v1/catalog` bilan migratsiyasiz to'ldiriladi (migratsiya `0006`) | — |
+| 3 | Bitiruvchi (alumni) `@turin.uz` pochtasi o'chiriladimi? Agar ha — qaror B/F ular uchun ishlamaydi | biznes |
+| 4 | ~~Korxonaga ko'rsatiladigan maydonlar ro'yxati~~ **HAL QILINDI (2026-09-19, qaror V):** standart to'plam kodda (`DEFAULT_ALLOWED_FIELDS`), o'zgartirish uchun mexanizm tayyor | — |
+| 5 | Follow-up intervallari: 2/5/7 kun boshlang'ich taklif. Tasdiqlanadimi? | biznes |
+| 6 | Katalogga yo'nalish qo'shish huquqi kimda? Hozir `CATALOG_WRITE` = {`DEPARTMENT_HEAD`, `SUPER_ADMIN`}, ya'ni vakansiya yaratadigan `PLACEMENT_OFFICER` yangi yo'nalish qo'sha olmaydi | biznes |
+
+---
+
+**1-savol HAL QILINDI (2026-09-18):** katalog jadvali tanlandi (`catalog_items`,
+`type` = PROGRAM/REGION/INDUSTRY). Sabab: 4 ta enum + har o'zgarishda migratsiya
+yozishdan arzon, referens ham shu yo'ldan borgan.
+
+**2-savol ham HAL QILINDI (2026-09-18):** foydalanuvchi yo'nalishlar ro'yxatini
+bilmaydi, u **keyinchalik to'ldiriladi** va **har yili o'zgarishi mumkin**.
+
+Shundan kelib chiqib: har yili o'zgaradigan ro'yxat PostgreSQL ENUM'da yashay
+olmaydi (har yangi qiymat — migratsiya; `ALTER TYPE` dan qiymat o'chirib
+bo'lmaydi). Shuning uchun `students.department` va `jobs.target_department`
+katalog FK'siga ko'chiriladi (migratsiya `0006`) va administrator ro'yxatni
+`POST/PATCH /api/v1/catalog` orqali migratsiyasiz to'ldiradi.
+
+Enum **faqat** `cefr_level` uchun qoladi — saralash SQL'i uning TARTIBIGA
+tayanadi (`language_level >= min_language_level`, `shortlisting_tasks.py:89`).
+`department` esa faqat tenglik bilan solishtirilgani uchun (`:82`) ko'chirish
+saralashga ta'sir qilmaydi.
+
+---
+
+## 11. Tekshiruv natijalari
+
+`docs/implementation-progress.md` ga qarang.
