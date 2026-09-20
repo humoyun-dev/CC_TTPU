@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import html
 import logging
+import re
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -21,6 +22,42 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
 logger = logging.getLogger("ttpu")
+
+
+class _MaskEmployerToken(logging.Filter):
+    """Korxona havolasidagi TOKEN uvicorn access logiga TUSHMAYDI.
+
+    Uvicorn har bir so'rov uchun to'liq yo'lni yozadi, ya'ni
+    `GET /api/v1/employer/<TOKEN> HTTP/1.1 200`. Token PAROLSIZ kirish
+    kaliti bo'lgani uchun (korxona xodimi uni pochtadan oladi), log fayli
+    qo'lga tushsa nomzodlar ro'yxati ham, hujjatlar ham ochiladi.
+
+    Nginx tomonini `log_format edge` dagi `$request_masked` yopadi; bu yer
+    esa ORQADAGI uvicorn — u shlyuzsiz ham ishga tushishi mumkin.
+
+    Faqat token bo'lagi kesiladi: yo'lning qolgani (`/candidates/...`)
+    diagnostika uchun saqlanadi.
+    """
+
+    _PAT = re.compile(
+        re.escape(f"{settings.API_V1_PREFIX}/employer/") + r"(?P<token>[^/?\s]+)"
+    )
+
+    @classmethod
+    def mask(cls, path: str) -> str:
+        return cls._PAT.sub(lambda m: m.group(0).replace(m["token"], "***"), path)
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        # Uvicorn formatlashdan OLDIN yozadi: args = (ip, metod, yo'l, versiya, status)
+        args = record.args
+        if isinstance(args, tuple) and len(args) > 2 and isinstance(args[2], str):
+            record.args = (*args[:2], self.mask(args[2]), *args[3:])
+        elif isinstance(record.msg, str):
+            record.msg = self.mask(record.msg)
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(_MaskEmployerToken())
 
 
 @asynccontextmanager

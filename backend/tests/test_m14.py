@@ -845,3 +845,106 @@ async def test_consent_request_needs_job() -> None:
             assert "vakansiya" in r.json()["detail"].lower()
     finally:
         await _purge(w.tag)
+
+
+# ── Tekshiruv topilmasi #1: vakansiya BOSHQA korxonaga o'tkazilsa ─────────
+
+@pytest.mark.asyncio
+async def test_consent_does_not_follow_job_to_another_company() -> None:
+    """Vakansiya boshqa korxonaga o'tkazilsa, ESKI rozilik KUCHGA KIRMAYDI.
+
+    TASHQI TEKSHIRUVDA TOPILGAN TESHIK: doira sharti faqat `job_id` ni
+    solishtirardi. Talaba A korxonaga rozilik beradi; xodim vakansiyaning
+    `company_id` maydonini B ga o'zgartiradi; dosye B korxonaga chiqib
+    ketardi — talaba B ga hech qachon rozilik bermagan bo'lsa ham.
+
+    Bu yerda o'zgartirish TO'G'RIDAN-TO'G'RI SQL bilan qilinadi: xizmat
+    qatlami endi buni rad etadi (pastdagi test), lekin eski ma'lumotlar
+    bazasida bunday qator ALLAQACHON bo'lishi mumkin. Tekshirilayotgan
+    narsa — o'qish paytidagi himoya.
+    """
+    import httpx
+
+    from main import app
+
+    async with AsyncSessionLocal() as db:
+        w = await _build(db)
+        other = Company(name=f"Boshqa korxona {w.tag}", created_by=w.officer.id)
+        db.add(other)
+        await db.flush()
+        await consent_service.grant(
+            db, w.student.id, company_id=w.company.id, job_id=w.job.id, channel="web"
+        )
+        await db.commit()
+        job_id, other_id = w.job.id, other.id
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://t/api/v1"
+        ) as c:
+            h = _officer_headers(w.officer)
+            before = await c.post(f"/export/jobs/{job_id}/dossier.pdf", headers=h)
+            assert before.status_code == 200, "rozilik o'z korxonasida ishlamadi"
+
+            async with AsyncSessionLocal() as db:
+                await db.execute(
+                    text("UPDATE jobs SET company_id = :n WHERE id = :j"),
+                    {"n": other_id, "j": job_id},
+                )
+                await db.commit()
+
+            after = await c.post(f"/export/jobs/{job_id}/dossier.pdf", headers=h)
+            assert after.status_code == 409, (
+                "korxona almashgandan keyin ham eski rozilik kuchda qoldi — "
+                "talaba rozi bo'lmagan tashkilotga ma'lumot chiqdi"
+            )
+    finally:
+        await _purge(w.tag)
+
+
+@pytest.mark.asyncio
+async def test_job_company_change_is_refused_while_consent_active() -> None:
+    """Kuchdagi rozilik bo'lsa, vakansiyaning korxonasi almashtirilmaydi.
+
+    Ikkinchi himoya qatlami: o'qishdagi tekshiruv ma'lumotni CHIQARMAYDI,
+    ammo xodim buni "roziliklar sababsiz yo'qoldi" deb ko'rardi. Shuning
+    uchun yozishda ANIQ xato beriladi.
+    """
+    from fastapi import HTTPException
+
+    from app.schemas.job import JobUpdate
+    from app.services import job_service
+
+    async with AsyncSessionLocal() as db:
+        w = await _build(db)
+        other = Company(name=f"Boshqa korxona {w.tag}", created_by=w.officer.id)
+        db.add(other)
+        await db.flush()
+        consent = await consent_service.grant(
+            db, w.student.id, company_id=w.company.id, job_id=w.job.id, channel="web"
+        )
+        await db.commit()
+        job_id, other_id, consent_id = w.job.id, other.id, consent.id
+    try:
+        async with AsyncSessionLocal() as db:
+            with pytest.raises(HTTPException) as e:
+                await job_service.update(
+                    db, w.officer, job_id, JobUpdate(company_id=other_id)
+                )
+            assert e.value.status_code == 409
+            assert "rozilik" in str(e.value.detail)
+
+        # Rozilik bekor qilingach — almashtirishga RUXSAT (blok abadiy emas).
+        async with AsyncSessionLocal() as db:
+            await db.execute(
+                text("UPDATE consent_records SET revoked_at = now() WHERE id = :i"),
+                {"i": consent_id},
+            )
+            await db.commit()
+        async with AsyncSessionLocal() as db:
+            job = await job_service.update(
+                db, w.officer, job_id, JobUpdate(company_id=other_id)
+            )
+            assert job.company_id == other_id
+            await db.commit()
+    finally:
+        await _purge(w.tag)

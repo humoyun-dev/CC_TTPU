@@ -15,7 +15,7 @@ import logging
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import false, or_, select
+from sqlalchemy import and_, false, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.placement import ConsentRecord
@@ -60,7 +60,21 @@ def _scope_filter(company_id: uuid.UUID | None, job_id: uuid.UUID | None):
     """
     branches = []
     if job_id is not None:
-        branches.append(ConsentRecord.job_id == job_id)
+        # VAKANSIYA doirasi KORXONA bilan BIRGA tekshiriladi.
+        #
+        # Ilgari faqat `job_id` solishtirilardi va bu TESHIK edi: vakansiyaning
+        # `company_id` maydoni tahrirlanadi (JobUpdate), ya'ni talaba A
+        # korxonaga rozilik bergandan keyin vakansiya B korxonaga o'tkazilsa,
+        # ESKI rozilik yangi korxona uchun ham kuchda deb hisoblanardi va
+        # ma'lumot B ga eksport qilinardi.
+        #
+        # Endi korxona almashsa rozilik MOS KELMAYDI — tizim yopiq holatga
+        # tushadi va qayta rozilik talab qilinadi. `job_service.update` esa
+        # bunday almashtirishni umuman rad etadi (ikki qatlamli himoya).
+        job_branch = ConsentRecord.job_id == job_id
+        if company_id is not None:
+            job_branch = and_(job_branch, ConsentRecord.company_id == company_id)
+        branches.append(job_branch)
     if company_id is not None:
         branches.append(
             (ConsentRecord.job_id.is_(None)) & (ConsentRecord.company_id == company_id)
