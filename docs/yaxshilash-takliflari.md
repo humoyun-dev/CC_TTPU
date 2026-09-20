@@ -231,7 +231,7 @@ Xodimlarni o'qitish, QA va ekran suratlari uchun.
 
 | Xavf | Holat |
 |---|---|
-| Dev bazadagi olti hisobning paroli `TestPass123!` (men qo'ydim) | Umumiy muhitga chiqarilsa ALBATTA almashtirilishi kerak |
+| Dev bazadagi olti hisobga BIR XIL sinov paroli qo'yilgan (brauzer sinovi uchun men qo'ydim) | Qiymat ataylab bu hujjatga YOZILMAYDI. Umumiy muhitga chiqarilsa ALBATTA almashtirilishi kerak — `seed.py` ni `SEED_STAFF_PASSWORD`/`SEED_STUDENT_PASSWORD` bilan qayta yuritish yoki hashlarni to'g'ridan-to'g'ri yangilash |
 | `.env` da HAQIQIY `GEMINI_API_KEY` | Testlar endi izolyatsiyalangan (`conftest.py`), lekin qo'lda skript ishga tushirish PUL sarflaydi |
 | `.env` da ikki o'lik kalit (`OTP_DEV_STATIC_CODE`, `TELEGRAM_OTP_TTL_SECONDS`) | `extra="ignore"` tufayli jim e'tiborsiz; o'chirish xavfsiz |
 | `PUBLIC_BASE_URL` prodda TO'G'RI bo'lishi SHART | Korxona havolasi va tasdiqlash havolalari aynan shundan quriladi — xato bo'lsa havolalar ishlamaydi |
