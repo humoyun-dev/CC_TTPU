@@ -11,8 +11,12 @@
  * shart o'zgartirilsa xato matni nima buzilganini aytadi.
  */
 import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 
 const dir = process.argv[2];
+// Qaysi ilova ichida turibmiz — ba'zi qo'riqchilar faqat bittasiga
+// tegishli (masalan `OnboardingBody` talaba ilovasida, adminda YO'Q).
+const app = basename(process.cwd());
 if (!dir) {
   console.error("foydalanish: check-guards.mjs <src-katalogi>");
   process.exit(2);
@@ -38,10 +42,33 @@ const GUARDS = [
       "  ya'ni `dangerouslySetInnerHTML` yo'q va XSS yuzasi tug'ilmaydi.",
     optional: true,
   },
+  {
+    file: "lib/api.ts",
+    must: "detailToText(raw)",
+    why:
+      "FastAPI validatsiya xatosida `detail` OBYEKTLAR MASSIVI bo'ladi.\n" +
+      "  `String(detail)` qilinsa foydalanuvchi `[object Object]` ni\n" +
+      "  ko'radi va qaysi maydon xato ekanini bilmaydi — bu ilovaning\n" +
+      "  BARCHA formalariga tegishli.",
+  },
+  {
+    file: "lib/api.ts",
+    apps: ["student"],
+    must: "employment_status: string;",
+    why:
+      "`OnboardingBody` backend TALAB QILGAN har maydonni yuborishi shart.\n" +
+      "  `employment_status` (EmploymentSurvey javobi) tushib qolgan edi va\n" +
+      "  HAR BIR yangi talaba onboardingni tugata olmasdi: server 422\n" +
+      "  qaytarardi. Sxema tomonini backend testi qulflaydi\n" +
+      "  (`test_onboarding_required_fields_are_known`).",
+  },
 ];
 
 let failed = false;
+let checked = 0;
 for (const g of GUARDS) {
+  if (g.apps && !g.apps.includes(app)) continue;
+  checked++;
   let src;
   try {
     src = readFileSync(`${dir}/${g.file}`, "utf8");
@@ -59,4 +86,4 @@ for (const g of GUARDS) {
   }
 }
 if (failed) process.exit(1);
-console.log(`qo'riqchilar: ${GUARDS.length} ta shart — OK`);
+console.log(`qoʻriqchilar: ${checked} ta shart — OK`);

@@ -178,5 +178,12 @@
   "followup.stage.INTERVIEW": "interview",
   "followup.stage.OFFER": "job offer",
   "followup.stage.START": "start of work",
-  "followup.stage.DONE": "done"
+  "followup.stage.DONE": "done",
+  "employer.link_revoked": "This link has been revoked.",
+  "employer.link_expired": "This link has expired.",
+  "employer.not_found": "Not found, or you do not have access.",
+  "employer.error_help": "Contact the placement centre for a new link.",
+  "employer.error_title": "Link does not work",
+  "employer.link_not_found": "No such link.",
+  "notify.request_eligible": "✅ Your request ({type}) is in the pool. We will notify you when a match appears — you can read the reply in the system."
 }

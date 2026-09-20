@@ -1,0 +1,180 @@
+# CI — har push va PR uchun.
+#
+# NEGA KERAK: 275 test, 3 tilli locale pariteti, manba qo'riqchilari,
+# ikkala frontend build va migratsiya aylanmasi — hammasi QO'LDA
+# yuritilardi. Qo'lda tekshirish narsalarni o'tkazib yuboradi.
+#
+# MinIO XIZMATI YO'Q va bu ataylab: to'plam MinIO'siz to'liq o'tadi
+# (tekshirilgan — hujjat testlari storage'ni monkeypatch qiladi).
+# GitHub Actions `services:` bloki `command` ni qo'llab-quvvatlamaydi,
+# ya'ni MinIO uchun alohida qadam kerak bo'lardi — foydasiz murakkablik.
+#
+# GEMINI_API_KEY — SOXTA qiymat. `backend/tests/conftest.py` har testda
+# AI provayderini soxtasiga almashtiradi, ya'ni CI tashqi servisga
+# CHIQMAYDI (reja §14). Haqiqiy kalitni bu yerga BERMANG.
+#
+# Worker/beat ham YO'Q: `test_m9` sxemani 0004 ga tushiradi va ishlab
+# turgan worker bilan qulflanib qolardi (runbook'da yozilgan).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  # Bir branchda yangi push oldingi ishni bekor qiladi — navbat
+  # to'planib qolmasin.
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: backend (testlar va migratsiya)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      db:
+        # pgvector KERAK: `jobs.job_embedding` va `students.profile_embedding`
+        # `vector(768)` ustunlari, HNSW indekslari bilan.
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: ttpu
+          POSTGRES_PASSWORD: ttpu_secret
+          POSTGRES_DB: ttpu_placement
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ttpu -d ttpu_placement"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      DATABASE_URL: postgresql+asyncpg://ttpu:ttpu_secret@localhost:5432/ttpu_placement
+      REDIS_URL: redis://localhost:6379/0
+      # 32+ belgi (config tekshiradi). Bu SIR EMAS — CI uchun soxta.
+      JWT_SECRET_KEY: ci-secret-ci-secret-ci-secret-32ch
+      TELEGRAM_BOT_TOKEN: "test:token"
+      GEMINI_API_KEY: test
+      # `staging`: `production` SMTP_HOST ni majburiy qiladi, `development`
+      # esa MinIO xatosini yutadi. Testlar ham shuni o'rnatadi.
+      ENVIRONMENT: staging
+      DEBUG: "false"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Bog'liqliklarni o'rnatish
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Ruff
+        working-directory: backend
+        run: ruff check app tests scripts main.py
+
+      - name: Kompilyatsiya (sintaksis)
+        working-directory: backend
+        run: python -m compileall -q app tests scripts main.py
+
+      - name: Migratsiya — head
+        working-directory: backend
+        run: alembic upgrade head
+
+      - name: Migratsiya — oxirgi qadamning AYLANMASI
+        working-directory: backend
+        # Yangi migratsiyaning `downgrade` i ishlashini tekshiradi. To'liq
+        # 0001 gacha tushish KERAK EMAS: `test_m9` allaqachon 0004 ga
+        # tushib qaytadi, ya'ni eski ma'lumot yo'li qoplangan.
+        run: |
+          alembic downgrade -1
+          alembic upgrade head
+          alembic current
+
+      - name: Seed (idempotentlik ham tekshiriladi)
+        working-directory: backend
+        env:
+          SEED_STAFF_PASSWORD: ci-staff-password
+          SEED_STUDENT_PASSWORD: ci-student-password
+        run: |
+          python -m scripts.seed
+          python -m scripts.seed   # ikkinchi marta — dublikat yaratmasligi kerak
+
+      - name: Testlar
+        working-directory: backend
+        run: pytest -q
+
+      - name: Tozalash skripti (quruq ish)
+        working-directory: backend
+        # `--apply` YO'Q: skript hech narsa o'chirmasligini tekshiramiz.
+        run: python -m scripts.prune --outbox-days 90 --access-logs-days 365
+
+  frontend:
+    name: frontend (build, locale, qo'riqchilar)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [student, admin]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: ${{ matrix.app }}/package-lock.json
+
+      - name: npm ci
+        working-directory: ${{ matrix.app }}
+        run: npm ci
+
+      - name: Build
+        working-directory: ${{ matrix.app }}
+        # `npm run build` o'zi chaqiradi: check:locales (3 til pariteti),
+        # check:guards (manba qo'riqchilari), tsc --noEmit, vite build.
+        run: npm run build
+
+  # ── Yagona YIG'MA check ───────────────────────────────────────────────────
+  #
+  # `main` himoyasi AYNAN SHU nomni talab qiladi. Nega alohida job:
+  # matritsa checklarining nomi qiymatni o'z ichiga oladi
+  # (`frontend (...) (student)`), ya'ni matritsa o'zgarsa himoyadagi
+  # nom eskirib qoladi va PR JIMGINA "checklar o'tdi" bo'lib merge
+  # bo'lardi. Yig'ma check nomi esa O'ZGARMAYDI.
+  ci-ok:
+    name: ci-ok
+    # `always()`: bog'liq joblar yiqilganda ham ishga tushishi KERAK —
+    # aks holda check umuman paydo bo'lmaydi va "kutilayotgan" holatda
+    # qolib, auto-merge abadiy kutardi.
+    if: always()
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Natijalarni tekshirish
+        run: |
+          echo "backend  = ${{ needs.backend.result }}"
+          echo "frontend = ${{ needs.frontend.result }}"
+          [ "${{ needs.backend.result }}" = "success" ] || exit 1
+          [ "${{ needs.frontend.result }}" = "success" ] || exit 1
+          echo "hammasi o'tdi"

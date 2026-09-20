@@ -47,6 +47,33 @@ async def _reset_loop_bound_singletons():
         tokens._client_singleton = None
 
 
+@pytest.fixture(autouse=True)
+def _mail_transport_ok(monkeypatch):
+    """Pochta yuborish MUVAFFAQIYATLI deb ko'rsatiladi (tarmoqqa chiqmasdan).
+
+    NEGA KERAK: `POST /auth/bot/register/start` pochta ketmasa **503**
+    qaytaradi va kodni Redis'dan O'CHIRADI (auth.py: `if not sent and not
+    settings.DEBUG`). Ya'ni bu fayl SMTP'siz muhitda faqat `DEBUG=true`
+    bo'lganda o'tardi.
+
+    Bu YASHIRIN BOG'LIQLIK edi: lokal `.env` da `DEBUG=true` bo'lgani
+    uchun to'plam o'tardi, CI'da esa `DEBUG=false` bilan IKKI test
+    yiqildi. Test natijasi dev flagiga bog'liq bo'lmasligi kerak.
+
+    Soxta transport `SendResult.sent()` qaytaradi — ya'ni 503 yo'li
+    ATAYLAB chetlab o'tiladi. O'sha yo'lning O'ZI `test_m15` da
+    (yetkazish xatolari) tekshiriladi.
+    """
+    from app.core import mailer
+    from app.core.delivery import SendResult
+
+    async def _ok(*a, **kw):
+        return SendResult.sent()
+
+    monkeypatch.setattr(mailer, "send_code", _ok)
+    monkeypatch.setattr(mailer, "send", _ok)
+
+
 def _subject(email: str, tg: int) -> str:
     """Qaror O: kod (pochta + telegram_id) juftligiga bog'lanadi."""
     return f"{email}|{tg}"

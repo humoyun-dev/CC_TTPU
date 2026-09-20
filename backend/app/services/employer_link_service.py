@@ -281,15 +281,15 @@ async def resolve(db: AsyncSession, raw_token: str) -> EmployerAccessLink:
         )
     ).scalar_one_or_none()
     if link is None:
-        raise HTTPException(status_code=404, detail="Havola topilmadi")
+        raise HTTPException(status_code=404, detail="@employer.link_not_found")
     if link.revoked_at is not None:
         record(db, link, AccessAction.VIEW, outcome=DENY_REVOKED)
         await db.commit()
-        raise HTTPException(status_code=410, detail="Havola bekor qilingan")
+        raise HTTPException(status_code=410, detail="@employer.link_revoked")
     if link.expires_at <= datetime.now(UTC):
         record(db, link, AccessAction.VIEW, outcome=DENY_EXPIRED)
         await db.commit()
-        raise HTTPException(status_code=410, detail="Havola muddati tugagan")
+        raise HTTPException(status_code=410, detail="@employer.link_expired")
     return link
 
 

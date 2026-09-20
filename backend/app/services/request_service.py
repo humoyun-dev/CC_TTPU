@@ -533,6 +533,23 @@ async def staff_review(
                 db, request, template_key="notify.request_needs_info",
                 dedup_suffix=f"needs_info:{seq}",
             )
+        elif payload.status is RequestStatus.ELIGIBLE_POOL:
+            # Bu ariza bo'yicha xodim ishining NATIJASI — talaba bilishi kerak.
+            #
+            # Yuborilganda ketgan xabar "Ko'rib chiqilgach xabar beramiz" deb
+            # VA'DA qiladi. Ilgari faqat `NEEDS_INFO` va `CLOSED` xabar
+            # yuborardi, ya'ni navbatga olingan talaba HECH NARSA olmasdi va
+            # va'da bajarilmasdi (brauzer sinovida aniqlandi). Xodim yozgan
+            # `staff_reply` ham o'qilmasdan turardi.
+            #
+            # `IN_REVIEW` ATAYLAB xabar yubormaydi: u oraliq holat, talabadan
+            # harakat talab qilmaydi va har o'tishda xabar yuborish navbatni
+            # shovqinga aylantirardi.
+            seq = await _status_event_count(db, request.id)
+            await _notify_student(
+                db, request, template_key="notify.request_eligible",
+                dedup_suffix=f"eligible:{seq}",
+            )
     await db.flush()
     return await _return_fresh(db, request)
 

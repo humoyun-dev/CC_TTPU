@@ -178,5 +178,12 @@
   "followup.stage.INTERVIEW": "интервью",
   "followup.stage.OFFER": "предложение о работе",
   "followup.stage.START": "начало работы",
-  "followup.stage.DONE": "завершено"
+  "followup.stage.DONE": "завершено",
+  "employer.link_revoked": "Эта ссылка отозвана.",
+  "employer.link_expired": "Срок действия ссылки истёк.",
+  "employer.not_found": "Не найдено или нет доступа.",
+  "employer.error_help": "Обратитесь в центр занятости за новой ссылкой.",
+  "employer.error_title": "Ссылка не работает",
+  "employer.link_not_found": "Такая ссылка не найдена.",
+  "notify.request_eligible": "✅ Ваша заявка ({type}) принята в очередь. Сообщим при подходящем предложении — ответ можно посмотреть в системе."
 }

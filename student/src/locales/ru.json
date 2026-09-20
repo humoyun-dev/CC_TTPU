@@ -153,5 +153,15 @@
   "doc.status.PENDING": "Проверяется",
   "doc.status.AI_VERIFIED": "Подтверждён",
   "doc.status.NEEDS_REVIEW": "Ручная проверка",
-  "doc.status.REJECTED": "Отклонён"
+  "doc.status.REJECTED": "Отклонён",
+  "onboarding.employmentStatus": "Ваш текущий статус занятости",
+  "onboarding.employmentCompany": "Название компании",
+  "onboarding.employmentPosition": "Должность",
+  "onboarding.seekingGoal": "Какую работу вы ищете?",
+  "employment.SEEKING": "Ищу работу",
+  "employment.EMPLOYED": "Работаю",
+  "employment.SELF_EMPLOYED": "Своё дело",
+  "employment.STUDYING": "Продолжаю учёбу",
+  "employment.NOT_SEEKING": "Не ищу работу",
+  "employment.OTHER": "Другое"
 }

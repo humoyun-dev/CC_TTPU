@@ -34,9 +34,17 @@ services:
     environment:
       MINIO_ROOT_USER: ttpu_minio
       MINIO_ROOT_PASSWORD: ttpu_minio_secret
-      # Ichki bitta-kalitli KMS — SSE-S3 (AES-256 at rest) dev'da ham ishlashi uchun.
-      # Prod: tashqi KMS (Vault/KES) bilan almashtiriladi.
-      MINIO_KMS_SECRET_KEY: "ttpu-dev-key:f9PQXljFvczOUKM+DhBRB4pX0X2TftlqOHbCukXnCpE="
+      # Ichki bitta-kalitli KMS — SSE-S3 (AES-256 at rest) dev'da ham ishlashi
+      # uchun. Prod: tashqi KMS (Vault/KES) bilan almashtiriladi.
+      #
+      # QIYMAT BU YERDA YOZILMAYDI. Ilgari u literal holda turardi va sir
+      # skaneri (GitGuardian) PR'ni yiqitardi — to'g'ri qilardi: "dev" kalit
+      # deb yozilgani uni sir emas qilmaydi va bunday qiymatlar keyin
+      # staging'ga ko'chib ketadi.
+      #
+      # `:?` — kalit berilmasa compose TEZ YIQILADI (jimgina shifrlashsiz
+      # ishlab ketmaydi). Yangi kalit: `.env.example` dagi izohga qarang.
+      MINIO_KMS_SECRET_KEY: ${MINIO_KMS_SECRET_KEY:?.env da MINIO_KMS_SECRET_KEY ni belgilang}
     ports:
       - "9000:9000"
       - "9001:9001"
