@@ -298,5 +298,9 @@
   "ops.escalationStuck": "Eslatma ketmagan",
   "link.copy": "Nusxa olish",
   "candidates.running": "Saralanmoqda…",
-  "candidates.stillRunning": "Saralash hali davom etmoqda — sahifani keyinroq yangilang."
+  "candidates.stillRunning": "Saralash hali davom etmoqda — sahifani keyinroq yangilang.",
+  "requests.documents": "Talaba hujjatlari",
+  "requests.docShareable": "korxonaga ulashish mumkin",
+  "requests.docOpen": "Ochish",
+  "requests.docUnavailable": "havola yo'q"
 }

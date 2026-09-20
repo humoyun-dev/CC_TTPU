@@ -315,6 +315,8 @@ export const api = {
     const qs = p.toString();
     return req<StaffRequest[]>(`/admin/requests${qs ? `?${qs}` : ""}`);
   },
+  // Tafsilot — hujjatlar bilan. Navbat javobida `documents` bo'sh bo'ladi.
+  requestDetail: (id: string) => req<StaffRequest>(`/admin/requests/${id}`),
   claimRequest: (id: string) =>
     req<StaffRequest>(`/admin/requests/${id}/claim`, { method: "POST" }),
   reviewRequest: (
@@ -688,6 +690,17 @@ export type StaffRequest = {
   due_at: string | null;
   closed_at: string | null;
   closure_reason: string | null;
+  // Talabaning hujjatlari — FAQAT tafsilot so'rovida to'ladi
+  // (navbatda bo'sh: har qator uchun presigned havola yasash qimmat).
+  documents?: StaffRequestDoc[];
+};
+export type StaffRequestDoc = {
+  id: string;
+  doc_type: string;
+  status: string;
+  is_shareable: boolean;
+  download_url: string | null;
+  created_at: string;
 };
 export const REQUEST_STATUSES = [
   "SUBMITTED",

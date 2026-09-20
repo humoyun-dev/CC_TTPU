@@ -119,6 +119,11 @@ export function Requests() {
 
 function ReviewForm({ request, onDone }: { request: StaffRequest; onDone: () => void }) {
   const { t } = useTranslation();
+  // TAFSILOT alohida yuklanadi — talabaning hujjatlari FAQAT shu yerda
+  // keladi (navbat javobida ular bo'sh). Xodim CV'ni ko'rmasdan qaror
+  // qabul qilishga majbur edi: hujjat alohida navbatda yotardi.
+  const { data: detail } = useApi(() => api.requestDetail(request.id), [request.id]);
+  const docs = detail?.documents ?? [];
   const [status, setStatus] = useState(request.status);
   const [reply, setReply] = useState(request.staff_reply ?? "");
   const [notes, setNotes] = useState(request.internal_notes ?? "");
@@ -146,6 +151,39 @@ function ReviewForm({ request, onDone }: { request: StaffRequest; onDone: () => 
             ))}
           </Select>
         </div>
+        {docs.length > 0 && (
+          <div className="rounded-lg border border-line p-3">
+            <Label>{t("requests.documents")}</Label>
+            <ul className="mt-1 space-y-1 text-sm">
+              {docs.map((d) => (
+                <li key={d.id} className="flex items-center gap-2">
+                  <span>{t(`doctype.${d.doc_type}`, { defaultValue: d.doc_type })}</span>
+                  <Badge>{d.status}</Badge>
+                  {d.is_shareable && (
+                    <span className="text-xs text-muted">{t("requests.docShareable")}</span>
+                  )}
+                  {/* Havola bo'lmasligi mumkin: saqlash xizmati javob
+                      bermasa server `null` qaytaradi va ekran baribir
+                      ochiladi. */}
+                  {d.download_url ? (
+                    <a
+                      className="ml-auto text-xs text-brand-700 underline"
+                      href={d.download_url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {t("requests.docOpen")}
+                    </a>
+                  ) : (
+                    <span className="ml-auto text-xs text-muted">
+                      {t("requests.docUnavailable")}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <div>
           <Label>{t("requests.reply")}</Label>
           <Textarea value={reply} onChange={(e) => setReply(e.target.value)} />

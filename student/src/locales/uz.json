@@ -109,6 +109,8 @@
   "consent.decline": "Rozi emasman",
   "consent.fieldsTitle": "Korxona ko'radigan ma'lumotlar",
   "consent.fieldsList": "ism, talaba ID, yo'nalish, GPA, bitiruv yili, til darajasi, tasdiqlangan ko'nikmalar",
+  "consent.docsTitle": "Qaysi hujjatlarni korxona ocha olsin?",
+  "consent.docsHint": "Majburiy emas. Tanlamasangiz korxona faqat maydonlarni ko'radi.",
   "consent.revokeWarning": "Rozilikni keyinroq bekor qilishingiz mumkin — bu keyingi yuborishlarni to'xtatadi. Korxona allaqachon ko'rgan yoki yuklab olgan nusxani qaytarib olish kafolatlanmaydi.",
   "consent.revokeAction": "Rozilikni bekor qilish",
   "consent.revoked": "Bekor qilingan",

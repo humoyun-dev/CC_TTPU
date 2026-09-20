@@ -4,6 +4,7 @@ import {
   api,
   ApiError,
   catalogLabel,
+  type Doc,
   type MyApplication,
   type PendingQuestion,
 } from "@/lib/api";
@@ -126,11 +127,28 @@ function Row({ app, onChanged }: { app: MyApplication; onChanged: () => void }) 
   // holatda backend 409 beradi va tugma foydasiz bo'lardi.
   const awaitingAnswer = app.candidacy_status === "INVITED";
 
+  // Ulashishga YAROQLI hujjatlar — faqat taklif javob kutayotganda so'raladi
+  // (boshqa qatorlar uchun bu so'rov bekorchi ish bo'lardi).
+  const { data: docs } = useApi(
+    () =>
+      app.candidacy_status === "INVITED"
+        ? api.documents().then((d) => d.filter((x) => x.is_shareable))
+        : Promise.resolve([] as Doc[]),
+    [app.candidacy_status, app.id],
+  );
+  // Talaba TANLAGAN hujjatlar. Standart — BO'SH: rozilik bilan "CV'mni ham
+  // bering" degani bir xil emas (reja §10).
+  const [pickedDocs, setPickedDocs] = useState<string[]>([]);
+  const toggleDoc = (id: string) =>
+    setPickedDocs((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+
   const respond = (accept: boolean) => async () => {
     setBusy(true);
     setErr("");
     try {
-      await api.respondConsent(app.id, accept);
+      // Rad etishda hujjat YUBORILMAYDI: tanlov qoldiq bo'lib qolgan
+      // bo'lsa ham, "yo'q" degan javob bilan hujjat ulashish mantiqsiz.
+      await api.respondConsent(app.id, accept, undefined, accept ? pickedDocs : []);
       onChanged();
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : "error");
@@ -175,6 +193,26 @@ function Row({ app, onChanged }: { app: MyApplication; onChanged: () => void }) 
             {/* Bekor qilish kafolati CHEGARASI shu yerda aytiladi — keyin
                 emas: talaba nimaga rozi bo'layotganini oldin bilishi kerak. */}
             <p className="text-xs text-slate-500">{t("consent.revokeWarning")}</p>
+            {/* HUJJAT TANLASH — ataylab alohida va ataylab BO'SH boshlanadi.
+                Ilgari hujjat ro'yxati hech qachon to'ldirilmasdi, ya'ni
+                korxona ko'rinishidagi "hujjatlar" bo'limi HAMISHA bo'sh
+                chiqardi: e'lon qilingan imkoniyat aslida ishlamasdi. */}
+            {docs != null && docs.length > 0 && (
+              <div className="space-y-1 rounded border border-line bg-surface p-2">
+                <p className="text-xs font-medium">{t("consent.docsTitle")}</p>
+                {docs.map((d) => (
+                  <label key={d.id} className="flex items-center gap-2 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={pickedDocs.includes(d.id)}
+                      onChange={() => toggleDoc(d.id)}
+                    />
+                    {t(`doctype.${d.doc_type}`)}
+                  </label>
+                ))}
+                <p className="text-xs text-slate-500">{t("consent.docsHint")}</p>
+              </div>
+            )}
             <div className="flex gap-2">
               <Button size="sm" disabled={busy} onClick={respond(true)}>
                 {t("consent.accept")}

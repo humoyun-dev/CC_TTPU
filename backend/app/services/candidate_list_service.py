@@ -29,8 +29,10 @@ from sqlalchemy.orm import selectinload
 from app.core import audit
 from app.models.application import Application
 from app.models.company import Company
+from app.models.document import StudentDocument
 from app.models.enums import (
     CandidacyStatus,
+    DocStatus,
     ListStatus,
     NotificationChannel,
 )
@@ -525,6 +527,45 @@ async def member_count(db: AsyncSession, list_id: uuid.UUID) -> int:
 
 # ── Talaba tomoni ──────────────────────────────────────────────────────────
 
+async def _shareable_ids(
+    db: AsyncSession, student_id: uuid.UUID, wanted: list[uuid.UUID] | None
+) -> list[str]:
+    """Tanlangan hujjatlarni TEKSHIRADI va ro'yxat sifatida qaytaradi.
+
+    Uch shart: hujjat SHU talabaniki, XODIM tasdiqlagan va mavjud. Bittasi
+    ham bajarilmasa 422 — JIMGINA TASHLAB KETILMAYDI: talaba "tanladim"
+    deb o'ylab, korxona esa hech narsa ko'rmasdi va bu rozilik dalilida
+    ham noto'g'ri yozilib qolardi.
+
+    Xato matnida QAYSI hujjat ekani ko'rsatilmaydi: begona ID kiritib
+    "bu hujjat bor" degan javobni olish mumkin bo'lmasin.
+    """
+    if not wanted:
+        return []
+    rows = (
+        await db.execute(
+            select(StudentDocument).where(
+                StudentDocument.id.in_(list(wanted)),
+                StudentDocument.student_id == student_id,
+                # Shart `employer_link_service._allowed_documents` bilan
+                # BIR XIL (qaror I) — aks holda tanlanadigan, lekin
+                # ochilmaydigan hujjat paydo bo'lardi.
+                StudentDocument.status == DocStatus.AI_VERIFIED,
+                StudentDocument.verified_by.is_not(None),
+            )
+        )
+    ).scalars().all()
+    if len(rows) != len(set(wanted)):
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Tanlangan hujjatlardan biri ulashishga yaroqli emas "
+                "(faqat xodim tasdiqlagan hujjatlar ulashiladi)"
+            ),
+        )
+    return [str(d.id) for d in rows]
+
+
 async def student_respond(
     db: AsyncSession,
     student: Student,
@@ -534,6 +575,7 @@ async def student_respond(
     channel: str,
     ip: str | None = None,
     note: str | None = None,
+    document_ids: list[uuid.UUID] | None = None,
 ) -> Application:
     """Talaba taklifga javob beradi: INVITED -> CONSENTED yoki DECLINED.
 
@@ -543,6 +585,12 @@ async def student_respond(
 
     Doira: SHU VAKANSIYA (`job_id`). Korxonaning boshqa vakansiyalarini
     qoplamaydi (qaror U).
+
+    `document_ids` — talaba O'ZI tanlagan hujjatlar. Bo'sh bo'lsa korxona
+    faqat maydonlarni ko'radi, FAYLNI EMAS (reja §10). Ilgari bu ro'yxatni
+    HECH KIM to'ldirmasdi, ya'ni hujjat ulashish yo'li butunlay o'lik edi:
+    korxona ko'rinishida "hujjatlar" bo'limi bor, lekin u hamisha bo'sh
+    chiqardi.
     """
     candidacy = (
         await db.execute(
@@ -570,6 +618,7 @@ async def student_respond(
             job_id=candidacy.job_id,
             channel=channel,
             ip=ip,
+            allowed_document_ids=await _shareable_ids(db, student.id, document_ids),
         )
         candidacy.candidacy_status = CandidacyStatus.CONSENTED
         # Oldingi sabab (agar bo'lsa) tozalanadi: u boshqa holatga tegishli edi.

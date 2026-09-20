@@ -298,5 +298,9 @@
   "ops.escalationStuck": "Reminder not sent",
   "link.copy": "Copy",
   "candidates.running": "Shortlisting…",
-  "candidates.stillRunning": "Shortlisting is still running — refresh the page later."
+  "candidates.stillRunning": "Shortlisting is still running — refresh the page later.",
+  "requests.documents": "Student documents",
+  "requests.docShareable": "shareable with employer",
+  "requests.docOpen": "Open",
+  "requests.docUnavailable": "link unavailable"
 }

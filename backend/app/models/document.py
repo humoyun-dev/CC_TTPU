@@ -61,6 +61,17 @@ class StudentDocument(UUIDMixin, TimestampMixin, Base):
         """
         return (self.ai_extracted_data or {}).get("_criteria") or {}
 
+    @property
+    def is_shareable(self) -> bool:
+        """Korxonaga ULASHISHGA yaroqlimi (rozilik paytida tanlash uchun).
+
+        `employer_link_service._allowed_documents` dagi shart bilan BIR XIL
+        bo'lishi SHART: `AI_VERIFIED` + xodim tasdig'i (qaror I). Ikki joyda
+        ikki xil shart bo'lsa, talaba tanlay oladigan, lekin korxona
+        ocha olmaydigan hujjat paydo bo'lardi.
+        """
+        return self.status is DocStatus.AI_VERIFIED and self.verified_by is not None
+
     student: Mapped["Student"] = relationship(back_populates="documents")
     reviewer: Mapped["User | None"] = relationship()
 

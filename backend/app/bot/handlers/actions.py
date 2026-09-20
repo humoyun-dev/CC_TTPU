@@ -138,23 +138,113 @@ async def my_apps(msg: Message, state: FSMContext) -> None:
         )
 
 
-@router.callback_query(F.data.startswith("cons:"))
-async def consent_answer(cb: CallbackQuery, state: FSMContext) -> None:
-    """Rozilik javobi. `accept` tugma prefiksidan, mijoz yuborgan matndan emas."""
-    _, choice, candidacy_id = cb.data.split(":", 2)
+def _doc_picker(candidacy_id: str, docs: list[dict], chosen: set[str], lang) -> object:
+    """Hujjat tanlash klaviaturasi: har hujjat — YOQISH/O'CHIRISH tugmasi."""
+    kb = InlineKeyboardBuilder()
+    for d in docs:
+        mark = "☑️" if d["id"] in chosen else "⬜️"
+        label = _DOC_LABELS.get(d["doc_type"], d["doc_type"])
+        kb.button(text=f"{mark} {label}", callback_data=f"cdoc:{candidacy_id}:{d['id']}")
+    kb.button(text=tr("consent.docs_confirm", lang), callback_data=f"cdok:{candidacy_id}")
+    kb.adjust(1)
+    return kb.as_markup()
+
+
+async def _finish_consent(cb: CallbackQuery, state: FSMContext, candidacy_id: str,
+                          *, accept: bool, document_ids: list[str] | None = None) -> None:
+    """Javobni backendga yuboradi va tugmalarni olib tashlaydi."""
     lang = await lang_of(state, cb.from_user.id)
     try:
-        await api.respond_consent(cb.from_user.id, candidacy_id, accept=choice == "y")
+        await api.respond_consent(
+            cb.from_user.id, candidacy_id, accept=accept, document_ids=document_ids
+        )
     except api.BackendError as exc:
         # 409 — eski tugma bosilgan (allaqachon javob berilgan). Matn
         # backenddan keladi, bot o'zidan to'qib chiqarmaydi.
         await cb.answer(exc.detail, show_alert=True)
         return
-    key = "consent.granted" if choice == "y" else "consent.declined"
+    key = "consent.granted" if accept else "consent.declined"
     # Tugmalar OLIB TASHLANADI: aks holda talaba qayta bosib 409 olardi.
     await cb.message.edit_reply_markup(reply_markup=None)
-    await cb.message.answer(tr(key, lang))
+    if accept and document_ids:
+        await cb.message.answer(
+            tr(key, lang) + "\n" + tr("consent.docs_shared", lang, n=len(document_ids))
+        )
+    elif accept and document_ids is not None:
+        # Tanlov ko'rsatilgan, lekin hech narsa belgilanmagan. Talaba nima
+        # bo'lganini BILISHI kerak: aks holda u hujjatini ham yuborgan deb
+        # o'ylab, korxona esa faqat maydonlarni ko'rardi.
+        await cb.message.answer(tr(key, lang) + "\n" + tr("consent.docs_none", lang))
+    else:
+        await cb.message.answer(tr(key, lang))
+    await state.update_data(consent_docs=None, consent_pick=None)
     await cb.answer()
+
+
+@router.callback_query(F.data.startswith("cdoc:"))
+async def consent_doc_toggle(cb: CallbackQuery, state: FSMContext) -> None:
+    """Hujjatni tanlash/bekor qilish — klaviatura joyida yangilanadi."""
+    _, candidacy_id, doc_id = cb.data.split(":", 2)
+    lang = await lang_of(state, cb.from_user.id)
+    data = await state.get_data()
+    docs = data.get("consent_docs") or []
+    chosen = set(data.get("consent_pick") or [])
+    chosen.symmetric_difference_update({doc_id})
+    await state.update_data(consent_pick=sorted(chosen))
+    await cb.message.edit_reply_markup(
+        reply_markup=_doc_picker(candidacy_id, docs, chosen, lang)
+    )
+    await cb.answer()
+
+
+@router.callback_query(F.data.startswith("cdok:"))
+async def consent_doc_confirm(cb: CallbackQuery, state: FSMContext) -> None:
+    """Tanlov tugadi — rozilik AYNAN SHU PAYTDA yoziladi."""
+    candidacy_id = cb.data.split(":", 1)[1]
+    data = await state.get_data()
+    await _finish_consent(
+        cb, state, candidacy_id, accept=True,
+        document_ids=list(data.get("consent_pick") or []),
+    )
+
+
+@router.callback_query(F.data.startswith("cons:"))
+async def consent_answer(cb: CallbackQuery, state: FSMContext) -> None:
+    """Rozilik javobi. `accept` tugma prefiksidan, mijoz yuborgan matndan emas.
+
+    "Roziman" bosilganda rozilik DARHOL yozilmaydi: avval talaba QAYSI
+    hujjatini ulashishini tanlaydi. Rozilik berish bilan "CV'mni ham
+    bering" degani BIR XIL EMAS (reja §10) — ilgari hujjat ro'yxati hech
+    qachon to'ldirilmasdi va korxona ko'rinishidagi "hujjatlar" bo'limi
+    HAMISHA bo'sh chiqardi.
+
+    Ulashishga yaroqli hujjati bo'lmagan talabaga qo'shimcha qadam
+    KO'RSATILMAYDI — u bosadigan tugmasi yo'q ekranni ko'rardi.
+    """
+    _, choice, candidacy_id = cb.data.split(":", 2)
+    lang = await lang_of(state, cb.from_user.id)
+
+    if choice == "y":
+        try:
+            docs = [
+                d for d in await api.get_documents(cb.from_user.id)
+                if d.get("is_shareable")
+            ]
+        except api.BackendError:
+            # Hujjat ro'yxati kelmasa rozilik YO'QOLMAYDI: hujjatsiz davom
+            # etamiz (maydonlar baribir ulashiladi).
+            docs = []
+        if docs:
+            await state.update_data(consent_docs=docs, consent_pick=[])
+            await cb.message.edit_reply_markup(reply_markup=None)
+            await cb.message.answer(
+                tr("consent.docs_ask", lang),
+                reply_markup=_doc_picker(candidacy_id, docs, set(), lang),
+            )
+            await cb.answer()
+            return
+
+    await _finish_consent(cb, state, candidacy_id, accept=choice == "y")
 
 
 @router.callback_query(F.data.startswith("fu:"))

@@ -541,6 +541,16 @@ qolib ketardi.
 | **FD** | `IN_REVIEW` ATAYLAB jim qoladi | Oraliq holat, talabadan harakat talab qilmaydi; har o'tishda xabar yuborish navbatni shovqinga aylantirardi |
 | **FE** | Qo'riqchilar ILOVAGA bog'lanadi (`apps: ["student"]`) | `OnboardingBody` faqat talaba ilovasida bor; ilovaga bog'lanmasa qo'riqchi adminda yolg'on yiqilardi. Sanoq ham o'tkazib yuborilganlarni hisoblamaydi |
 | **FF** | Sxema tomonini BACKEND testi, forma tomonini JS QO'RIQCHISI tekshiradi | Backend konteyneri frontend manbasini ko'rmaydi (`/student` yo'q). Ikki yarim bir-birini qoplaydi: sxemaga yangi majburiy maydon qo'shilsa Python testi, formadan tushib qolsa JS qo'riqchisi yiqiladi |
+| **FG** | Rozilik doirasi KORXONA + VAKANSIYA juftligi bo'yicha mos keladi | Vakansiyaning `company_id` maydoni tahrirlanadi: talaba A ga rozilik bergach vakansiya B ga o'tkazilsa, faqat `job_id` solishtiruvchi shart eski rozilikni B uchun ham kuchda deb hisoblardi va dosye talaba rozi bo'lmagan tashkilotga chiqardi |
+| **FH** | Kuchdagi rozilik bo'lsa vakansiyaning korxonasi ALMASHTIRILMAYDI (409) | O'qishdagi tekshiruv ma'lumotni chiqarmaydi, lekin xodim buni "roziliklar sababsiz yo'qoldi" deb ko'rardi. Yechim yo'li — yangi korxona uchun yangi vakansiya |
+| **FI** | Korxona tokeni loglarda `***` bilan maskalanadi (nginx `map` + uvicorn filtri) | Token PAROLSIZ kirish kaliti; log fayllari devops, jurnal yig'gich va zaxira nusxalar orqali kengroq o'qiladi. Yo'lning qolgani saqlanadi — diagnostika yo'qolmasin |
+| **FJ** | Xodim bera oladigan holat o'tishlari JADVAL bilan cheklanadi (`_TRANSITIONS`) | Tekshiruvsiz yopilgan ariza `IN_REVIEW` ga qaytarilganda `closed_at` eski qiymatda qolardi: hisobot "yopilgan", navbat "ochiq" deb ko'rsatardi — bir ariza ikki haqiqatga ega bo'lardi |
+| **FK** | Qayta ochishning YAGONA yo'li `CLOSED -> IN_REVIEW`, izlar tozalanadi | To'g'ridan-to'g'ri `ELIGIBLE_POOL` ga sakrash ko'rib chiqishni o'tkazib yuborardi. Shu turda boshqa ochiq ariza bo'lsa 409 (qismli UNIQUE indeksi buzilib 500 bermasin) |
+| **FL** | A'zolik so'rovida `removed_at IS NULL` FILTRI so'rovda bo'ladi | Chiqarib qayta qo'shilgan talabada ikki qator bo'ladi va `scalar_one_or_none()` portlardi. `uq_list_member_active` yetarli emas: u ikki FAOL qatorni taqiqlaydi, "olib tashlangan + faol" juftligi esa qonuniy |
+| **FM** | Veb qoralamasi AVTOMATIK emas, TUGMA bilan saqlanadi | Forma ochilishi DB'ga yozmasligi kerak (bo'sh qatorlar paydo bo'lardi); har tugma bosilishida so'rov yuborish talaba bilmagan holda qator ochardi. Saqlash — ongli amal |
+| **FN** | Hujjatlarni ULASHISHNI TALABA tanlaydi, standart — BO'SH | `allowed_document_ids` ustuni bor va korxona yo'li uni tekshiradi, lekin uni HECH KIM to'ldirmasdi: hujjat ulashish yo'li o'lik edi. Rozilik berish bilan "CV'mni ham bering" degani BIR XIL EMAS (reja §10) |
+| **FO** | Tanlash sharti korxona yo'li bilan BIR XIL: `AI_VERIFIED` + xodim tasdig'i | Ikki joyda ikki xil shart bo'lsa, talaba tanlay oladigan, lekin korxona ocha olmaydigan hujjat paydo bo'lardi. Yaroqsiz hujjat tanlansa 422 — jimgina tashlab ketilmaydi |
+| **FP** | Talabaning hujjatlari ariza TAFSILOTIDA ko'rinadi, navbatda emas | Xodim CV'ni umuman ko'rmasdi (hujjat alohida navbatda yotardi) va "qiziqishlar" matniga qarab qaror qabul qilardi. Navbatda esa har qator uchun presigned havola yasash keraksiz sekinlik |
 
 ---
 

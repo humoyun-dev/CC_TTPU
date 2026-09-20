@@ -2024,10 +2024,10 @@ u ham AYNI SHU filtrdan foydalanishi shart.
 
 | Band | Holat |
 |---|---|
-| 1. Branch/PR, backend, admin UI, talaba UI, bot oqimlari | ⚠️ `feature/employment-crm` da commit qilingan; **push qilinmagan, PR yo'q** |
-| 2. Alembic migratsiyalari + backfill ko'rsatmalari | ✅ 0005–0010, har birida NEGA va backfill izohi |
+| 1. Branch/PR, backend, admin UI, talaba UI, bot oqimlari | ✅ `main` ga PR #1–#6 orqali qo'shildi (auto-merge, CI majburiy) |
+| 2. Alembic migratsiyalari + backfill ko'rsatmalari | ✅ 0005–0012, har birida NEGA va backfill izohi |
 | 3. API, permission matrix, status o'tishlari hujjati | ✅ spec §4 (qarorlar A–CL), §7, §8 |
-| 4. Testlar + bajarilgan buyruqlar va HAQIQIY natijalar | ✅ 237 test, har bosqich hisobotida chiqish bilan |
+| 4. Testlar + bajarilgan buyruqlar va HAQIQIY natijalar | ✅ 287 test + `scripts/pilot.py` (33 qadamli uchdan-uchga oqim), har bosqich hisobotida chiqish bilan |
 | 5. `.env.example`, ishga tushirish, worker/scheduler, rollback | ✅ pastdagi bo'limlarda |
 
 ### Kanal publish uchun operatsion qadam
@@ -2284,6 +2284,73 @@ majburiy qilishni xohlasangiz: himoyadagi `contexts` ga
 `"GitGuardian Security Checks"` qo'shiladi.
 
 ---
+
+## Tashqi kod tekshiruvi bo'yicha tuzatishlar (2026-09-20)
+
+Tashqi tekshiruvchi `main` @ `8eb9aa1` ni ko'rib, 5 ta nuqson va 4 ta
+funksional bo'shliq aytdi. Tartib tekshiruvchi talab qilganidek: avval
+ikki xavfsizlik nuqsoni, keyin ariza va ro'yxat nuqsonlari, so'ng to'liq
+integratsion test va pilot.
+
+### Xavfsizlik (PR #5)
+
+| # | Nuqson | Tuzatish |
+|---|---|---|
+| 1 | Rozilik doirasi korxonani tekshirmasdi: vakansiya boshqa korxonaga o'tkazilsa eski rozilik kuchda qolardi | Doira `company_id` + `job_id` JUFTLIGI bo'yicha (qaror FG); yozishda 409 (qaror FH) |
+| 2 | Korxona tokeni access logga to'liq yozilardi | nginx `map` -> `$request_masked` + uvicorn filtri (qaror FI) |
+
+### Ariza va ro'yxat (PR #6)
+
+| # | Nuqson | Tuzatish |
+|---|---|---|
+| 3 | Holat o'tishlari majburlanmasdi; `CLOSED -> IN_REVIEW` da `closed_at` qolardi | `_TRANSITIONS` jadvali + qayta ochish qoidasi (qarorlar FJ, FK) |
+| 5 | Chiqarib qayta qo'shilgan a'zo `MultipleResultsFound` berardi | So'rovga `removed_at IS NULL` (qaror FL). YANGI MIGRATSIYA KERAK EMAS: `uq_list_member_active` allaqachon bor, lekin u faqat ikki FAOL qatorni taqiqlaydi |
+| 4 | Veb qoralamasi sahifa yangilanganda yo'qolardi | "Qoralamani saqlash" tugmasi (qaror FM) |
+
+### Funksional bo'shliqlar
+
+| Bo'shliq | Holat |
+|---|---|
+| Talaba hujjat ulashishni tanlay olmasdi | ✅ `allowed_document_ids` endi TALABA tanlovidan to'ladi — bot (tugmali tanlov) va web (belgilash). Ilgari ro'yxat hech qachon to'ldirilmasdi, ya'ni korxona ko'rinishidagi "hujjatlar" bo'limi HAMISHA bo'sh chiqardi (qarorlar FN, FO) |
+| Ariza ko'rib chiqishda CV ko'rinmasdi | ✅ `GET /admin/requests/{id}` endi talabaning hujjatlarini presigned havola bilan qaytaradi; admin UI ularni ko'rsatadi (qaror FP) |
+| `.xlsx` / hisobot PDF | ⏸️ CSV (UTF-8 BOM) qoladi — qaror BB. Excel uni to'g'ri ochadi; ko'p varaqli kitob kerak bo'lganda openpyxl o'sha paytda qo'shiladi |
+| Progress hujjati eskirgan edi | ✅ "push qilinmagan" bandi olib tashlandi, sonlar yangilandi |
+
+### Tekshiruv
+
+- 291 test (tuzatishlarning har biri qaytarilganda YIQILISHI alohida
+  tasdiqlandi), ruff, ikkala frontend build, locale pariteti;
+- `scripts/pilot.py` — 38 qadamli uchdan-uchga oqim, hammasi o'tdi;
+- nginx maskalashi ishlab turgan nginx ustida jonli tekshirildi.
+
+## Pilot tekshiruv — uchdan-uchga oqim
+
+    docker compose exec -T api python scripts/pilot.py
+
+Bir talabaning BOSHIDAN OXIRIGACHA bo'lgan yo'lini haqiqiy HTTP orqali
+o'tadi: botda ro'yxatdan o'tish → anketa → ariza qoralamasi → yuborish →
+xodim ko'rib chiqishi → korxona va vakansiya → nomzodlik → rozilik →
+ro'yxat va korxona havolasi → korxona ko'rinishi → natija qaydi →
+hisobot → rozilikni bekor qilish.
+
+NEGA TEST TO'PLAMIDAN TASHQARI: to'plam funksiyalarni ALOHIDA sinaydi.
+Pilot esa bo'g'inlar ORASIDAGI joyni tekshiradi — bir qadam natijasi
+keyingisiga haqiqatan o'tadimi. Reliz oldidan qo'lda ishlatiladi.
+
+Muhim jihatlar:
+
+- Har qadamning KUTILGAN status kodi yozilgan; boshqasi kelsa skript
+  to'xtaydi va javob tanasini ko'rsatadi.
+- TAQIQLANGAN amallar ham sinaladi (masalan `IN_REVIEW -> DRAFT` 409,
+  sanasiz "ish boshladi" 422) — ya'ni "ishlaydi" emas, "to'g'ri ishlaydi".
+- Korxona ko'rgan maydonlar RO'YXATI bosiladi va sizib chiqish
+  tekshiriladi (pochta, `ai_reasoning`, `internal_notes`, `match_score`).
+- Yaratgan ma'lumotini O'ZI TOZALAYDI (`--keep` bersangiz qoldiradi).
+- `production` muhitida ishga tushmaydi.
+
+Oxirgi natija (2026-09-20): **33 qadam, hammasi muvaffaqiyatli**.
+Yagona istisno — `5.3 vakansiya e'lon qilindi` dev muhitda 503 qaytaradi:
+Telegram kanali sozlanmagan (muhit cheklovi, nuqson emas).
 
 ## Jadval tozalash — retention (reja §13)
 
@@ -2576,9 +2643,6 @@ va hisobot unumdorligini qachon o'lchash.
 
 ### Hali ochiq
 
-- **Reja §15 1-bandi** — push va PR. Ish `feature/employment-crm` da
-  commit qilingan, lekin push qilinmagan. Bu TASHQI amal va buyruq
-  kutiladi.
 - **`docs/deployment.md` va `security-checklist.md`** foydalanuvchi
   tomonidan o'chirilgan (2026-09-18). Yuqoridagi bo'limlar reja §15 talab
   qilgan ishga tushirish, worker/scheduler, rollback va tozalash

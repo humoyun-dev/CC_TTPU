@@ -18,7 +18,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from app.models.enums import RequestStatus, RequestType, WorkMode
+from app.models.enums import DocStatus, DocType, RequestStatus, RequestType, WorkMode
 from app.schemas.catalog import CatalogRef
 from app.schemas.common import ORMModel
 
@@ -96,6 +96,22 @@ class RequestOut(ORMModel):
     updated_at: datetime
 
 
+class RequestDocOut(BaseModel):
+    """Arizani ko'rib chiqayotgan xodimga ko'rinadigan hujjat.
+
+    `download_url` PRESIGNED havola (review queue bilan bir xil yo'l).
+    Saqlash xizmati javob bermasa `None` bo'ladi va ariza sahifasi
+    baribir OCHILADI — hujjat havolasi butun ekranni yiqitmasligi kerak.
+    """
+
+    id: uuid.UUID
+    doc_type: DocType
+    status: DocStatus
+    is_shareable: bool
+    download_url: str | None = None
+    created_at: datetime
+
+
 class RequestStaffOut(ORMModel):
     """XODIM ko'radigan ariza — ichki maydonlar bilan."""
 
@@ -119,6 +135,16 @@ class RequestStaffOut(ORMModel):
     closure_reason: str | None = None
     created_at: datetime
     updated_at: datetime
+    # Talabaning hujjatlari — FAQAT tafsilot yo'lida to'ldiriladi.
+    #
+    # NEGA KERAK: xodim arizani ko'rib chiqayotganda talabaning CV'sini
+    # UMUMAN ko'rmasdi — u alohida hujjat navbatida yotardi va xodim
+    # "qiziqishlar" matniga qarab qaror qabul qilishga majbur edi.
+    #
+    # NEGA NAVBATDA BO'SH: har qator uchun presigned havola yasash
+    # (N ta tarmoq chaqiruvi) navbatni sekinlashtirardi va o'sha
+    # havolalarning 99% hech qachon bosilmasdi.
+    documents: list[RequestDocOut] = []
 
 
 class DraftOut(BaseModel):

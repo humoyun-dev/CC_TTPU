@@ -38,7 +38,12 @@ from app.models.user import User
 from app.schemas.audit import AuditRow
 from app.schemas.document import DocumentOut, DocumentReviewIn, ReviewQueueRow
 from app.schemas.followup import FollowUpOut, ResolveIn, StaffTaskOut
-from app.schemas.request import RequestAssignIn, RequestStaffOut, RequestStaffReplyIn
+from app.schemas.request import (
+    RequestAssignIn,
+    RequestDocOut,
+    RequestStaffOut,
+    RequestStaffReplyIn,
+)
 from app.schemas.job import (
     ShortlistStatus,
     CandidacyOut,
@@ -508,7 +513,19 @@ async def request_queue(
 async def request_detail(
     request_id: uuid.UUID, officer: RequestQueueReader, db: DB
 ) -> RequestStaffOut:
-    return _staff_out(await request_service.get_or_404(db, request_id))
+    """Tafsilot — talabaning HUJJATLARI bilan.
+
+    Navbat (`GET /requests`) hujjatlarni QAYTARMAYDI: har qator uchun
+    presigned havola yasash navbatni sekinlashtirardi. Xodimga hujjat
+    aynan shu ekranda kerak — u yerda qaror qabul qilinadi.
+    """
+    request = await request_service.get_or_404(db, request_id)
+    out = _staff_out(request)
+    out.documents = [
+        RequestDocOut(**d)
+        for d in await document_service.for_staff_view(db, request.student_id)
+    ]
+    return out
 
 
 @router.post("/requests/{request_id}/claim", response_model=RequestStaffOut)
