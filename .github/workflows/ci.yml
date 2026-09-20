@@ -153,3 +153,28 @@ jobs:
         # `npm run build` o'zi chaqiradi: check:locales (3 til pariteti),
         # check:guards (manba qo'riqchilari), tsc --noEmit, vite build.
         run: npm run build
+
+  # ── Yagona YIG'MA check ───────────────────────────────────────────────────
+  #
+  # `main` himoyasi AYNAN SHU nomni talab qiladi. Nega alohida job:
+  # matritsa checklarining nomi qiymatni o'z ichiga oladi
+  # (`frontend (...) (student)`), ya'ni matritsa o'zgarsa himoyadagi
+  # nom eskirib qoladi va PR JIMGINA "checklar o'tdi" bo'lib merge
+  # bo'lardi. Yig'ma check nomi esa O'ZGARMAYDI.
+  ci-ok:
+    name: ci-ok
+    # `always()`: bog'liq joblar yiqilganda ham ishga tushishi KERAK —
+    # aks holda check umuman paydo bo'lmaydi va "kutilayotgan" holatda
+    # qolib, auto-merge abadiy kutardi.
+    if: always()
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Natijalarni tekshirish
+        run: |
+          echo "backend  = ${{ needs.backend.result }}"
+          echo "frontend = ${{ needs.frontend.result }}"
+          [ "${{ needs.backend.result }}" = "success" ] || exit 1
+          [ "${{ needs.frontend.result }}" = "success" ] || exit 1
+          echo "hammasi o'tdi"
