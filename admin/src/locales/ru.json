@@ -298,5 +298,9 @@
   "ops.escalationStuck": "Напоминание не ушло",
   "link.copy": "Копировать",
   "candidates.running": "Отбор идёт…",
-  "candidates.stillRunning": "Отбор ещё идёт — обновите страницу позже."
+  "candidates.stillRunning": "Отбор ещё идёт — обновите страницу позже.",
+  "requests.documents": "Документы студента",
+  "requests.docShareable": "можно передать компании",
+  "requests.docOpen": "Открыть",
+  "requests.docUnavailable": "ссылка недоступна"
 }

@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+import uuid
 
 import filetype
 from fastapi import HTTPException
@@ -160,6 +161,41 @@ async def review_queue(
         )
         for d in docs
     ]
+
+
+async def for_staff_view(db: AsyncSession, student_id: uuid.UUID) -> list[dict]:
+    """Xodim ko'rinishi uchun talabaning hujjatlari (presigned havola bilan).
+
+    Havola yasash SAQLASH XIZMATIGA boradi. U javob bermasa `None`
+    qaytariladi va qolgan ma'lumot baribir ko'rinadi: hujjat havolasi
+    butun ariza sahifasini yiqitmasligi kerak (`review_queue` da bu
+    xavf yo'q — u sahifaning O'ZI hujjat haqida).
+    """
+    docs = (
+        await db.execute(
+            select(StudentDocument)
+            .where(StudentDocument.student_id == student_id)
+            .order_by(StudentDocument.created_at.desc())
+        )
+    ).scalars()
+    out = []
+    for d in docs:
+        try:
+            url = storage.presigned_get_url(storage.object_key(d.file_path))
+        except Exception:  # noqa: BLE001 — saqlash xizmati o'chgan bo'lishi mumkin
+            logger.warning("hujjat %s: presigned havola yasalmadi", d.id)
+            url = None
+        out.append(
+            {
+                "id": d.id,
+                "doc_type": d.doc_type,
+                "status": d.status,
+                "is_shareable": d.is_shareable,
+                "download_url": url,
+                "created_at": d.created_at,
+            }
+        )
+    return out
 
 
 async def apply_review(

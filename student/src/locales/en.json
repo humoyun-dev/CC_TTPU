@@ -109,6 +109,8 @@
   "consent.decline": "I don't agree",
   "consent.fieldsTitle": "What the employer will see",
   "consent.fieldsList": "name, student ID, programme, GPA, graduation year, language level, verified skills",
+  "consent.docsTitle": "Which documents may the employer open?",
+  "consent.docsHint": "Optional. If none are selected, the employer sees only the fields.",
   "consent.revokeWarning": "You can revoke consent later — that stops any further sharing. Recalling a copy the employer has already viewed or downloaded is not guaranteed.",
   "consent.revokeAction": "Revoke consent",
   "consent.revoked": "Revoked",

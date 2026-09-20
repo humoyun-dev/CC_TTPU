@@ -56,6 +56,7 @@ async def respond(
         channel=channel,
         ip=ip,
         note=payload.note,
+        document_ids=payload.document_ids,
     )
 
 

@@ -2285,6 +2285,44 @@ majburiy qilishni xohlasangiz: himoyadagi `contexts` ga
 
 ---
 
+## Tashqi kod tekshiruvi bo'yicha tuzatishlar (2026-09-20)
+
+Tashqi tekshiruvchi `main` @ `8eb9aa1` ni ko'rib, 5 ta nuqson va 4 ta
+funksional bo'shliq aytdi. Tartib tekshiruvchi talab qilganidek: avval
+ikki xavfsizlik nuqsoni, keyin ariza va ro'yxat nuqsonlari, so'ng to'liq
+integratsion test va pilot.
+
+### Xavfsizlik (PR #5)
+
+| # | Nuqson | Tuzatish |
+|---|---|---|
+| 1 | Rozilik doirasi korxonani tekshirmasdi: vakansiya boshqa korxonaga o'tkazilsa eski rozilik kuchda qolardi | Doira `company_id` + `job_id` JUFTLIGI bo'yicha (qaror FG); yozishda 409 (qaror FH) |
+| 2 | Korxona tokeni access logga to'liq yozilardi | nginx `map` -> `$request_masked` + uvicorn filtri (qaror FI) |
+
+### Ariza va ro'yxat (PR #6)
+
+| # | Nuqson | Tuzatish |
+|---|---|---|
+| 3 | Holat o'tishlari majburlanmasdi; `CLOSED -> IN_REVIEW` da `closed_at` qolardi | `_TRANSITIONS` jadvali + qayta ochish qoidasi (qarorlar FJ, FK) |
+| 5 | Chiqarib qayta qo'shilgan a'zo `MultipleResultsFound` berardi | So'rovga `removed_at IS NULL` (qaror FL). YANGI MIGRATSIYA KERAK EMAS: `uq_list_member_active` allaqachon bor, lekin u faqat ikki FAOL qatorni taqiqlaydi |
+| 4 | Veb qoralamasi sahifa yangilanganda yo'qolardi | "Qoralamani saqlash" tugmasi (qaror FM) |
+
+### Funksional bo'shliqlar
+
+| Bo'shliq | Holat |
+|---|---|
+| Talaba hujjat ulashishni tanlay olmasdi | ✅ `allowed_document_ids` endi TALABA tanlovidan to'ladi — bot (tugmali tanlov) va web (belgilash). Ilgari ro'yxat hech qachon to'ldirilmasdi, ya'ni korxona ko'rinishidagi "hujjatlar" bo'limi HAMISHA bo'sh chiqardi (qarorlar FN, FO) |
+| Ariza ko'rib chiqishda CV ko'rinmasdi | ✅ `GET /admin/requests/{id}` endi talabaning hujjatlarini presigned havola bilan qaytaradi; admin UI ularni ko'rsatadi (qaror FP) |
+| `.xlsx` / hisobot PDF | ⏸️ CSV (UTF-8 BOM) qoladi — qaror BB. Excel uni to'g'ri ochadi; ko'p varaqli kitob kerak bo'lganda openpyxl o'sha paytda qo'shiladi |
+| Progress hujjati eskirgan edi | ✅ "push qilinmagan" bandi olib tashlandi, sonlar yangilandi |
+
+### Tekshiruv
+
+- 291 test (tuzatishlarning har biri qaytarilganda YIQILISHI alohida
+  tasdiqlandi), ruff, ikkala frontend build, locale pariteti;
+- `scripts/pilot.py` — 38 qadamli uchdan-uchga oqim, hammasi o'tdi;
+- nginx maskalashi ishlab turgan nginx ustida jonli tekshirildi.
+
 ## Pilot tekshiruv — uchdan-uchga oqim
 
     docker compose exec -T api python scripts/pilot.py

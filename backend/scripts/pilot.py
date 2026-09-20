@@ -254,15 +254,47 @@ async def main():
         step("6.1 bot: talaba ariza topshirdi", r, 200, 201)
         candidacy_id = r.json()["id"]
 
-        # ── 7. Rozilik ─────────────────────────────────────────────────
+        # ── 7. Hujjat: yuklash -> xodim tasdig'i -> rozilikda tanlash ──
+        #
+        # Tartib MUHIM: rozilik hujjatni faqat XODIM TASDIQLAGANDAN keyin
+        # qamrab oladi (qaror I). Tasdiqlanmagan hujjatni tanlash 422.
+        pdf = b"%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n"
+        r = await c.post(
+            "/documents",
+            headers=tg_h,
+            data={"doc_type": "RESUME_CV"},
+            files={"file": (f"cv-{TAG}.pdf", pdf, "application/pdf")},
+        )
+        step("7.1 bot: talaba CV yukladi", r, 202)
+        doc_id = r.json()["id"]
+        assert r.json()["is_shareable"] is False, "tasdiqsiz hujjat ulashiladigan ko'rindi"
+
+        r = await c.post(
+            f"/admin/documents/{doc_id}/review",
+            headers=oh,
+            json={"status": "AI_VERIFIED", "review_notes": "pilot: tekshirildi"},
+        )
+        step("7.2 xodim: hujjatni tasdiqladi", r, 200)
+
+        # Xodim arizani ko'rib chiqayotganda CV'ni SHU YERDA ko'radi
+        # (ilgari hujjat alohida navbatda yotardi va ariza ekranida yo'q edi).
+        r = await c.get(f"/admin/requests/{request_id}", headers=oh)
+        step("7.3 xodim: ariza tafsilotida hujjat ko'rindi", r, 200)
+        assert any(d["id"] == doc_id for d in r.json()["documents"]), "hujjat ko'rinmadi"
+
+        r = await c.get("/documents", headers=tg_h)
+        step("7.4 bot: hujjat endi ulashishga yaroqli", r, 200)
+        assert [d for d in r.json() if d["id"] == doc_id][0]["is_shareable"] is True
+
+        # ── 8. Rozilik — TANLANGAN hujjat bilan ────────────────────────
         r = await c.post(
             f"/consents/candidacies/{candidacy_id}/respond",
             headers=tg_h,
-            json={"accept": True},
+            json={"accept": True, "document_ids": [doc_id]},
         )
-        step("7.1 bot: talaba rozilik berdi", r, 200)
+        step("8.1 bot: talaba rozilik berdi (CV tanlangan)", r, 200)
 
-        # ── 8. Ro'yxat va korxona havolasi ─────────────────────────────
+        # ── 9. Ro'yxat va korxona havolasi ─────────────────────────────
         r = await c.post(
             "/lists",
             headers=oh,
@@ -272,24 +304,24 @@ async def main():
                 "job_id": job_id,
             },
         )
-        step("8.1 xodim: nomzodlar ro'yxati yaratildi", r, 201)
+        step("9.1 xodim: nomzodlar ro'yxati yaratildi", r, 201)
         list_id = r.json()["id"]
 
         r = await c.post(
             f"/lists/{list_id}/members", headers=oh, json={"student_id": student_id}
         )
-        step("8.2 xodim: talaba ro'yxatga qo'shildi", r, 201)
+        step("9.2 xodim: talaba ro'yxatga qo'shildi", r, 201)
 
         r = await c.post(f"/lists/{list_id}/share", headers=oh)
-        step("8.3 xodim: ro'yxat taqdim etildi", r, 200)
+        step("9.3 xodim: ro'yxat taqdim etildi", r, 200)
 
         r = await c.post(f"/lists/{list_id}/links", headers=oh, json={})
-        step("8.4 xodim: korxona havolasi berildi", r, 201)
+        step("9.4 xodim: korxona havolasi berildi", r, 201)
         token = r.json()["token"]
 
-        # ── 9. KORXONA ─────────────────────────────────────────────────
+        # ── 10. KORXONA ────────────────────────────────────────────────
         r = await c.get(f"/employer/{token}")
-        step("9.1 korxona: havola ochildi", r, 200)
+        step("10.1 korxona: havola ochildi", r, 200)
         cands = r.json()["candidates"]
         assert len(cands) == 1, f"nomzodlar soni: {len(cands)}"
         # Rozilikdan KEYIN ism ko'rinadi (u `DEFAULT_ALLOWED_FIELDS` ichida) —
@@ -300,13 +332,20 @@ async def main():
             assert leak.lower() not in blob, f"korxonaga sizib chiqdi: {leak}"
         print(f"      korxona ko'rgan maydonlar: {sorted(cands[0].keys())}", flush=True)
 
+        # TANLANGAN hujjat korxonaga KO'RINADI va ochiladi.
+        assert cands[0]["documents"], "tanlangan hujjat korxonaga ko'rinmadi"
+        r = await c.get(
+            f"/employer/{token}/candidates/{student_id}/documents/{doc_id}"
+        )
+        step("10.2 korxona: tanlangan hujjatni ochdi", r, 200, 302, 307)
+
         r = await c.post(
             f"/employer/{token}/candidates/{student_id}/interest",
             json={"note": "Suhbatga chaqiramiz"},
         )
-        step("9.2 korxona: qiziqish bildirdi", r, 200)
+        step("10.3 korxona: qiziqish bildirdi", r, 200)
 
-        # ── 10. NATIJA ─────────────────────────────────────────────────
+        # ── 11. NATIJA ─────────────────────────────────────────────────
         # Natija zanjiri: suhbat -> taklif -> ish boshladi. `STARTED` uchun
         # sana va korxona MAJBURIY (servis tekshiradi) — reja §9.
         r = await c.post(
@@ -314,13 +353,13 @@ async def main():
             headers=oh,
             json={"new_status": "INTERVIEW", "outcome_source": "EMPLOYER"},
         )
-        step("10.1 xodim: suhbat qayd etildi", r, 200)
+        step("11.1 xodim: suhbat qayd etildi", r, 200)
         r = await c.post(
             f"/admin/candidacies/{candidacy_id}/outcome",
             headers=oh,
             json={"new_status": "OFFERED", "outcome_source": "EMPLOYER"},
         )
-        step("10.2 xodim: ish taklifi qayd etildi", r, 200)
+        step("11.2 xodim: ish taklifi qayd etildi", r, 200)
 
         # Sanasiz `STARTED` — RAD ETILISHI kerak (natija sifati qoidasi).
         r = await c.post(
@@ -328,7 +367,7 @@ async def main():
             headers=oh,
             json={"new_status": "STARTED", "outcome_source": "STUDENT"},
         )
-        step("10.3 sanasiz 'ish boshladi' rad etildi", r, 422)
+        step("11.3 sanasiz 'ish boshladi' rad etildi", r, 422)
 
         import datetime as _dt
 
@@ -343,23 +382,23 @@ async def main():
                 "started_position": "Amaliyotchi muhandis",
             },
         )
-        step("10.4 xodim: ish boshlagani qayd etildi", r, 200)
+        step("11.4 xodim: ish boshlagani qayd etildi", r, 200)
 
         r = await c.get("/admin/reports/funnel", headers=oh)
-        step("10.5 hisobot: voronka olindi", r, 200)
+        step("11.5 hisobot: voronka olindi", r, 200)
         print(f"      voronka: {r.json()}", flush=True)
 
         r = await c.get(f"/employer/{token}")
-        step("11.1 korxona: havola hamon ishlaydi", r, 200)
+        step("12.1 korxona: havola hamon ishlaydi", r, 200)
 
         # Rozilik BEKOR qilinsa — nomzod korxonadan YO'QOLADI.
         rr = await c.get("/consents", headers=tg_h)
-        step("11.2 bot: talabaning roziliklari", rr, 200)
+        step("12.2 bot: talabaning roziliklari", rr, 200)
         consent_id = rr.json()[0]["id"]
         rr = await c.post(f"/consents/{consent_id}/revoke", headers=tg_h)
-        step("11.3 bot: talaba rozilikni bekor qildi", rr, 200)
+        step("12.3 bot: talaba rozilikni bekor qildi", rr, 200)
         r = await c.get(f"/employer/{token}")
-        step("11.4 korxona: nomzod ko'rinmay qoldi", r, 200)
+        step("12.4 korxona: nomzod ko'rinmay qoldi", r, 200)
         assert r.json()["candidates"] == [], "bekor qilingan rozilikdan keyin ham ko'rindi"
 
         print(f"\nPILOT TUGADI — {sum(OK)} qadam, hammasi muvaffaqiyatli.")

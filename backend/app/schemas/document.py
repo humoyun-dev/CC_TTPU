@@ -24,6 +24,14 @@ class DocumentOut(TimestampedOut):
     criteria: dict[str, Any] = {}
     status: DocStatus
     review_notes: str | None = None
+    # Korxonaga ULASHISHGA yaroqlimi (rozilik paytida tanlash uchun).
+    #
+    # `status == AI_VERIFIED` O'ZI YETARLI EMAS: AI avtomatik tasdiqlagan
+    # hujjatda `verified_by` bo'sh qoladi, korxona yo'li esa xodim
+    # tasdig'ini talab qiladi (qaror I). Bu maydonsiz mijoz tanlov
+    # ro'yxatida ulashib bo'lmaydigan hujjatni ko'rsatardi va talaba
+    # "tanladim, lekin korxona ko'rmayapti" degan holatga tushardi.
+    is_shareable: bool = False
 
 
 class DocumentReviewIn(BaseModel):

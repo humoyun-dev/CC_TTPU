@@ -209,15 +209,21 @@ async def get_applications(tg: int) -> list[dict]:
     return (await _request("GET", "/applications/me", headers=_svc_headers(tg))).json()
 
 
-async def respond_consent(tg: int, candidacy_id: str, accept: bool) -> dict:
+async def respond_consent(
+    tg: int, candidacy_id: str, accept: bool, document_ids: list[str] | None = None
+) -> dict:
     """Taklifga javob. Kanal `X-Telegram-Id` sarlavhasidan aniqlanadi, ya'ni
-    rozilik dalilida "bot" yoziladi (`acting_channel`)."""
+    rozilik dalilida "bot" yoziladi (`acting_channel`).
+
+    `document_ids` — talaba TANLAGAN hujjatlar. Bo'sh bo'lsa korxona faqat
+    maydonlarni ko'radi, faylni emas (reja §10).
+    """
     return (
         await _request(
             "POST",
             f"/consents/candidacies/{candidacy_id}/respond",
             headers=_svc_headers(tg),
-            json={"accept": accept},
+            json={"accept": accept, "document_ids": document_ids or []},
         )
     ).json()
 

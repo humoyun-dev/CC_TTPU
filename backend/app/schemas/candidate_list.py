@@ -90,6 +90,14 @@ class ConsentRequestResult(BaseModel):
 class ConsentRespondIn(BaseModel):
     accept: bool
     note: str | None = Field(default=None, max_length=500)
+    # Talaba QAYSI hujjatlarini korxona ocha olishini o'zi tanlaydi.
+    #
+    # Standart — BO'SH: rozilik bergan bilan "CV'mni ham bering" degani BIR
+    # XIL EMAS (reja §10: "Birinchi relizda roziliksiz asl CV'ni ochma").
+    # Tanlanmasa korxona faqat maydonlarni ko'radi, faylni emas.
+    #
+    # Faqat XODIM TASDIQLAGAN hujjat tanlanishi mumkin — servis tekshiradi.
+    document_ids: list[uuid.UUID] = Field(default_factory=list)
 
 
 class ConsentOut(ORMModel):

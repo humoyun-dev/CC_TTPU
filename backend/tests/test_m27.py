@@ -325,3 +325,273 @@ async def test_staff_cannot_review_a_draft() -> None:
         assert "DRAFT" in str(e.value.detail)
     finally:
         await _purge_requests(tag)
+
+
+# ── Funksional bo'shliq: talaba QAYSI hujjatini ulashishini o'zi tanlaydi ─
+
+async def _invited_world(tag: str):
+    """Talaba + xodim tasdiqlagan hujjat + JAVOB KUTILAYOTGAN taklif."""
+    from datetime import UTC, datetime
+
+    from _helpers import program_id
+    from app.core.database import AsyncSessionLocal
+    from app.models.application import Application
+    from app.models.company import Company
+    from app.models.document import StudentDocument
+    from app.models.enums import (
+        CandidacyStatus,
+        DocStatus,
+        DocType,
+        EmploymentStatus,
+        UserRole,
+    )
+    from app.models.job import Job
+    from app.models.user import User
+    from app.schemas.student import StudentOnboarding
+    from app.services import student_service
+
+    async with AsyncSessionLocal() as db:
+        officer = User(
+            corporate_email=f"m27.o.{tag}@turin.uz", email_verified=True,
+            role=UserRole.PLACEMENT_OFFICER,
+        )
+        su = User(corporate_email=f"m27.{tag}@turin.uz", email_verified=True)
+        db.add_all([officer, su])
+        await db.flush()
+        student = await student_service.onboard(
+            db, su,
+            StudentOnboarding(
+                student_id_number=f"M27D{tag}", first_name="A", last_name="B",
+                program_id=await program_id(db), current_gpa=3.2,
+                graduation_year=2027, employment_status=EmploymentStatus.SEEKING,
+            ),
+        )
+        company = Company(name=f"M27 korxona {tag}", created_by=officer.id)
+        db.add(company)
+        await db.flush()
+        job = Job(
+            created_by=officer.id, company_id=company.id, company_name=company.name,
+            title=f"M27 muhandis {tag}", description="tavsif",
+            target_program_id=await program_id(db),
+        )
+        db.add(job)
+        await db.flush()
+        cand = Application(
+            job_id=job.id, student_id=student.id,
+            candidacy_status=CandidacyStatus.INVITED,
+            invited_at=datetime.now(UTC),
+        )
+        # Xodim TASDIQLAGAN hujjat — faqat shunisi ulashiladi (qaror I).
+        ok_doc = StudentDocument(
+            student_id=student.id, doc_type=DocType.RESUME_CV,
+            file_path=f"stu/{tag}/cv.pdf", file_hash="0" * 64,
+            content_type="application/pdf",
+            status=DocStatus.AI_VERIFIED, verified_by=officer.id,
+        )
+        # AI tasdiqlagan, lekin XODIM ko'rmagan — ulashib BO'LMAYDI.
+        ai_only = StudentDocument(
+            student_id=student.id, doc_type=DocType.LANGUAGE_CERTIFICATE,
+            file_path=f"stu/{tag}/ielts.pdf", file_hash="1" * 64,
+            content_type="application/pdf",
+            status=DocStatus.AI_VERIFIED, verified_by=None,
+        )
+        db.add_all([cand, ok_doc, ai_only])
+        await db.commit()
+        return {
+            "student_id": student.id, "candidacy_id": cand.id,
+            "ok_doc": ok_doc.id, "ai_only": ai_only.id, "user_id": su.id,
+        }
+
+
+async def _purge_docs(tag: str) -> None:
+    from app.core.database import AsyncSessionLocal
+    from sqlalchemy import text
+
+    async with AsyncSessionLocal() as db:
+        for q in (
+            "DELETE FROM status_events WHERE entity_id IN (SELECT id FROM applications"
+            " WHERE job_id IN (SELECT id FROM jobs WHERE title LIKE :p))",
+            "DELETE FROM applications WHERE job_id IN (SELECT id FROM jobs"
+            " WHERE title LIKE :p)",
+            # Rozilik qatori VAKANSIYAGA havola qiladi (FK) — u vakansiyadan
+            # OLDIN o'chiriladi, aks holda `IntegrityError`.
+            "DELETE FROM consent_records WHERE student_id IN (SELECT id FROM students"
+            " WHERE user_id IN (SELECT id FROM users WHERE corporate_email LIKE :u))",
+            "DELETE FROM jobs WHERE title LIKE :p",
+            "DELETE FROM student_documents WHERE student_id IN (SELECT id FROM students"
+            " WHERE user_id IN (SELECT id FROM users WHERE corporate_email LIKE :u))",
+            "DELETE FROM companies WHERE name LIKE :p",
+        ):
+            await db.execute(text(q), {"p": f"%{tag}", "u": f"%{tag}@turin.uz"})
+        await db.commit()
+    await _purge_requests(tag)
+
+
+@pytest.mark.asyncio
+async def test_student_chooses_which_documents_to_share() -> None:
+    """Rozilikda tanlangan hujjat `allowed_document_ids` ga TUSHADI.
+
+    FUNKSIONAL BO'SHLIQ (tashqi tekshiruv): `allowed_document_ids` ustuni
+    bor, korxona yo'li uni tekshiradi, korxona ko'rinishida "hujjatlar"
+    bo'limi ham bor — lekin bu ro'yxatni HECH KIM to'ldirmasdi. Ya'ni
+    hujjat ulashish yo'li butunlay o'lik edi va bo'lim hamisha bo'sh
+    chiqardi.
+    """
+    from sqlalchemy import text
+
+    from app.core.database import AsyncSessionLocal
+    from app.models.enums import CandidacyStatus
+    from app.services import candidate_list_service, student_service
+
+    tag = __import__("uuid").uuid4().hex[:8]
+    try:
+        w = await _invited_world(tag)
+        async with AsyncSessionLocal() as db:
+            student = await student_service.get_by_user(db, w["user_id"])
+            cand = await candidate_list_service.student_respond(
+                db, student, w["candidacy_id"], accept=True, channel="bot",
+                document_ids=[w["ok_doc"]],
+            )
+            await db.commit()
+            assert cand.candidacy_status is CandidacyStatus.CONSENTED
+
+        async with AsyncSessionLocal() as db:
+            row = (
+                await db.execute(
+                    text(
+                        "SELECT allowed_document_ids::text FROM consent_records"
+                        " WHERE student_id = :s AND revoked_at IS NULL"
+                    ),
+                    {"s": str(w["student_id"])},
+                )
+            ).one()
+        assert str(w["ok_doc"]) in row[0], f"tanlangan hujjat yozilmadi: {row[0]}"
+        assert str(w["ai_only"]) not in row[0], "tanlanmagan hujjat ham yozildi"
+    finally:
+        await _purge_docs(tag)
+
+
+@pytest.mark.asyncio
+async def test_unverified_document_cannot_be_shared() -> None:
+    """Xodim TASDIQLAMAGAN hujjatni tanlash 422 beradi.
+
+    Jimgina tashlab ketilmaydi: talaba "tanladim" deb o'ylab, korxona esa
+    hech narsa ko'rmasdi — va rozilik dalilida ham noto'g'ri yozilardi.
+    """
+    from fastapi import HTTPException
+
+    from app.core.database import AsyncSessionLocal
+    from app.services import candidate_list_service, student_service
+
+    tag = __import__("uuid").uuid4().hex[:8]
+    try:
+        w = await _invited_world(tag)
+        async with AsyncSessionLocal() as db:
+            student = await student_service.get_by_user(db, w["user_id"])
+            with pytest.raises(HTTPException) as e:
+                await candidate_list_service.student_respond(
+                    db, student, w["candidacy_id"], accept=True, channel="bot",
+                    document_ids=[w["ai_only"]],
+                )
+            assert e.value.status_code == 422
+            assert "tasdiqlagan" in str(e.value.detail)
+    finally:
+        await _purge_docs(tag)
+
+
+@pytest.mark.asyncio
+async def test_foreign_document_cannot_be_shared() -> None:
+    """Boshqa talabaning hujjat ID'si bilan rozilik berib bo'lmaydi."""
+    from fastapi import HTTPException
+
+    from app.core.database import AsyncSessionLocal
+    from app.services import candidate_list_service, student_service
+
+    tag = __import__("uuid").uuid4().hex[:8]
+    other = __import__("uuid").uuid4().hex[:8]
+    try:
+        w = await _invited_world(tag)
+        o = await _invited_world(other)
+        async with AsyncSessionLocal() as db:
+            student = await student_service.get_by_user(db, w["user_id"])
+            with pytest.raises(HTTPException) as e:
+                await candidate_list_service.student_respond(
+                    db, student, w["candidacy_id"], accept=True, channel="bot",
+                    document_ids=[o["ok_doc"]],
+                )
+            assert e.value.status_code == 422
+    finally:
+        await _purge_docs(tag)
+        await _purge_docs(other)
+
+
+@pytest.mark.asyncio
+async def test_staff_request_detail_lists_student_documents() -> None:
+    """Xodim ARIZA ekranida talabaning hujjatlarini ko'radi.
+
+    FUNKSIONAL BO'SHLIQ (tashqi tekshiruv): xodim arizani ko'rib
+    chiqayotganda CV'ni UMUMAN ko'rmasdi — hujjat alohida tekshiruv
+    navbatida yotardi va ariza ekranida unga havola yo'q edi. Xodim
+    "qiziqishlar" matniga qarab qaror qabul qilishga majbur bo'lardi.
+
+    Navbat javobida (`GET /admin/requests`) hujjatlar BO'SH bo'lishi ham
+    tekshiriladi: har qator uchun presigned havola yasash navbatni
+    sekinlashtirardi va ularning deyarli hammasi bosilmasdi.
+    """
+    import httpx
+
+    from app.core.database import AsyncSessionLocal
+    from app.core.security import create_access_token
+    from app.models.enums import RequestType, UserRole
+    from app.models.user import User
+    from app.schemas.request import RequestSubmitIn
+    from app.services import request_service, student_service
+    from main import app
+
+    tag = __import__("uuid").uuid4().hex[:8]
+    try:
+        w = await _invited_world(tag)
+        async with AsyncSessionLocal() as db:
+            student = await student_service.get_by_user(db, w["user_id"])
+            user = await db.get(User, w["user_id"])
+            req = await request_service.submit(
+                db, student,
+                RequestSubmitIn(type=RequestType.JOB, interests="CAD"),
+                actor=user, source="web",
+            )
+            await db.commit()
+            request_id = req.id
+
+        officer_id = None
+        async with AsyncSessionLocal() as db:
+            from sqlalchemy import select
+
+            officer_id = (
+                await db.execute(
+                    select(User.id).where(
+                        User.corporate_email == f"m27.o.{tag}@turin.uz"
+                    )
+                )
+            ).scalar_one()
+        oh = {
+            "Authorization": "Bearer "
+            + create_access_token(str(officer_id), UserRole.PLACEMENT_OFFICER.value)
+        }
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://t/api/v1"
+        ) as c:
+            detail = await c.get(f"/admin/requests/{request_id}", headers=oh)
+            assert detail.status_code == 200, detail.text
+            ids = {d["id"] for d in detail.json()["documents"]}
+            assert str(w["ok_doc"]) in ids, "tasdiqlangan hujjat ko'rinmadi"
+            assert str(w["ai_only"]) in ids, "tasdiqlanmagan hujjat ham ko'rinishi kerak"
+            flags = {d["id"]: d["is_shareable"] for d in detail.json()["documents"]}
+            assert flags[str(w["ok_doc"])] is True
+            assert flags[str(w["ai_only"])] is False
+
+            queue = await c.get("/admin/requests", headers=oh)
+            assert queue.status_code == 200
+            row = [x for x in queue.json() if x["id"] == str(request_id)][0]
+            assert row["documents"] == [], "navbatda hujjatlar keraksiz yuklandi"
+    finally:
+        await _purge_docs(tag)

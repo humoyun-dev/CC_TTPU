@@ -204,10 +204,17 @@ export const api = {
     }),
 
   // Rozilik (reja §8). Taklifga javob — nomzodlik ID'si bo'yicha.
-  respondConsent: (candidacyId: string, accept: boolean, note?: string) =>
+  // `document_ids` — talaba TANLAGAN hujjatlar. Bo'sh bo'lsa korxona faqat
+  // maydonlarni ko'radi, faylni emas (reja §10).
+  respondConsent: (
+    candidacyId: string,
+    accept: boolean,
+    note?: string,
+    document_ids: string[] = [],
+  ) =>
     req<MyApplication>(`/consents/candidacies/${candidacyId}/respond`, {
       method: "POST",
-      body: JSON.stringify({ accept, note }),
+      body: JSON.stringify({ accept, note, document_ids }),
     }),
   consents: () => req<Consent[]>("/consents"),
   revokeConsent: (id: string) =>
@@ -295,6 +302,10 @@ export type Doc = {
   ai_confidence_score: number | null;
   review_notes: string | null;
   created_at: string;
+  // Korxonaga ULASHISHGA yaroqlimi. `status === "AI_VERIFIED"` o'zi
+  // YETARLI EMAS: korxona yo'li XODIM tasdig'ini talab qiladi va uni
+  // mijoz ko'ra olmaydi — shart serverda hisoblanadi.
+  is_shareable: boolean;
 };
 export type Job = {
   id: string;
