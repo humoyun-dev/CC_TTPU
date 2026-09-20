@@ -1,41 +1,42 @@
-"""/start — hisobni bog'lash (deep-link tokeni orqali) va asosiy menyu.
+"""Deep-link oqimlari: hisobni bog'lash va parol o'rnatishni tasdiqlash.
 
-Bog'lash oqimi:
-  1. Talaba web/TWA'da parol bilan kiradi va "Telegramni bog'lash" tugmasini bosadi.
-  2. Frontend `POST /auth/telegram/link` dan `t.me/<bot>?start=<token>` oladi.
-  3. Talaba havolani bosadi -> bot `/start <token>` ni oladi.
+Ro'yxatdan o'tish BU YERDA EMAS — u `handlers/registration.py` da va u
+dispetcherga BIRINCHI ulanadi (bare `/start` o'sha yerda hal qilinadi).
+
+Bog'lash oqimi (mavjud hisobni Telegramga ulash):
+  1. Talaba web'da parol bilan kiradi va "Telegramni bog'lash" tugmasini bosadi.
+  2. Frontend `POST /auth/telegram/link` dan `t.me/<bot>?start=lk_<token>` oladi.
+  3. Talaba havolani bosadi -> bot `/start lk_<token>` ni oladi.
   4. Bot tokenni backend'da ISHLATADI (bir martalik) va Telegram ID bog'lanadi.
 
-Parol bot orqali HECH QACHON so'ralmaydi — u Telegram chat tarixida qolib ketardi.
+Parol o'rnatish oqimi (qaror E):
+  1. Talaba web'da "parolni tiklash" ni bosadi.
+  2. Backend BOTGA tasdiqlash so'rovini yuboradi (inline tugmalar,
+     `callback_data = pw:y:<token>` / `pw:n:<token>`).
+  3. Tasdiqlansa bot web havolasini qaytaradi; rad etilsa token o'chiriladi.
 
-Bot chrome (menyu yozuvlari) hozircha faqat o'zbekcha — AI javoblari,
-bildirishnomalar va API xabarlari foydalanuvchi tiliga bo'ysunadi.
-ponytail: kerak bo'lsa yozuvlarni t() ga o'rash.
+Parol bot orqali HECH QACHON so'ralmaydi — u Telegram chat tarixida qolardi.
 """
 from __future__ import annotations
+
+import logging
 
 from aiogram import F, Router
 from aiogram.filters import CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
-from aiogram.types import KeyboardButton, Message, ReplyKeyboardMarkup
+from aiogram.types import CallbackQuery, Message
 
 from app.bot import api_client as api
+from app.bot.texts import MENU, tr
 from app.core.config import settings
 
-router = Router(name="auth")
-# Faqat 1:1 chat: guruhda bot korporativ pochtani oshkor qilardi va `/start <token>`
-# ni tokenni ko'rgan har kim bosib, hisobni o'ziga bog'lab olardi. Deep-link
-# t.me orqali har doim shaxsiy chatda ochiladi, shuning uchun bu hech narsani buzmaydi.
-router.message.filter(F.chat.type == "private")
+logger = logging.getLogger("ttpu.bot.auth")
 
-MENU = ReplyKeyboardMarkup(
-    keyboard=[
-        [KeyboardButton(text="💼 Vakansiyalar"), KeyboardButton(text="📝 Arizalarim")],
-        [KeyboardButton(text="📄 Hujjatlarim"), KeyboardButton(text="⬆️ Hujjat yuklash")],
-        [KeyboardButton(text="💬 Karyera maslahati"), KeyboardButton(text="🌐 Til")],
-    ],
-    resize_keyboard=True,
-)
+router = Router(name="auth")
+
+# Deep-link prefikslari. PREFIKSSIZ token = eski bog'lash havolasi (orqaga
+# moslik): ilgari `/start <token>` har doim bog'lash deb qabul qilinardi.
+_LINK_PREFIX = "lk_"
 
 _HOW_TO_LINK = (
     "Telegram hisobingiz TTPU profiliga bog'lanmagan.\n\n"
@@ -50,32 +51,58 @@ _HOW_TO_LINK = (
 
 @router.message(CommandStart(deep_link=True))
 async def start_with_token(msg: Message, command: CommandObject, state: FSMContext) -> None:
-    await state.clear()
-    token = (command.args or "").strip()
+    """`/start <arg>` — argument PREFIKSIGA qarab tarmoqlanadi.
+
+    Ilgari har qanday argument bog'lash tokeni deb qabul qilinardi, ya'ni yangi
+    turdagi deep-link qo'shilsa u "havola yaroqsiz" bo'lib o'lardi.
+    """
+    arg = (command.args or "").strip()
+    token = arg[len(_LINK_PREFIX):] if arg.startswith(_LINK_PREFIX) else arg
+    if not token:
+        await msg.answer(_HOW_TO_LINK)
+        return
+
     try:
         me = await api.link_telegram(token, msg.from_user.id)
     except api.BackendError as exc:
         if exc.status in (400, 404):
             await msg.answer(f"{exc.detail}\n\n{_HOW_TO_LINK}")
-        elif exc.status == 409:
-            await msg.answer(exc.detail)
         else:
-            await msg.answer("Vaqtincha xatolik. Birozdan so'ng qayta urinib ko'ring.")
+            await msg.answer(exc.detail)
         return
+
+    # `state.clear()` faqat MUVAFFAQIYAT tarmog'ida: xato bo'lganda talabaning
+    # yarim to'ldirilgan oqimi (masalan anketa) yo'q qilinmasin.
+    await state.clear()
+    lang = me.get("language", "UZ")
     await msg.answer(
-        f"✅ Hisobingiz bog'landi: {me['corporate_email']}", reply_markup=MENU
+        f"✅ {tr('reg.already', lang, email=me['corporate_email'])}",
+        reply_markup=MENU(lang),
     )
 
 
-@router.message(CommandStart())
-async def start(msg: Message, state: FSMContext) -> None:
-    await state.clear()
+# ── Parol o'rnatishni tasdiqlash (qaror E/Q) ───────────────────────────────
+
+@router.callback_query(F.data.startswith("pw:"))
+async def password_decision(cb: CallbackQuery) -> None:
+    """[Ha]/[Yo'q] tugmalari. Tokenni backend tekshiradi.
+
+    `telegram_id` tokenning egasiga mos kelishini BACKEND tekshiradi (qaror Q):
+    `require_bot_service` bot jarayonini autentifikatsiya qiladi, foydalanuvchini
+    aniqlamaydi — shuning uchun bu yerda ishonch hosil qilib bo'lmaydi.
+    """
     try:
-        me = await api.get_me(msg.from_user.id)
-    except api.BackendError as exc:
-        if exc.status in (401, 403, 404):
-            await msg.answer(_HOW_TO_LINK)
-        else:
-            await msg.answer("Vaqtincha xatolik. Birozdan so'ng /start bosing.")
+        _, decision, token = cb.data.split(":", 2)
+    except ValueError:
+        await cb.answer()
         return
-    await msg.answer(f"Xush kelibsiz, {me['corporate_email']}!", reply_markup=MENU)
+
+    try:
+        result = await api.password_confirm(token, cb.from_user.id, decision == "y")
+    except api.BackendError as exc:
+        await cb.answer()
+        await cb.message.answer(exc.detail)
+        return
+
+    await cb.answer()
+    await cb.message.answer(result["detail"])
