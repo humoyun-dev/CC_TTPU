@@ -31,7 +31,7 @@ from app.models.enums import EmploymentStatus  # noqa: E402
 from app.models.student import Student  # noqa: E402
 from app.models.user import User  # noqa: E402
 from app.schemas.student import StudentOnboarding  # noqa: E402
-from app.services import student_service  # noqa: E402
+from app.services import job_service, student_service  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -116,7 +116,12 @@ async def test_worker_fills_the_queue(monkeypatch) -> None:
         async def embed_text(self, text_: str):
             return list(vec)
 
+    # IKKALA servis ham almashtiriladi: `_tick_once` talabalarni ham,
+    # vakansiyalarni ham oladi. Faqat bittasi almashtirilsa test HAQIQIY
+    # AI xizmatiga chiqib ketadi va tarmoq timeout'ida osilib qoladi
+    # (aynan shunday bo'ldi — sinov 9 sekunddan 7 daqiqaga cho'zildi).
     monkeypatch.setattr(student_service, "get_ai_provider", lambda: _Fake())
+    monkeypatch.setattr(job_service, "get_ai_provider", lambda: _Fake())
 
     tag = uuid.uuid4().hex[:8]
     try:
@@ -146,6 +151,7 @@ async def test_failed_row_goes_to_the_back_of_the_queue(monkeypatch) -> None:
             raise RuntimeError("AI xizmati javob bermadi")
 
     monkeypatch.setattr(student_service, "get_ai_provider", lambda: _Down())
+    monkeypatch.setattr(job_service, "get_ai_provider", lambda: _Down())
 
     tag = uuid.uuid4().hex[:8]
     try:
@@ -186,6 +192,7 @@ async def test_old_vector_survives_a_failed_refresh(monkeypatch) -> None:
     tag = uuid.uuid4().hex[:8]
     try:
         monkeypatch.setattr(student_service, "get_ai_provider", lambda: _Fake())
+        monkeypatch.setattr(job_service, "get_ai_provider", lambda: _Fake())
         sid = await _onboard(tag)
         await embedding_tasks._tick_once()
 
@@ -195,6 +202,7 @@ async def test_old_vector_survives_a_failed_refresh(monkeypatch) -> None:
             student_service._refresh_embedding(st)
             await db.commit()
         monkeypatch.setattr(student_service, "get_ai_provider", lambda: _Down())
+        monkeypatch.setattr(job_service, "get_ai_provider", lambda: _Down())
         await embedding_tasks._tick_once()
 
         async with AsyncSessionLocal() as db:
@@ -273,3 +281,62 @@ async def test_shortlist_builds_a_stale_vector_itself(monkeypatch) -> None:
                 await db.execute(text(q), {"p": f"%{tag}"})
             await db.commit()
         await _purge(tag)
+
+
+def test_embedding_budget_fits_the_celery_limit() -> None:
+    """Vaqt budjeti BUTUN task uchun va Celery chegarasidan KICHIK.
+
+    TOPILGAN (1-sprint qabul sinovi): budjet `_drain` ning HAR
+    chaqiruviga qo'yilgandi, ular esa ikkita — talabalar va vakansiyalar.
+    Eng yomon holatda 2 × 180 = 360 s, Celery `task_soft_time_limit` esa
+    240 s: task `SoftTimeLimitExceeded` bilan O'LDIRILARDI va navbat
+    hech qachon to'liq bo'shamasdi.
+
+    Sinovda aynan shunday bo'ldi — AI kaliti yaroqsiz bo'lgani uchun har
+    chaqiruv tarmoq timeout'igacha kutardi.
+    """
+    import inspect
+
+    from app.workers import embedding_tasks
+    from app.workers.celery_app import celery_app
+
+    soft = celery_app.conf.task_soft_time_limit
+    assert embedding_tasks._TIME_BUDGET_SECONDS < soft, (
+        f"budjet {embedding_tasks._TIME_BUDGET_SECONDS}s >= chegara {soft}s"
+    )
+    # Deadline BIR MARTA hisoblanishi kerak: `_drain` uni PARAMETR sifatida
+    # oladi, ichida yasamaydi.
+    src = inspect.getsource(embedding_tasks._drain)
+    assert "monotonic() + _TIME_BUDGET_SECONDS" not in src, (
+        "`_drain` o'z deadline'ini yasayapti — bosqichlar budjetni bo'lishmaydi"
+    )
+    assert "deadline" in inspect.signature(embedding_tasks._drain).parameters
+
+
+@pytest.mark.asyncio
+async def test_abandoned_transaction_is_force_closed() -> None:
+    """Tashlab ketilgan tranzaksiyani PostgreSQL O'ZI uzadi.
+
+    SINOVDA SODIR BO'LDI: celery taski `SoftTimeLimitExceeded` bilan
+    o'ldirildi va tranzaksiyasi ochiq qoldi. `SELECT ... FOR UPDATE`
+    qulflari saqlanib qolgani uchun 42 DAQIQA butun tizim shu bitta
+    qatorni kutdi — API ham, migratsiya ham.
+
+    Bu test faqat SOZLAMA ulanganini tekshiradi (haqiqiy timeout'ni
+    kutish testni bir daqiqaga cho'zardi). Qiymatning o'zi
+    `DB_IDLE_TX_TIMEOUT_MS` da.
+    """
+    from sqlalchemy import text
+
+    from app.core.config import settings
+
+    async with AsyncSessionLocal() as db:
+        got = (
+            await db.execute(text("SHOW idle_in_transaction_session_timeout"))
+        ).scalar_one()
+        name = (await db.execute(text("SHOW application_name"))).scalar_one()
+
+    assert got not in ("0", "0ms"), "tashlab ketilgan tranzaksiya cheksiz ushlab turadi"
+    # PostgreSQL qiymatni o'zicha formatlaydi ("60000ms" -> "1min").
+    assert settings.DB_IDLE_TX_TIMEOUT_MS > 0
+    assert name.startswith("ttpu-"), "pg_stat_activity da jarayon nomi ko'rinmaydi"

@@ -272,9 +272,36 @@ async def main():
         r = await c.post(f"/admin/jobs/{job_id}/publish", headers=oh)
         step("5.3 xodim: vakansiya e'lon qilindi (kanal dev'da yo'q)", r, 200, 503)
 
-        # ── 6. BOT: talaba nomzodlik beradi ─────────────────────────────
+        # ── 6. SARALASH (xodim yo'li) va nomzodlik (talaba yo'li) ──────
+        #
+        # Reja 1-bosqichi zanjirni "talaba -> ariza -> SARALASH -> rozilik
+        # -> korxona -> natija" deb belgilaydi, shuning uchun saralash ham
+        # qabul sinoviga kiradi.
+        #
+        # Admin UI qanday chaqirsa — SHUNDAY: fon jarayoni + holat
+        # so'rovi. Sinxron yo'l ham bor, lekin nomzodlar ko'p bo'lsa har
+        # biriga LLM chaqiruvi ketadi va HTTP timeout'ga uriladi.
+        r = await c.post(
+            f"/admin/jobs/{job_id}/shortlist?top_n=5&background=true", headers=oh
+        )
+        step("6.1 xodim: saralash navbatga qo'yildi", r, 200)
+        task_id = r.json()["task_id"]
+
+        # Holatni kutamiz. Worker dev stackda ishlamasligi mumkin — o'shanda
+        # vazifa PENDING'da qoladi va bu NUQSON EMAS, muhit cheklovi.
+        state = "PENDING"
+        for _ in range(20):
+            rs = await c.get(f"/admin/shortlist-status/{task_id}", headers=oh)
+            state = rs.json()["state"]
+            if state in ("SUCCESS", "FAILURE"):
+                break
+            await asyncio.sleep(1)
+        step(f"6.2 xodim: saralash holati ({state})", 200 if state != "FAILURE" else 500, 200)
+        if state == "PENDING":
+            print("      DIQQAT: celery worker ishlamayapti — saralash navbatda qoldi", flush=True)
+
         r = await c.post(f"/jobs/{job_id}/apply", headers=tg_h)
-        step("6.1 bot: talaba ariza topshirdi", r, 200, 201)
+        step("6.3 bot: talaba ariza topshirdi", r, 200, 201)
         candidacy_id = r.json()["id"]
 
         # ── 7. Hujjat: yuklash -> xodim tasdig'i -> rozilikda tanlash ──

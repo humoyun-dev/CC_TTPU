@@ -574,6 +574,13 @@ qolib ketardi.
 | **GK** | HSTS'da `preload` YO'Q | Qaytarib bo'lmaydigan qadam: domen brauzer ro'yxatiga tushgach TLS buzilsa sayt butunlay ochilmay qoladi. Avval bir necha oy shu holda ishlatiladi |
 | **GL** | TLSv1.2 QOLDIRILGAN | Faqat 1.3 talab qilinsa eski Android va ba'zi korporativ proksilar UMUMAN ulana olmaydi — korxona xodimi havolani ocholmasdi |
 | **GM** | Thread havzasi 40 dan 64 ga (`THREADPOOL_SIZE`) | Havzani hujjat yuklash, parol xeshlash va SMTP bo'lishadi: sekin pochta serveri barcha slotlarni band qilsa hujjat yuklash ham to'xtardi |
+| **GN** | ICHKI nomzodlik talabaning O'Z arizasi bilan BIRLASHADI | `apply` har qanday mavjud qatorni "allaqachon ariza topshirgansiz" deb 409 qilardi — `INTERNAL` ni ham. Bu YOLG'ON (talaba hech narsa topshirmagan) va OSHKORA (`INTERNAL` ning maqsadi — talaba bilmasligi, reja §3/§8). Qator saqlanadi: unda AI bahosi bor |
+| **GO** | Birlashtirishda `status_events` ga hodisa YOZILADI | Voronka hisoboti bosqichlarni joriy holatdan emas, hodisalardan sanaydi — hodisasiz bu talaba "taklif qilingan" kogortasiga umuman tushmasdi |
+| **GP** | Worker vaqt budjeti BUTUN task uchun, har bosqich uchun emas | Budjet `_drain` ning har chaqiruviga qo'yilgandi, ular esa ikkita: 2 × 180 = 360 s > Celery chegarasi 240 s. Task `SoftTimeLimitExceeded` bilan o'ldirilardi va navbat hech qachon to'liq bo'shamasdi |
+| **GQ** | `idle_in_transaction_session_timeout` ULANGAN (60 s) | O'ldirilgan task tranzaksiyani ochiq qoldirdi va `FOR UPDATE` qulflari bilan butun tizimni 42 DAQIQA blokladi (API, worker, migratsiya). PostgreSQL bunday sessiyani o'zi uzishi kerak |
+| **GR** | Ulanishda `application_name` beriladi | Bloklanish tahlilida `pg_stat_activity` dagi birinchi savol — "qaysi jarayon?". Nomsiz ulanishda bunga javob yo'q |
+| **GS** | Pilot ko'rsatkichlari javobida `manba` maydoni bor, o'lchanmaganlar `noma_lum` | Reja qabul mezoni: "har raqam boshlang'ich yozuvlarga bog'langan; noma'lum natijalar alohida". Saralanmagan vakansiyani 0 deb sanash o'rtachani buzardi |
+| **GT** | Zaxira/tiklash — SKRIPT, runbook buyruqlari emas | Zaxira hodisa paytida, shoshilib olinadi; bitta unutilgan bayroqni faqat TIKLASH kuni bilib qolasan. Runbookdagi `minio/mc` usuli tekshiruvda ishlamadi (obraz tortilmadi) — skript volume arxivini ishlatadi |
 
 ---
 
