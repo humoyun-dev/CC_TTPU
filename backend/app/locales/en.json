@@ -141,5 +141,19 @@
   "followup.answer_saved": "Thank you, your answer has been recorded.",
   "followup.expired": "This question has expired. Wait for a new one or contact the placement centre.",
   "followup.none": "No questions awaiting your answer right now.",
-  "menu.followups": "Follow-up questions"
+  "menu.followups": "Follow-up questions",
+  "work_mode.ONSITE": "On-site",
+  "work_mode.REMOTE": "Remote",
+  "work_mode.HYBRID": "Hybrid",
+  "work_mode.ANY": "Negotiable",
+  "channel.headcount": "Openings",
+  "channel.deadline": "Deadline",
+  "channel.apply": "Apply",
+  "channel.apply_no_link": "Message the placement centre bot to apply.",
+  "channel.not_configured": "Channel is not configured — the post was not sent. Contact an administrator.",
+  "channel.refuse_private": "A private vacancy is not posted to the channel.",
+  "channel.refuse_status": "Only an active vacancy is posted to the channel.",
+  "channel.refuse_posted": "This vacancy has already been posted to the channel.",
+  "channel.send_failed": "Not sent to the channel. Try again later.",
+  "channel.send_ambiguous": "Outcome unknown — the post may have gone out. Check the channel first, then retry."
 }

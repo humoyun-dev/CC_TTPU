@@ -141,5 +141,19 @@
   "followup.answer_saved": "Rahmat, javobingiz qayd etildi.",
   "followup.expired": "Bu savol eskirgan. Yangi savolni kuting yoki bandlik markaziga murojaat qiling.",
   "followup.none": "Hozircha javob kutilayotgan savol yo'q.",
-  "menu.followups": "Kuzatuv savollari"
+  "menu.followups": "Kuzatuv savollari",
+  "work_mode.ONSITE": "Ofisda",
+  "work_mode.REMOTE": "Masofadan",
+  "work_mode.HYBRID": "Gibrid",
+  "work_mode.ANY": "Kelishiladi",
+  "channel.headcount": "Oʼrin",
+  "channel.deadline": "Muddat",
+  "channel.apply": "Ariza berish",
+  "channel.apply_no_link": "Ariza berish uchun bandlik markazi botiga yozing.",
+  "channel.not_configured": "Kanal sozlanmagan — eʼlon yuborilmadi. Administratorga murojaat qiling.",
+  "channel.refuse_private": "Yopiq vakansiya kanalga joylanmaydi.",
+  "channel.refuse_status": "Faqat faol vakansiya kanalga joylanadi.",
+  "channel.refuse_posted": "Bu vakansiya allaqachon kanalga joylangan.",
+  "channel.send_failed": "Kanalga yuborilmadi. Keyinroq qayta urinib koʼring.",
+  "channel.send_ambiguous": "Natija noaniq — eʼlon ketgan boʼlishi mumkin. Avval kanalni tekshiring, keyin qayta urinib koʼring."
 }

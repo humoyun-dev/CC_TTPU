@@ -73,6 +73,18 @@ export function Jobs() {
     }
   };
 
+  // Kanalga joylash. Xato MATNI ko'rsatiladi: backend 409/502/503 ni sabab
+  // bilan qaytaradi ("yopiq vakansiya", "allaqachon joylangan", "kanal
+  // sozlanmagan") va xodim nima qilishini bilishi kerak.
+  const publish = async (id: string) => {
+    setErr("");
+    try {
+      await api.publishJob(id);
+      await reload();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : t("common.error"));
+    }
+  };
   const changeStatus = async (id: string, status: string) => {
     await api.updateJob(id, { status });
     await reload();
@@ -266,6 +278,15 @@ export function Jobs() {
                 <option key={s}>{s}</option>
               ))}
             </Select>
+            {/* Tugma FAQAT ommaviy + faol + joylanmagan vakansiyada.
+                Yopiq vakansiyada tugma YO'Q — xodim bosib 409 olmasin.
+                Baribir backend qayta tekshiradi (reja §7). */}
+            {j.visibility === "PUBLIC" && j.status === "ACTIVE" && !j.channel_message_id && (
+              <Button size="sm" variant="outline" onClick={() => publish(j.id)}>
+                {t("jobs.publish")}
+              </Button>
+            )}
+            {j.channel_message_id && <Badge variant="green">{t("jobs.posted")}</Badge>}
             <Link to={`/jobs/${j.id}/candidates`}>
               <Button size="sm" variant="outline">
                 {t("jobs.candidates")}

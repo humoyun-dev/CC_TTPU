@@ -285,5 +285,7 @@
   "ops.tickEvery": "tick every {{n}}s",
   "ops.intervals": "Intervals",
   "ops.days": "days",
-  "ops.beatWarning": "⚠ Due tasks are not being sent — check that beat (the scheduler) is running."
+  "ops.beatWarning": "⚠ Due tasks are not being sent — check that beat (the scheduler) is running.",
+  "jobs.publish": "Post to channel",
+  "jobs.posted": "Posted"
 }

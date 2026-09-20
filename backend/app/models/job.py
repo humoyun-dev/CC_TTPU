@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, datetime
 from typing import TYPE_CHECKING
 
 from pgvector.sqlalchemy import Vector
@@ -9,6 +9,7 @@ from sqlalchemy import (
     ARRAY,
     CheckConstraint,
     Date,
+    DateTime,
     Enum,
     ForeignKey,
     Index,
@@ -90,6 +91,11 @@ class Job(UUIDMixin, TimestampMixin, Base):
         PGUUID(as_uuid=True), ForeignKey("catalog_items.id", ondelete="RESTRICT")
     )
     work_mode: Mapped[WorkMode | None] = mapped_column(pg_enum(WorkMode, "work_mode_enum"))
+    # Telegram kanaliga joylangan post (0010). Bo'sh = hali joylanmagan.
+    # PRIVATE vakansiyada BAZA DARAJASIDA ham bo'sh qolishi shart
+    # (`ck_jobs_private_not_posted`) — reja §7 qabul mezoni.
+    channel_message_id: Mapped[str | None] = mapped_column(String(64))
+    channel_posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     company: Mapped["Company | None"] = relationship()
     # Lazy load async sessiyada MissingGreenlet beradi — `selectinload` bilan olinadi.
@@ -106,5 +112,13 @@ class Job(UUIDMixin, TimestampMixin, Base):
         Index("idx_jobs_status_program", "status", "target_program_id"),
         CheckConstraint(
             "headcount IS NULL OR headcount > 0", name="ck_jobs_headcount_positive"
+        ),
+        CheckConstraint(
+            "visibility <> 'PRIVATE' OR channel_message_id IS NULL",
+            name="ck_jobs_private_not_posted",
+        ),
+        CheckConstraint(
+            "(channel_message_id IS NULL) = (channel_posted_at IS NULL)",
+            name="ck_jobs_channel_post_complete",
         ),
     )

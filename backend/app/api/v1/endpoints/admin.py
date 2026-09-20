@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import audit
 from app.core.audit import ClientIP
 from app.core.database import get_db
+from app.core.i18n import t
 from app.core.pagination import Paginate
 from app.core.permissions import Perm, has_perm, require_any_perm, require_perm
 from app.models.audit import AuditLog
@@ -52,6 +53,7 @@ from app.schemas.job import (
 )
 from app.services import (
     candidacy_service,
+    job_channel_service,
     document_service,
     followup_service,
     job_service,
@@ -135,6 +137,37 @@ async def update_job(
     )
     return job
 
+
+@router.post("/jobs/{job_id}/publish", response_model=JobStaffOut)
+async def publish_job_to_channel(
+    job_id: uuid.UUID, officer: JobWriter, db: DB, ip: ClientIP
+) -> JobStaffOut:
+    """Ommaviy vakansiyani Telegram kanaliga joylaydi (reja §7).
+
+    YOPIQ VAKANSIYA JOYLANMAYDI — reja §7 qabul mezoni. Tekshiruv
+    `job_channel_service` da (409), baza darajasida esa
+    `ck_jobs_private_not_posted` CHECK bilan.
+
+    Nega `JOB_WRITE`: kanalga joylash vakansiyaning ommaviy ko'rinishini
+    o'zgartiradi, ya'ni uni tahrirlash huquqiga tenglashadi. Alohida
+    `JOB_PUBLISH` ruxsati qo'shilmadi — matritsada u `JOB_WRITE` bilan
+    bir xil rollarga tushardi, ya'ni farqi yo'q yangi tushuncha bo'lardi.
+    """
+    job = await job_service.get_or_404(db, job_id, viewer=officer)
+    result = await job_channel_service.publish(
+        # Post UZ tilida (servis izohiga qarang) — shuning uchun `name_uz`.
+        db, job, program_name=job.target_program.name_uz
+    )
+    if not result.ok:
+        # 502: xato BIZDA emas, Telegram tomonida. Noaniq natijani ALOHIDA
+        # aytamiz — xodim qayta bosishdan oldin kanalni ko'rishi kerak.
+        key = "channel.send_ambiguous" if result.ambiguous else "channel.send_failed"
+        raise HTTPException(status_code=502, detail=t(key, officer.language))
+    audit.record(
+        db, action="job.publish_channel", actor=officer, target_type="job",
+        target_id=job_id, meta={"message_id": job.channel_message_id}, ip=ip,
+    )
+    return job
 
 @router.post("/jobs/{job_id}/shortlist", response_model=ShortlistResult)
 async def shortlist(

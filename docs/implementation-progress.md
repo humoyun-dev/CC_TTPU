@@ -1954,43 +1954,96 @@ mezon alohida yozilishi; CV'da `person_match` `None` bo'lishi.
 
 ---
 
-## Keyingi vazifa
+## Reja §14 — majburiy yakuniy tekshiruvlar (2026-09-20)
 
-**Bosqich 0–9 BAJARILDI.** Qolgani — reja §14 (majburiy yakuniy
-tekshiruvlar) va §15 (topshiriladigan natijalar).
+**Bosqich 0–9 va reja §14 BAJARILDI.** §14 dagi uchta qoplanmagan band
+yopildi: outbox uchun parallel-worker testi, testlarning tashqi servisga
+chiqmasligi, va kanalga publish yo'li o'zining qo'riqchisi bilan.
 
-### §14 dan qoplanmagan bandlar
+### Nima qilindi
+
+**1. Testlar tashqi AI'ga CHIQMAYDI** — `backend/tests/conftest.py` (yangi).
+
+Nosozlik JIM edi: `.env` da haqiqiy `GEMINI_API_KEY` bor va `_safe_embed`
+har profil/vakansiya saqlashda HAQIQIY chaqiruv qilardi. Ishga tushirish
+paytida `429 RESOURCE_EXHAUSTED` ko'rindi. `_safe_embed` xatoni YUTADI,
+ya'ni testlar YIQILMASDI — natija kvotaga qarab jimgina o'zgarardi
+(embedding `None` qolib, saralash boshqa filtrga tushardi).
+
+Autouse fixture `get_ai_provider` ni BESH chaqiruv joyida almashtiradi.
+Fabrikani emas, NOMNI almashtirish kerak — modullar
+`from ... import get_ai_provider` bilan nomni o'ziga ko'chirib olgan.
+Drift qo'riqchisi (`test_no_unpatched_ai_call_sites`) ikki tomonlama:
+ro'yxatda yo'q modul ham, eskirgan yozuv ham testni yiqitadi.
+
+O'lchangan natija: to'plam **27.4s** (ilgari tarmoqqa bog'liq va kvota
+tugagach noaniq).
+
+**2. Outbox uchun parallel-worker testi** — `tests/test_m20.py`.
+
+`SKIP LOCKED` kuzatuv vazifalari uchun tekshirilgan edi, outbox uchun
+YO'Q. Aynan outbox talabaga xabar yuboradi, ya'ni dublikat u yerda
+KO'RINADI. Test birinchi sessiyaning tranzaksiyasini OCHIQ tutib,
+ikkinchi worker `_claim_one` bo'sh qaytarishini va xabar BIR marta
+ketishini tekshiradi.
+
+**3. Kanalga publish + qo'riqchi** — 0010, `job_channel_service.py`,
+`POST /admin/jobs/{id}/publish`, `tests/test_m21.py` (11 test).
+
+Reja §7 mezoni ("yopiq vakansiya kanalga publish qilinmaydi") yo'lning
+o'zi bo'lmagani uchun TEKSHIRILMASDI. Qo'riqchi yo'l bilan BIRGA
+qo'shildi — keyin qo'shilgani kechikadi, chunki publish oldin ishga
+tushib ketadi.
+
+Qo'riqchi uch qatlamda: servis (409), `ck_jobs_private_not_posted`
+CHECK (servisni chetlab o'tgan kelajakdagi kod uchun), va matnning
+umuman qurilmasligi. Qarorlar: spec §4.11 (BW–CL).
+
+### §14 bandlari bo'yicha yakuniy holat
 
 | Band | Holat |
 |---|---|
 | Bot va web orqali ariza, qo'shimcha ma'lumot, qayta yuborish, xodim ko'rib chiqishi | ✅ test_m10/m11 |
 | IDOR va rol tekshiruvlari | ✅ rozilik, hujjat, kontakt, havola, kuzatuv |
 | PRIVATE vakansiyaning list/detail/search/export | ✅ test_m12/m13 |
-| PRIVATE vakansiyaning **publish** yo'li | ❌ kanalga publish kodi repoda YO'Q — qurilganda qo'riqchi bilan birga kelishi kerak |
+| PRIVATE vakansiyaning **publish** yo'li | ✅ test_m21 — servis, BAZA CHECK va HTTP qatlamlarida |
 | Rozilik, bekor qilish, link muddati, faylga kirish | ✅ test_m14/m16 |
 | Xabar xatosi, takroriy submit, eski callback | ✅ test_m15/m18 |
-| **Parallel worker (outbox)** | ❌ kuzatuv uchun test bor, outbox uchun YO'Q |
+| **Parallel worker (outbox)** | ✅ test_m20 |
 | Korxona natijasi ↔ hisobot sonlari mosligi | ✅ test_m17 |
-| Eski ma'lumot bilan migratsiya | ✅ test_m9 |
-| Backend testlar; ikkala frontend build/typecheck | ✅ har bosqichda |
-| Lokal smoke — haqiqiy tashqi xabar YUBORMASDAN | ⚠️ smoke testlar soxta provayder bilan ishlaydi, lekin `_safe_embed` HAQIQIY Gemini chaqirig'i qiladi |
+| Eski ma'lumot bilan migratsiya | ✅ test_m9 (0004 ga tushib qaytadi) |
+| Backend testlar; ikkala frontend build/typecheck | ✅ 237 test; admin va talaba build OK |
+| Lokal smoke — haqiqiy tashqi xabar YUBORMASDAN | ✅ conftest: AI ham, Telegram ham soxta |
+
+**QIDIRUV yo'li haqida:** reja §14 "search" deydi, lekin repoda vakansiya
+QIDIRUV endpointi YO'Q — talaba lentasi (`GET /jobs`) yagona ro'yxat
+yo'li va u `visible_jobs` filtridan o'tadi (test_m12). Qidiruv qo'shilsa,
+u ham AYNI SHU filtrdan foydalanishi shart.
 
 ### §15 topshiriladigan natijalar
 
 | Band | Holat |
 |---|---|
-| 1. Branch/PR, backend, admin UI, talaba UI, bot oqimlari | ⚠️ hammasi ishlaydi, lekin **commit qilinmagan** — PR yo'q |
-| 2. Alembic migratsiyalari + backfill ko'rsatmalari | ✅ 0005–0009, har birida NEGA va backfill izohi |
-| 3. API, permission matrix, status o'tishlari hujjati | ✅ spec §4 (qarorlar A–BL), §7, §8 |
-| 4. Testlar + bajarilgan buyruqlar va HAQIQIY natijalar | ✅ 222 test, har bosqich hisobotida chiqish bilan |
-| 5. `.env.example`, ishga tushirish, worker/scheduler, rollback | ✅ `.env.example` bor; qolgani pastdagi bo'limlarda |
+| 1. Branch/PR, backend, admin UI, talaba UI, bot oqimlari | ⚠️ `feature/employment-crm` da commit qilingan; **push qilinmagan, PR yo'q** |
+| 2. Alembic migratsiyalari + backfill ko'rsatmalari | ✅ 0005–0010, har birida NEGA va backfill izohi |
+| 3. API, permission matrix, status o'tishlari hujjati | ✅ spec §4 (qarorlar A–CL), §7, §8 |
+| 4. Testlar + bajarilgan buyruqlar va HAQIQIY natijalar | ✅ 237 test, har bosqich hisobotida chiqish bilan |
+| 5. `.env.example`, ishga tushirish, worker/scheduler, rollback | ✅ pastdagi bo'limlarda |
 
-### Tavsiya
+### Kanal publish uchun operatsion qadam
 
-Eng katta xavf — **135+ fayl commit qilinmagan**. Reja §15 birinchi bandi
-"ko'rib chiqiladigan branch/PR" deydi. Bosqichlar bo'yicha bo'lib commit
-qilish kerak: hozir bitta xato butun ishni orqaga qaytarish xavfini
-tug'diradi va ko'rib chiqish ham imkonsiz.
+`TELEGRAM_CHANNEL_ID` SOZLANMAGAN bo'lsa endpoint **503** qaytaradi —
+jimgina "OK" bermaydi. Ishga tushirish uchun:
+
+1. Kanal yaratiladi, bot unga **administrator** qilib qo'shiladi
+   (`Post messages` huquqi bilan);
+2. `.env` ga `TELEGRAM_CHANNEL_ID=@kanal_nomi` (yoki `-100...` ID)
+   yoziladi;
+3. `TELEGRAM_BOT_USERNAME` ham to'ldiriladi — aks holda postda deep-link
+   o'rniga "botga yozing" matni chiqadi (xato emas, lekin qulay emas).
+
+Tekshirish: `POST /admin/jobs/{id}/publish` ommaviy FAOL vakansiyada
+200 va `channel_message_id` qaytarishi kerak.
 
 ---
 

@@ -77,6 +77,9 @@ export const api = {
   shortlist: (id: string, topN = 10) =>
     req<ShortlistResult>(`/admin/jobs/${id}/shortlist?top_n=${topN}`, { method: "POST" }),
   candidates: (id: string) => req<Candidate[]>(`/admin/jobs/${id}/candidates`),
+  // Kanalga joylash. YOPIQ vakansiyada backend 409 qaytaradi (reja §7) —
+  // UI tugmani ko'rsatmaydi, lekin yakuniy qaror backendda.
+  publishJob: (id: string) => req<Job>(`/admin/jobs/${id}/publish`, { method: "POST" }),
   reviewQueue: () => req<ReviewRow[]>("/admin/documents/review-queue"),
   // Korxonalar
   companies: (q?: string, includeArchived = false) => {
@@ -552,6 +555,9 @@ export type Job = JobBody & {
   created_by: string;
   owner_id?: string | null;
   target_program?: CatalogRef | null;
+  // Kanalga joylanganmi (reja §7). Bo'sh = hali joylanmagan.
+  channel_message_id?: string | null;
+  channel_posted_at?: string | null;
 };
 export const VISIBILITIES = ["PUBLIC", "PRIVATE"] as const;
 export const JOB_WORK_MODES = ["ONSITE", "REMOTE", "HYBRID", "ANY"] as const;

@@ -285,5 +285,7 @@
   "ops.tickEvery": "тик каждые {{n}} сек",
   "ops.intervals": "Интервалы",
   "ops.days": "дней",
-  "ops.beatWarning": "⚠ Задачи со истёкшим сроком не отправляются — проверьте, работает ли beat (scheduler)."
+  "ops.beatWarning": "⚠ Задачи со истёкшим сроком не отправляются — проверьте, работает ли beat (scheduler).",
+  "jobs.publish": "Опубликовать в канале",
+  "jobs.posted": "В канале"
 }

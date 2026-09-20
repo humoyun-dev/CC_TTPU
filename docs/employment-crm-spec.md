@@ -349,6 +349,38 @@ Gemini'ga yuborishdan oldin redaktsiya qiladi" deb yozardi — aslida
 mumkin emas (parsing vazifasining o'zi hujjatni o'qish). Izoh o'rniga
 hujjat/sertifikat uchun HAQIQIY siyosat yozildi (reja §13).
 
+### 4.11. Reja §14 da qotirilgan (2026-09-20) — yakuniy tekshiruvlar
+
+Reja §14 uchta bandni qoplanmagan qoldirgan edi. Ularni yopish uchun
+qilingan qarorlar:
+
+| # | Qaror | Qanday xavfni yopadi |
+|---|---|---|
+| **BW** | Testlar TASHQI AI'ga chiqmaydi: `conftest.py` `get_ai_provider` ni BARCHA chaqiruv joylarida soxta provayderga almashtiradi | `.env` da haqiqiy kalit bor edi va `_safe_embed` har profil/vakansiya saqlashda HAQIQIY chaqiruv qilardi: `429 RESOURCE_EXHAUSTED` kuzatildi. `_safe_embed` xatoni YUTADI, ya'ni test YIQILMASDI — natija kvotaga qarab jimgina o'zgarardi (to'plam 12.6s ga tushdi) |
+| **BX** | Fabrika emas, NOM almashtiriladi (`monkeypatch.setattr(module, "get_ai_provider", ...)`) | Modullar `from ... import get_ai_provider` bilan nomni O'ZIGA ko'chirib olgan — faqat fabrikani patch qilish HECH NARSA qilmasdi va buni sezish qiyin edi |
+| **BY** | Drift qo'riqchisi: `get_ai_provider` ni import qilgan modul `AI_CALL_SITES` da bo'lishi SHART (ikki tomonlama tekshiruv) | Yangi modul ro'yxatga tushmasa testlarda jimgina tarmoqqa chiqib ketardi. Eskirgan yozuv esa `raising=True` bilan yiqilardi — ikkisi ham tekshiriladi |
+| **BZ** | Outbox uchun ALOHIDA parallel-worker testi | `SKIP LOCKED` kuzatuv vazifalari uchun tekshirilgan, outbox uchun YO'Q edi — aynan outbox talabaga xabar yuboradi, ya'ni dublikat u yerda KO'RINADI |
+| **CA** | Kanalga publish yo'li qo'riqchi bilan BIRGA qo'shildi | Reja §7 mezoni ("yopiq vakansiya kanalga publish qilinmaydi") yo'lning o'zi bo'lmagani uchun TEKSHIRILMASDI. Keyin qo'shilgan qo'riqchi kechikadi: publish oldin ishga tushib ketadi |
+| **CB** | Qo'riqchi UCH qatlamda: servis (409), `ck_jobs_private_not_posted` CHECK, matn umuman qurilmasligi | Servis tekshiruvi kodni o'zgartirgan har kim uchun ishonchli emas; CHECK esa har qanday yo'l (yangi endpoint, qo'lda SQL, migratsiya) bilan yozilgan qatorni rad etadi |
+| **CC** | PRIVATE uchun 409, 404 EMAS | Xodim vakansiyani ko'rish huquqiga EGA (u shu yerga yetib keldi), faqat AMAL man qilingan. 404 bergan bo'lsak, u vakansiya o'chib ketgan deb o'ylab qayta yaratishga urinardi. Bu `jobs` endpointlaridagi "404-never-403" qoidasidan FARQ QILADI — u yerda maqsad mavjudlik orakulini yopish edi, bu yerda esa mavjudlik allaqachon ma'lum |
+| **CD** | `channel_message_id` + `channel_posted_at` — publish IDEMPOTENT | Ikkinchi post talabalarga bir vakansiyani ikki marta ko'rsatadi va biri eskirganda (muddat o'zgarsa) qaysi biri haqiqiy ekani bilinmaydi |
+| **CE** | Noaniq/xato natijada ustun BO'SH qoladi | Aks holda hech joylanmagan vakansiya "joylangan" bo'lib qolardi va uni qayta joylashning yo'li yo'q edi. CHEGARA: xodim qayta bosganda TAKROR post ketishi mumkin — shuning uchun `ambiguous` natija unga MATN bilan aytiladi |
+| **CF** | 200 kelib `message_id` o'qilmasa ustunga `"?"` yoziladi | Bo'sh qoldirsak xodim qayta bosib TAKROR post yuborardi; "joylandi, ID yo'q" — haqiqatga eng yaqin yozuv |
+| **CG** | Faqat `ACTIVE` joylanadi (DRAFT/CLOSED/ARCHIVED — 409) | Yopilgan vakansiyaga ariza kelsa, talaba javob kutib qoladi va hech kim javob bermaydi |
+| **CH** | Kanal sozlanmagan bo'lsa **503**, jim "OK" EMAS | Jim muvaffaqiyat eng yomon variant: xodim e'lon ketdi deb o'ylab, talabalarning arizasini kutib o'tirardi |
+| **CI** | Kanal posti BITTA tilda (UZ) | Kanalning o'zi bitta: bir postni uch tilda yuborsak kanal uch barobar shovqinli bo'ladi, uch alohida kanal esa hozir yo'q. Talaba batafsilini O'Z TILIDA botda/portalda ko'radi |
+| **CJ** | Kanal postida korxona nomi KO'RINADI (`mask_company` QO'LLANMAYDI) | Qaror T tashqi AI uchun: maqsad — vakansiyani korxonaga bog'lab qo'ymaslik. Kanal posti esa ommaviy e'lon: korxona nomi e'lonning MA'NOSI |
+| **CK** | Alohida `JOB_PUBLISH` ruxsati QO'SHILMADI — `JOB_WRITE` ishlatiladi | Matritsada u `JOB_WRITE` bilan AYNAN bir xil rollarga tushardi, ya'ni farqi yo'q yangi tushuncha bo'lardi |
+| **CL** | `channel_*` maydonlari `JobStaffOut` da, `JobOut` da YO'Q | Talaba lentasida ma'no bermaydi, lekin bo'sh maydon "joylanmagan" degan signal berardi |
+
+**O'ZIMNING TEST XATOSI (qulflandi):** `_Recorder` da `result or
+SendResult.sent("777")` yozganman — `SendResult.__bool__` `ok` ni
+qaytaradi, ya'ni MUVAFFAQIYATSIZ natija jimgina almashtirilib, test har
+doim "yuborildi" yo'lini sinardi. `is None` ga o'zgartirildi. Bu aynan
+o'zim loyihalagan `__bool__` qulayligining teskari tomoni.
+
+---
+
 ---
 
 ---

@@ -22,7 +22,7 @@ _API = "https://api.telegram.org"
 
 
 async def send_message(
-    chat_id: int, text: str, *, reply_markup: dict | None = None
+    chat_id: int | str, text: str, *, reply_markup: dict | None = None
 ) -> SendResult:
     """Bot API'ga to'g'ridan-to'g'ri POST — bot jarayoni kerak emas.
 

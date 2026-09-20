@@ -142,6 +142,10 @@ class JobStaffOut(ORMModel):
     deadline: date | None = None
     region_id: uuid.UUID | None = None
     work_mode: WorkMode | None = None
+    # Kanalga joylanganmi (reja §7). Bo'sh = hali joylanmagan; UI shu
+    # asosda tugmani yoqadi yoki "joylangan" deb ko'rsatadi.
+    channel_message_id: str | None = None
+    channel_posted_at: datetime | None = None
 
 
 class ApplicationOut(TimestampedOut):

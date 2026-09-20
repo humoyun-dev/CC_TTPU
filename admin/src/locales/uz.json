@@ -285,5 +285,7 @@
   "ops.tickEvery": "tik har {{n}} soniyada",
   "ops.intervals": "Intervallar",
   "ops.days": "kun",
-  "ops.beatWarning": "⚠ Muddati kelgan vazifalar yuborilmayapti — beat (scheduler) ishlayotganini tekshiring."
+  "ops.beatWarning": "⚠ Muddati kelgan vazifalar yuborilmayapti — beat (scheduler) ishlayotganini tekshiring.",
+  "jobs.publish": "Kanalga joylash",
+  "jobs.posted": "Kanalda"
 }

@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     TELEGRAM_BOT_TOKEN: str
     # Deep-link quriladigan bot username'i (@ siz). Bo'sh bo'lsa faqat token qaytadi.
     TELEGRAM_BOT_USERNAME: str = ""
+    # Ommaviy vakansiyalar joylanadigan kanal: @username yoki -100... ID.
+    # BO'SH = publish SOZLANMAGAN — endpoint 503 bilan RAD ETADI, jimgina
+    # "muvaffaqiyatli" deb javob bermaydi.
+    TELEGRAM_CHANNEL_ID: str = ""
     # Web'da olingan bir martalik bog'lash tokeni shuncha yashaydi
     TELEGRAM_LINK_TTL_SECONDS: int = 600
     # Bot jarayoni backend API'ga shu manzil orqali murojaat qiladi (compose: api xizmati)
