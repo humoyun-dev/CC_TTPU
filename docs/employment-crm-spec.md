@@ -557,6 +557,10 @@ qolib ketardi.
 | **FT** | ATAYLAB yuborilgan bo'sh qiymat qoralamadan USTUN (`model_fields_set`) | `payload.X or draft.get(X)` sharti bo'sh qiymatni "yuborilmagan" bilan aralashtirardi: talaba izohni o'chirsa ham arizada eski izoh qayta paydo bo'lardi. Bot yo'li (maydon umuman yuborilmagan) qoralamadan olishda davom etadi |
 | **FU** | Web faqat O'ZGARGAN maydonni yuboradi, bo'shatilganini HAM | Hamma maydonni shartsiz yuborish talaba orada BOTDA bergan javobni eskirgan bo'sh qiymat bilan bosib ketardi; teginilmagan bo'sh maydonni yuborish esa uni "so'raldi va o'tkazib yuborildi" deb belgilab, bot boshqa so'ramay qo'yardi |
 | **FV** | HTML xato sahifasi asl sarlavhalarni SAQLAYDI, xavfsizlik sarlavhalari ustun | 429 javobidagi `Retry-After` yo'qolardi: korxona xodimi "keyinroq urinib ko'ring" matnini olib, QACHON ekanini bilmasdi; avtomatik mijoz esa darhol qayta urinib limitni yana urardi |
+| **FW** | Hujjat tanlovi SESSIYA TOKENIGA bog'lanadi (`cdoc:<sid>:<idx>`, `cdok:<sid>`) | Talaba bir vaqtda ikki taklifni ocha oladi, tanlov holati esa bitta (FSM). Tokensiz: B uchun tanlangan hujjatlar A xabaridagi "Tasdiqlash" bilan A KORXONASIGA ulashilardi — talaba rozi bo'lmagan tashkilotga |
+| **FX** | Nomzodlik SESSIYADAN olinadi, tugmadan emas | "Qaysi hujjatlar" va "qaysi taklif" bitta klaviatura chizilganda BIRGA yoziladi, ya'ni ajralib ketolmaydi. Tugma identifikatsiyasi `sid` orqali baribir tekshiriladi |
+| **FY** | Sessiya mos kelmasa rozilik YOZILMAYDI | Ilgari bo'sh holatda ham rozilik ketaverardi (hujjatsiz): talaba tasdiqlaganini o'ylab, aslida hech qaysi hujjat ulashilmasdi va buni bilmasdi ham |
+| **FZ** | Saqlash tugmasi O'ZGARISHGA qaraydi, formadagi qiymatga emas | Talaba hamma maydonni o'chirsa tugma o'chib qolar va eski qoralama serverda qolaverardi — qoralamani butunlay bo'shatib bo'lmasdi |
 
 ---
 

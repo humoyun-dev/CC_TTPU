@@ -626,6 +626,10 @@ class _FakeCb:
         self.alert = text
 
 
+def _cb_data(markup) -> list[str]:
+    return [b.callback_data for row in markup.inline_keyboard for b in row]
+
+
 class _FakeState:
     def __init__(self):
         self._d: dict = {}
@@ -679,19 +683,16 @@ async def test_bot_consent_waits_for_document_choice(monkeypatch) -> None:
     cb = _FakeCb(f"cons:y:{cand_id}")
     await actions.consent_answer(cb, state)
     assert calls == [], "rozilik hujjat tanlovidan OLDIN yozildi"
-    buttons = [
-        b.callback_data
-        for row in cb.message.last_markup.inline_keyboard
-        for b in row
-    ]
+    buttons = _cb_data(cb.message.last_markup)
     # Tanlovda FAQAT ulashsa bo'ladigan hujjat bor (bittasi + tasdiqlash).
-    assert buttons == ["cdoc:0", f"cdok:{cand_id}"], buttons
+    sid = buttons[-1].split(":", 1)[1]
+    assert buttons == [f"cdoc:{sid}:0", f"cdok:{sid}"], buttons
     for b in buttons:
         assert len(b.encode()) <= 64, f"{len(b.encode())} bayt: {b}"
 
     # Hujjatni belgilaymiz va tasdiqlaymiz.
-    await actions.consent_doc_toggle(_FakeCb("cdoc:0"), state)
-    await actions.consent_doc_confirm(_FakeCb(f"cdok:{cand_id}"), state)
+    await actions.consent_doc_toggle(_FakeCb(f"cdoc:{sid}:0"), state)
+    await actions.consent_doc_confirm(_FakeCb(f"cdok:{sid}"), state)
     assert calls == [{"candidacy": cand_id, "accept": True, "docs": [d1]}]
 
 
@@ -705,7 +706,7 @@ async def test_bot_doc_toggle_tells_the_student_when_state_is_gone() -> None:
     """
     from app.bot.handlers import actions
 
-    cb = _FakeCb("cdoc:0")
+    cb = _FakeCb("cdoc:yoq_bunday_sid:0")
     await actions.consent_doc_toggle(cb, _FakeState())
     assert cb.answered, "talabaga hech narsa aytilmadi"
     assert cb.message.markup_edits == 0, "bo'sh holatda klaviatura qayta chizildi"
@@ -880,3 +881,129 @@ async def test_submit_without_field_still_uses_the_draft() -> None:
             assert req.interests == "CAD"
     finally:
         await _purge_docs(tag)
+
+
+# ── Tashqi tekshiruv, 3-aylanma: ikki taklif tanlovi aralashmasin ────────
+
+async def _open_picker(actions, state, cand_id: str, docs: list[dict]) -> str:
+    """Taklif uchun hujjat tanlovini ochadi va sessiya tokenini qaytaradi."""
+    cb = _FakeCb(f"cons:y:{cand_id}")
+    await actions.consent_answer(cb, state)
+    return _cb_data(cb.message.last_markup)[-1].split(":", 1)[1]
+
+
+@pytest.mark.asyncio
+async def test_two_invitations_do_not_share_the_document_choice(monkeypatch) -> None:
+    """B taklifi uchun tanlangan hujjat A taklifiga KETMAYDI.
+
+    TASHQI TEKSHIRUVDA TOPILGAN: talaba A taklifini, keyin B taklifini
+    ochadi; B uchun hujjat tanlab, ekranni yuqoriga surib A xabaridagi
+    "Tasdiqlash" ni bossa, B uchun tanlangan hujjatlar A KORXONASIGA
+    ulashilardi — talaba hech qachon rozi bo'lmagan tashkilotga.
+
+    Sababi: nomzodlik tugmadan, hujjatlar esa UMUMIY holatdan olinardi va
+    ularning bir taklifga tegishliligi tekshirilmasdi. Endi har
+    klaviatura o'z SESSIYA TOKENIGA ega va eski xabardagi tugma mos
+    kelmaydi.
+    """
+    import uuid as _uuid
+
+    from app.bot import api_client
+    from app.bot.handlers import actions
+
+    cand_a, cand_b = str(_uuid.uuid4()), str(_uuid.uuid4())
+    doc = str(_uuid.uuid4())
+    calls: list[dict] = []
+
+    async def fake_docs(tg):
+        return [{"id": doc, "doc_type": "RESUME_CV", "is_shareable": True}]
+
+    async def fake_respond(tg, candidacy_id, accept, document_ids=None):
+        calls.append({"candidacy": candidacy_id, "docs": document_ids})
+        return {}
+
+    monkeypatch.setattr(api_client, "get_documents", fake_docs)
+    monkeypatch.setattr(api_client, "respond_consent", fake_respond)
+
+    state = _FakeState()
+    sid_a = await _open_picker(actions, state, cand_a, [doc])
+    sid_b = await _open_picker(actions, state, cand_b, [doc])
+    assert sid_a != sid_b, "ikki klaviatura bitta sessiya tokenini oldi"
+
+    # B uchun hujjat tanlanadi.
+    await actions.consent_doc_toggle(_FakeCb(f"cdoc:{sid_b}:0"), state)
+
+    # A xabaridagi ESKI "Tasdiqlash" bosiladi.
+    stale = _FakeCb(f"cdok:{sid_a}")
+    await actions.consent_doc_confirm(stale, state)
+    assert calls == [], "eskirgan tugma rozilik yozdi"
+    assert stale.answered, "talabaga hech narsa aytilmadi"
+
+    # B ning o'z tugmasi esa ishlaydi — va AYNAN B ga yozadi.
+    await actions.consent_doc_confirm(_FakeCb(f"cdok:{sid_b}"), state)
+    assert calls == [{"candidacy": cand_b, "docs": [doc]}]
+
+
+@pytest.mark.asyncio
+async def test_stale_toggle_does_not_touch_the_active_choice(monkeypatch) -> None:
+    """Eski xabardagi belgilash YANGI taklifning tanlovini o'zgartirmaydi.
+
+    Aks holda eski xabar yangi taklifning hujjatlari bilan qayta
+    chizilar va talaba qaysi taklifga qaraётganini bilmay qolardi.
+    """
+    import uuid as _uuid
+
+    from app.bot import api_client
+    from app.bot.handlers import actions
+
+    doc = str(_uuid.uuid4())
+
+    async def fake_docs(tg):
+        return [{"id": doc, "doc_type": "RESUME_CV", "is_shareable": True}]
+
+    async def fake_respond(tg, candidacy_id, accept, document_ids=None):
+        return {}
+
+    monkeypatch.setattr(api_client, "get_documents", fake_docs)
+    monkeypatch.setattr(api_client, "respond_consent", fake_respond)
+
+    state = _FakeState()
+    sid_a = await _open_picker(actions, state, str(_uuid.uuid4()), [doc])
+    sid_b = await _open_picker(actions, state, str(_uuid.uuid4()), [doc])
+
+    stale = _FakeCb(f"cdoc:{sid_a}:0")
+    await actions.consent_doc_toggle(stale, state)
+    assert stale.message.markup_edits == 0, "eski xabar qayta chizildi"
+    assert (await state.get_data()).get("consent_pick") == [], (
+        "eski tugma yangi taklifning tanlovini o'zgartirdi"
+    )
+    # Yangi sessiya buzilmagan.
+    fresh = _FakeCb(f"cdoc:{sid_b}:0")
+    await actions.consent_doc_toggle(fresh, state)
+    assert (await state.get_data()).get("consent_pick") == [doc]
+
+
+@pytest.mark.asyncio
+async def test_confirm_without_session_does_not_grant_consent(monkeypatch) -> None:
+    """Holat yo'qolgan bo'lsa tasdiqlash rozilik YOZMAYDI.
+
+    Ilgari bo'sh holatda ham rozilik ketaverardi (hujjatsiz): talaba
+    tasdiqlaganini o'ylab, aslida hech qaysi hujjat ulashilmasdi.
+
+    `respond_consent` ATAYLAB portlaydi: shunda "chaqirilmadi" tekshiruvi
+    tarmoq xatosi tufayli TASODIFAN o'tib ketmaydi (birinchi yozgan
+    variantim aynan shu sababdan yolg'on yashil bergan edi).
+    """
+    from app.bot import api_client
+    from app.bot.handlers import actions
+
+    async def boom(*a, **kw):
+        raise AssertionError("sessiyasiz tasdiqlash rozilik yubordi")
+
+    monkeypatch.setattr(api_client, "respond_consent", boom)
+
+    cb = _FakeCb("cdok:yoq_bunday_sid")
+    await actions.consent_doc_confirm(cb, _FakeState())
+    assert cb.answered, "talabaga hech narsa aytilmadi"
+    assert cb.message.answers == [], "bo'sh holatda rozilik xabari chiqdi"
+    assert cb.message.markup_edits == 0

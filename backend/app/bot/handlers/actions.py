@@ -4,6 +4,8 @@ backend API'ga boradi (bir xil endpointlar).
 """
 from __future__ import annotations
 
+import secrets
+
 from aiogram import Bot, F, Router
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
@@ -145,16 +147,23 @@ async def my_apps(msg: Message, state: FSMContext) -> None:
 CALLBACK_DATA_LIMIT = 64
 
 
-def _doc_picker(candidacy_id: str, docs: list[dict], chosen: set[str], lang) -> object:
+def _doc_picker(sid: str, docs: list[dict], chosen: set[str], lang) -> object:
     """Hujjat tanlash klaviaturasi: har hujjat — YOQISH/O'CHIRISH tugmasi.
 
-    Hujjat tugmasi ID EMAS, RO'YXATDAGI TARTIB RAQAMINI olib yuradi.
+    Tugmalar SESSIYA TOKENI (`sid`) va ro'yxatdagi TARTIB RAQAMINI olib
+    yuradi — nomzodlik yoki hujjat ID'sini EMAS.
 
-    NEGA: `cdoc:<candidacy UUID>:<document UUID>` 78 BAYT chiqardi va
-    Telegram 64 baytdan oshgan `callback_data` ni rad etadi — ya'ni
-    ulashadigan hujjati BOR talabaga klaviatura UMUMAN yuborilmasdi
-    (oqim aynan hujjati borlar uchun buzilardi). Tartib raqami bilan
-    tugma ~7 bayt.
+    NEGA ID EMAS: `cdoc:<candidacy UUID>:<document UUID>` 78 BAYT chiqardi
+    va Telegram 64 baytdan oshgan `callback_data` ni rad etadi — ya'ni
+    ulashadigan hujjati BOR talabaga klaviatura UMUMAN yuborilmasdi.
+
+    NEGA SESSIYA TOKENI: talaba bir vaqtda IKKI taklifni ocha oladi va
+    tanlov holati bitta (FSM). Tokensiz: B taklifi uchun hujjat tanlab,
+    ekranni yuqoriga surib A xabaridagi "Tasdiqlash" ni bossa, B uchun
+    tanlangan hujjatlar A KORXONASIGA ulashilardi — talaba hech qachon
+    rozi bo'lmagan tashkilotga. Token har klaviatura uchun yangidan
+    beriladi, ya'ni ESKI xabardagi tugma holatga MOS KELMAYDI va rad
+    etiladi.
 
     Ro'yxatning o'zi FSM holatida (`consent_docs`) — u klaviatura
     chizilgan PAYTDA saqlanadi, ya'ni indeks siljib ketmaydi.
@@ -163,12 +172,25 @@ def _doc_picker(candidacy_id: str, docs: list[dict], chosen: set[str], lang) -> 
     for i, d in enumerate(docs):
         mark = "☑️" if d["id"] in chosen else "⬜️"
         label = _DOC_LABELS.get(d["doc_type"], d["doc_type"])
-        kb.button(text=f"{mark} {label}", callback_data=f"cdoc:{i}")
-    # Tasdiqlash tugmasi nomzodlikni O'ZI olib yuradi (41 bayt): yakuniy
-    # amal qaysi nomzodlikka tegishli ekani holatga emas, TUGMAGA bog'liq.
-    kb.button(text=tr("consent.docs_confirm", lang), callback_data=f"cdok:{candidacy_id}")
+        kb.button(text=f"{mark} {label}", callback_data=f"cdoc:{sid}:{i}")
+    kb.button(text=tr("consent.docs_confirm", lang), callback_data=f"cdok:{sid}")
     kb.adjust(1)
     return kb.as_markup()
+
+
+async def _picker_session(state: FSMContext, sid: str) -> dict | None:
+    """Sessiya tokeni HOZIRGI tanlovga mos kelsa — holatni qaytaradi.
+
+    Mos kelmasa `None`: eski xabardagi tugma bosilgan yoki holat
+    yo'qolgan (redis restarti). Ikkala holatda ham AMAL BAJARILMAYDI —
+    ayniqsa tasdiqlash: eskirgan tugma rozilik YOZMASLIGI kerak.
+    """
+    data = await state.get_data()
+    if not data.get("consent_sid") or data["consent_sid"] != sid:
+        return None
+    if not data.get("consent_cand") or not data.get("consent_docs"):
+        return None
+    return data
 
 
 async def _finish_consent(cb: CallbackQuery, state: FSMContext, candidacy_id: str,
@@ -198,7 +220,9 @@ async def _finish_consent(cb: CallbackQuery, state: FSMContext, candidacy_id: st
         await cb.message.answer(tr(key, lang) + "\n" + tr("consent.docs_none", lang))
     else:
         await cb.message.answer(tr(key, lang))
-    await state.update_data(consent_docs=None, consent_pick=None, consent_cand=None)
+    await state.update_data(
+        consent_sid=None, consent_docs=None, consent_pick=None, consent_cand=None
+    )
     await cb.answer()
 
 
@@ -206,36 +230,51 @@ async def _finish_consent(cb: CallbackQuery, state: FSMContext, candidacy_id: st
 async def consent_doc_toggle(cb: CallbackQuery, state: FSMContext) -> None:
     """Hujjatni tanlash/bekor qilish — klaviatura joyida yangilanadi.
 
-    Tugma TARTIB RAQAMINI beradi, ro'yxat esa holatda. Holat yo'qolgan
-    bo'lsa (redis restarti) indeks hech narsani anglatmaydi: JIMGINA
-    o'tkazib yubormaymiz, aks holda talaba tugmani bosaveradi va hech
-    narsa o'zgarmaydi.
+    Sessiya tokeni mos kelmasa HECH NARSA qilinmaydi: aks holda eski
+    taklif xabaridagi belgilash YANGI taklifning tanlovini o'zgartirib,
+    eski xabarni yangi taklifning hujjatlari bilan qayta chizardi.
     """
-    _, raw_idx = cb.data.split(":", 1)
+    parts = cb.data.split(":")
     lang = await lang_of(state, cb.from_user.id)
-    data = await state.get_data()
-    docs = data.get("consent_docs") or []
-    candidacy_id = data.get("consent_cand")
-    if not raw_idx.isdigit() or int(raw_idx) >= len(docs) or candidacy_id is None:
+    if len(parts) != 3:
         await cb.answer(tr("consent.docs_expired", lang), show_alert=True)
         return
+    _, sid, raw_idx = parts
+    data = await _picker_session(state, sid)
+    if data is None or not raw_idx.isdigit() or int(raw_idx) >= len(data["consent_docs"]):
+        await cb.answer(tr("consent.docs_expired", lang), show_alert=True)
+        return
+    docs = data["consent_docs"]
     doc_id = docs[int(raw_idx)]["id"]
     chosen = set(data.get("consent_pick") or [])
     chosen.symmetric_difference_update({doc_id})
     await state.update_data(consent_pick=sorted(chosen))
     await cb.message.edit_reply_markup(
-        reply_markup=_doc_picker(candidacy_id, docs, chosen, lang)
+        reply_markup=_doc_picker(sid, docs, chosen, lang)
     )
     await cb.answer()
 
 
 @router.callback_query(F.data.startswith("cdok:"))
 async def consent_doc_confirm(cb: CallbackQuery, state: FSMContext) -> None:
-    """Tanlov tugadi — rozilik AYNAN SHU PAYTDA yoziladi."""
-    candidacy_id = cb.data.split(":", 1)[1]
-    data = await state.get_data()
+    """Tanlov tugadi — rozilik AYNAN SHU PAYTDA yoziladi.
+
+    Nomzodlik SESSIYADAN olinadi, tugmadan emas: ikkalasi bitta
+    klaviatura chizilganda BIRGA yozilgan, ya'ni "qaysi hujjatlar" va
+    "qaysi taklif" bir-biridan ajralib ketolmaydi.
+
+    Sessiya mos kelmasa rozilik YOZILMAYDI. Ilgari bu yerda holat bo'sh
+    bo'lsa ham rozilik ketaverardi — talaba tasdiqlaganini o'ylab,
+    aslida hech qaysi hujjat ulashilmasdi.
+    """
+    lang = await lang_of(state, cb.from_user.id)
+    sid = cb.data.split(":", 1)[1]
+    data = await _picker_session(state, sid)
+    if data is None:
+        await cb.answer(tr("consent.docs_expired", lang), show_alert=True)
+        return
     await _finish_consent(
-        cb, state, candidacy_id, accept=True,
+        cb, state, data["consent_cand"], accept=True,
         document_ids=list(data.get("consent_pick") or []),
     )
 
@@ -267,13 +306,19 @@ async def consent_answer(cb: CallbackQuery, state: FSMContext) -> None:
             # etamiz (maydonlar baribir ulashiladi).
             docs = []
         if docs:
+            # Har klaviatura — YANGI sessiya. Eski xabardagi tugma shu
+            # tokenga mos kelmay qoladi va ishlamaydi (aralashish yo'q).
+            sid = secrets.token_urlsafe(6)
             await state.update_data(
-                consent_docs=docs, consent_pick=[], consent_cand=candidacy_id
+                consent_sid=sid,
+                consent_docs=docs,
+                consent_pick=[],
+                consent_cand=candidacy_id,
             )
             await cb.message.edit_reply_markup(reply_markup=None)
             await cb.message.answer(
                 tr("consent.docs_ask", lang),
-                reply_markup=_doc_picker(candidacy_id, docs, set(), lang),
+                reply_markup=_doc_picker(sid, docs, set(), lang),
             )
             await cb.answer()
             return
