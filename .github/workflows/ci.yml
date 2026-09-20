@@ -74,6 +74,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Repo darajasidagi qo'riqchi: korxona tokeni nginx logiga tushmasin.
+      # Backend konteyneri `docker/` ni ko'rmaydi, shuning uchun bu pytest
+      # emas, alohida skript (izohi skript ichida).
+      - name: Nginx log qo'riqchisi
+        run: node scripts/check-nginx-logs.mjs
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"

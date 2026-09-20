@@ -213,10 +213,52 @@ async def create(db: AsyncSession, officer: User, payload: JobCreate) -> Job:
     return job
 
 
+async def _guard_company_change(db: AsyncSession, job: Job, data: dict) -> None:
+    """Vakansiyaning KORXONASINI almashtirishni rozilik bo'lsa RAD etadi.
+
+    Talaba roziligini AYNAN shu korxona uchun beradi (qaror U). Vakansiya
+    boshqa korxonaga o'tkazilsa, o'sha rozilik boshqa tashkilotga tegishli
+    bo'lib qolardi — talaba hech qachon rozi bo'lmagan tashkilotga.
+
+    `consent_service._scope_filter` bu holatni ALLAQACHON yopadi (korxona
+    mos kelmasa rozilik topilmaydi). Bu yer IKKINCHI qatlam va u ANIQ
+    XABAR beradi: aks holda xodim korxonani almashtirib, roziliklar
+    sababsiz "yo'qolgani"ni ko'rardi.
+
+    Yechim yo'li: yangi korxona uchun YANGI vakansiya ochiladi.
+    """
+    new_company = data.get("company_id")
+    if "company_id" not in data or new_company == job.company_id:
+        return
+
+    from app.models.placement import ConsentRecord
+
+    n = (
+        await db.execute(
+            select(func.count())
+            .select_from(ConsentRecord)
+            .where(
+                ConsentRecord.job_id == job.id,
+                ConsentRecord.revoked_at.is_(None),
+            )
+        )
+    ).scalar_one()
+    if n:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Bu vakansiyada {n} ta kuchdagi rozilik bor — korxonani "
+                "almashtirib bo'lmaydi. Yangi korxona uchun yangi vakansiya "
+                "oching."
+            ),
+        )
+
+
 async def update(db: AsyncSession, viewer: User, job_id, payload: JobUpdate) -> Job:
     job = await get_or_404(db, job_id, viewer=viewer)
     data = payload.model_dump(exclude_unset=True)
     await _validate_refs(db, data)
+    await _guard_company_change(db, job, data)
     for field, value in data.items():
         setattr(job, field, value)
     await db.flush()
