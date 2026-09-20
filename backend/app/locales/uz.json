@@ -163,6 +163,7 @@
   "channel.send_ambiguous": "Natija noaniq — eʼlon ketgan boʼlishi mumkin. Avval kanalni tekshiring, keyin qayta urinib koʼring.",
   "employer.rate_limited": "Juda koʺp soʺrov. Bir daqiqadan keyin qayta urinib koʾring.",
   "notify.followup_overdue": "⏰ Kechikkan kuzatuv vazifasi ({stage}). Sabab: {reason}. Iltimos, talaba bilan bogʺlaning.",
+  "notify.request_overdue": "⏰ Sizga biriktirilgan ariza muddati o'tdi ({type}). Iltimos, ko'rib chiqing.",
   "notify.render_failed": "Xabar matni koʺrsatilmadi (tizim xatosi). Bandlik markaziga murojaat qiling.",
   "employer.field.name": "F.I.Sh.",
   "employer.field.student_id_number": "Talaba ID",

@@ -2348,6 +2348,47 @@ yopildi.
 - `scripts/pilot.py` — **41 qadam**, bo'shatish oqimi ham ichida;
 - nginx maskalashi ishlab turgan nginx ustida jonli tekshirildi.
 
+## 12 haftalik reja — 2-bosqich: koordinator ish joyi (2026-09-21)
+
+Prototip (1-sprint) faqat KO'RSATARDI. Endi ish joyidan BOSHQARISH
+mumkin — reja qabul mezoni aynan shu: "koordinator bugungi ishlarini
+BITTA EKRANDAN boshqaradi".
+
+### Ommaviy amallar
+
+`POST /admin/workbench/bulk` — `claim` (o'ziga olish), `assign` (boshqa
+xodimga, `STAFF_TASK_ASSIGN` talab qiladi) va `due` (muddat qo'yish yoki
+olib tashlash).
+
+Natija HAR ELEMENT bo'yicha qaytadi:
+
+```json
+{"bajarildi": ["..."], "bajarilmadi": [{"id": "...", "sabab": "topilmadi"}],
+ "jami": 2, "chegaradan_oshdi": 0}
+```
+
+Bitta yaroqsiz ariza butun partiyani bekor qilmaydi va chegaradan
+oshgani JAVOBDA aytiladi — jimgina kesib tashlash "hammasi bajarildi"
+degan yolg'on taassurot berardi.
+
+### Muddat eslatmasi (migratsiya 0014)
+
+Arizaga muddat qo'yish MUMKIN edi, lekin muddat o'tganda HECH NARSA
+bo'lmasdi: kechikkan ariza faqat navbatda ko'rinardi. Endi mas'ul
+xodimga eslatma ketadi — `reminded_at` ustuni bilan, BIR MARTA.
+
+Ikki nozik joy:
+- muddat O'ZGARSA belgi NULL ga qaytadi (yangi muddat yangi eslatmaga
+  haqli). Busiz surilgan ariza worker so'rovidan butunlay tushib ketardi;
+- EGASIZ ariza eslatma olmaydi: uni kutayotgan aniq odam yo'q va
+  rahbarlarga yuborish har kuni bir xil ro'yxatni takrorlardi. Ular ish
+  joyidagi "egasiz navbat" blokida ko'rinadi.
+
+### Qolgani
+
+2-bosqichdan KORXONALAR BILAN ALOQA TARIXI hali qilinmadi — u alohida
+jadval va korxona sahifasidagi ish.
+
 ## 12 haftalik reja — 1-sprint (2026-09-21)
 
 Topshiriq: jonli oqimlarni **qabul sinovidan** o'tkazish, pilot guruhini

@@ -315,5 +315,10 @@
   "workbench.awaitingEmployer": "Ждём ответ компании",
   "workbench.overdue": "просрочено: {{n}}",
   "workbench.silence": "нет ответа {{n}} дней",
-  "workbench.open": "Открыть"
+  "workbench.open": "Открыть",
+  "workbench.picked": "выбрано: {{n}}",
+  "workbench.bulkClaim": "Взять себе",
+  "workbench.bulkDueWeek": "Срок: 1 неделя",
+  "workbench.bulkDueClear": "Убрать срок",
+  "workbench.bulkResult": "Выполнено: {{ok}}, не выполнено: {{fail}}"
 }

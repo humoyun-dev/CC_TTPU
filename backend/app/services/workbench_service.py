@@ -39,6 +39,7 @@ from app.models.event import StatusEvent
 from app.models.job import Job
 from app.models.placement import EmploymentRequest, FollowUpTask
 from app.models.student import Student
+from app.models.user import User
 
 # Ro'yxatda nechta element ko'rsatiladi. Ish joyi — "bugun nima qilay"
 # degan savolga javob, to'liq arxiv emas: uzun ro'yxat qarorni
@@ -266,4 +267,88 @@ async def workbench(db: AsyncSession, officer_id: uuid.UUID) -> dict:
             + documents["jami"]
             + awaiting["jami"]
         ),
+    }
+
+
+# ── Ommaviy amallar (reja 2-bosqich) ────────────────────────────────────
+#
+# NEGA OMMAVIY: koordinatorning ishi partiyalar bilan keladi — kunning
+# boshida navbatda o'nlab ariza turadi va ularning ko'pi bir xil amalni
+# talab qiladi ("hammasini o'zimga olaman", "shu haftaga muddat qo'yaman").
+# Har birini alohida ochish ishning O'ZIDAN ko'proq vaqt olardi.
+#
+# HAR ELEMENT ALOHIDA: bitta yopilgan ariza butun partiyani bekor
+# qilmaydi. Koordinator QAYSI biri o'tmaganini va NEGA o'tmaganini
+# ko'radi — "20 tadan 19 tasi bajarildi" degan javob "xato" dan ancha
+# foydali.
+
+# Ommaviy amalda nechta element. Cheklov TASODIFAN butun jadvalga amal
+# qo'llashdan himoya qiladi (mijoz xatosi yoki noto'g'ri filtr).
+BULK_LIMIT = 100
+
+
+async def bulk_requests(
+    db: AsyncSession,
+    *,
+    officer: User,
+    ids: list[uuid.UUID],
+    action: str,
+    assigned_to: uuid.UUID | None = None,
+    due_at: datetime | None = None,
+) -> dict:
+    """Bir necha arizaga bitta amal. Natija HAR ELEMENT bo'yicha.
+
+    Amallar:
+      `claim`  — o'ziga olish (`REQUEST_REVIEW`);
+      `assign` — boshqa xodimga biriktirish (`STAFF_TASK_ASSIGN` — qaror R);
+      `due`    — muddat qo'yish yoki olib tashlash.
+
+    Yopilgan va qoralama arizalar RAD ETILADI: yopilgan ishga muddat
+    qo'yish yoki uni biriktirish ma'nosiz va hisobotni chalkashtiradi.
+    """
+    ok: list[str] = []
+    failed: list[dict] = []
+
+    target: User | None = None
+    if action == "assign":
+        if assigned_to is None:
+            raise ValueError("assign uchun assigned_to majburiy")
+        target = await db.get(User, assigned_to)
+
+    for rid in ids[:BULK_LIMIT]:
+        req = await db.get(EmploymentRequest, rid)
+        if req is None:
+            failed.append({"id": str(rid), "sabab": "topilmadi"})
+            continue
+        if req.status in (RequestStatus.CLOSED, RequestStatus.DRAFT):
+            failed.append(
+                {"id": str(rid), "sabab": f"holat {req.status.value} — amal qo'llanmaydi"}
+            )
+            continue
+
+        if action == "claim":
+            req.assigned_to = officer.id
+        elif action == "assign":
+            if target is None or not target.is_active:
+                failed.append({"id": str(rid), "sabab": "xodim topilmadi"})
+                continue
+            req.assigned_to = target.id
+        elif action == "due":
+            req.due_at = due_at
+            # Muddat O'ZGARDI -> eslatma huquqi TIKLANADI. Busiz muddatni
+            # keyinga surgan ariza bo'yicha hech qachon yangi eslatma
+            # kelmasdi (eski `reminded_at` joyida qolardi).
+            req.reminded_at = None
+        else:
+            raise ValueError(f"noma'lum amal: {action}")
+        ok.append(str(rid))
+
+    await db.flush()
+    return {
+        "bajarildi": ok,
+        "bajarilmadi": failed,
+        "jami": len(ids),
+        # Chegaradan oshgani AYTILADI — jimgina kesib tashlash
+        # koordinatorni "hammasi bajarildi" deb o'ylatardi.
+        "chegaradan_oshdi": max(0, len(ids) - BULK_LIMIT),
     }

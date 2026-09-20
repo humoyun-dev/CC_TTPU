@@ -539,3 +539,187 @@ def test_storage_probe_fails_fast_outside_development(monkeypatch) -> None:
     # Dev'da MinIO'siz ham ko'tarilish kerak (mavjud xatti-harakat).
     monkeypatch.setattr(storage.settings, "ENVIRONMENT", "development")
     storage.ensure_bucket()
+
+
+# ── 2-bosqich: ommaviy amallar va muddat eslatmasi ──────────────────────
+
+async def _request_for(tag: str, officer_id=None, due=None):
+    """Yuborilgan ariza (ixtiyoriy mas'ul va muddat bilan)."""
+    from app.models.enums import RequestType
+    from app.schemas.request import RequestSubmitIn
+    from app.services import request_service
+
+    async with AsyncSessionLocal() as db:
+        student = await student_service.get_by_user(
+            db,
+            (
+                await db.execute(
+                    select(User.id).where(User.corporate_email == f"m30.s.{tag}@turin.uz")
+                )
+            ).scalar_one(),
+        )
+        user = await db.get(User, student.user_id)
+        req = await request_service.submit(
+            db, student,
+            RequestSubmitIn(type=RequestType.JOB, interests="CAD"),
+            actor=user, source="web",
+        )
+        if officer_id is not None:
+            req.assigned_to = officer_id
+        if due is not None:
+            req.due_at = due
+        await db.commit()
+        return req.id
+
+
+@pytest.mark.asyncio
+async def test_bulk_reports_each_item_separately() -> None:
+    """Bitta yaroqsiz element butun partiyani BEKOR QILMAYDI.
+
+    "20 tadan 19 tasi bajarildi, mana bu biri nega bo'lmadi" — bu javob
+    "xato" dan ancha foydali. Koordinatorning ishi partiyalar bilan
+    keladi va bitta yopilgan ariza qolganlarini to'xtatmasligi kerak.
+    """
+    from app.services import workbench_service
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        await _world(tag, None)
+        officer = None
+        async with AsyncSessionLocal() as db:
+            officer = (
+                await db.execute(
+                    select(User).where(User.corporate_email == f"m30.o.{tag}@turin.uz")
+                )
+            ).scalar_one()
+            officer_id = officer.id
+
+        rid = await _request_for(tag)
+        yoq = uuid.uuid4()
+
+        async with AsyncSessionLocal() as db:
+            officer = await db.get(User, officer_id)
+            res = await workbench_service.bulk_requests(
+                db, officer=officer, ids=[rid, yoq], action="claim"
+            )
+            await db.commit()
+
+        assert res["bajarildi"] == [str(rid)]
+        assert len(res["bajarilmadi"]) == 1
+        assert res["bajarilmadi"][0]["sabab"] == "topilmadi"
+
+        async with AsyncSessionLocal() as db:
+            from app.models.placement import EmploymentRequest
+
+            req = await db.get(EmploymentRequest, rid)
+            assert req.assigned_to == officer_id, "o'ziga olinmadi"
+    finally:
+        await _purge_requests_of(tag)
+        await _purge(tag)
+
+
+@pytest.mark.asyncio
+async def test_changing_due_date_restores_the_reminder_right() -> None:
+    """Muddat O'ZGARSA eslatma huquqi TIKLANADI.
+
+    Busiz: muddati o'tib eslatma olgan ariza keyinga surilsa, YANGI
+    muddat bo'yicha hech qachon eslatma kelmasdi — eski `reminded_at`
+    joyida qolardi va qator worker so'rovidan butunlay tushib ketardi.
+    """
+    from app.models.placement import EmploymentRequest
+    from app.services import workbench_service
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        await _world(tag, None)
+        async with AsyncSessionLocal() as db:
+            officer = (
+                await db.execute(
+                    select(User).where(User.corporate_email == f"m30.o.{tag}@turin.uz")
+                )
+            ).scalar_one()
+            officer_id = officer.id
+
+        rid = await _request_for(tag, officer_id, datetime.now(UTC) - timedelta(days=2))
+        async with AsyncSessionLocal() as db:
+            req = await db.get(EmploymentRequest, rid)
+            req.reminded_at = datetime.now(UTC)   # eslatma allaqachon ketgan
+            await db.commit()
+
+        async with AsyncSessionLocal() as db:
+            officer = await db.get(User, officer_id)
+            await workbench_service.bulk_requests(
+                db, officer=officer, ids=[rid], action="due",
+                due_at=datetime.now(UTC) + timedelta(days=3),
+            )
+            await db.commit()
+
+        async with AsyncSessionLocal() as db:
+            req = await db.get(EmploymentRequest, rid)
+            assert req.reminded_at is None, "eslatma huquqi tiklanmadi"
+    finally:
+        await _purge_requests_of(tag)
+        await _purge(tag)
+
+
+@pytest.mark.asyncio
+async def test_overdue_request_reminds_the_assignee_once() -> None:
+    """Muddati o'tgan ariza mas'ul xodimga eslatma yuboradi — BIR MARTA.
+
+    Muddat qo'yish mumkin edi, lekin muddat o'tganda HECH NARSA
+    bo'lmasdi: kechikkan ariza faqat navbatda ko'rinardi. Takroriy
+    eslatma ataylab yo'q — "har tikda yana bir xabar" holatida xodim
+    ularni o'qishni to'xtatadi.
+    """
+    from app.workers import followup_tasks
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        await _world(tag, None)
+        async with AsyncSessionLocal() as db:
+            officer = (
+                await db.execute(
+                    select(User).where(User.corporate_email == f"m30.o.{tag}@turin.uz")
+                )
+            ).scalar_one()
+            officer_id = officer.id
+
+        await _request_for(tag, officer_id, datetime.now(UTC) - timedelta(days=1))
+
+        first = await followup_tasks._remind_overdue_requests(datetime.now(UTC))
+        assert first["request_reminders"] >= 1, "eslatma yuborilmadi"
+
+        second = await followup_tasks._remind_overdue_requests(datetime.now(UTC))
+        assert second["request_reminders"] == 0, "eslatma TAKRORLANDI"
+
+        async with AsyncSessionLocal() as db:
+            n = (
+                await db.execute(
+                    text(
+                        "SELECT count(*) FROM notification_outbox"
+                        " WHERE recipient_user_id = :u"
+                        "   AND template_key = 'notify.request_overdue'"
+                    ),
+                    {"u": str(officer_id)},
+                )
+            ).scalar_one()
+            assert n == 1, f"navbatda {n} ta xabar"
+    finally:
+        await _purge_requests_of(tag)
+        await _purge(tag)
+
+
+async def _purge_requests_of(tag: str) -> None:
+    async with AsyncSessionLocal() as db:
+        for q in (
+            "DELETE FROM status_events WHERE entity_id IN (SELECT id FROM"
+            " employment_requests WHERE student_id IN (SELECT id FROM students"
+            " WHERE user_id IN (SELECT id FROM users WHERE corporate_email LIKE :u)))",
+            "DELETE FROM employment_requests WHERE student_id IN (SELECT id FROM"
+            " students WHERE user_id IN (SELECT id FROM users WHERE"
+            " corporate_email LIKE :u))",
+            "DELETE FROM notification_outbox WHERE recipient_user_id IN"
+            " (SELECT id FROM users WHERE corporate_email LIKE :u)",
+        ):
+            await db.execute(text(q), {"u": f"%{tag}@turin.uz"})
+        await db.commit()

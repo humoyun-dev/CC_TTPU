@@ -315,5 +315,10 @@
   "workbench.awaitingEmployer": "Awaiting employer reply",
   "workbench.overdue": "{{n}} overdue",
   "workbench.silence": "no reply for {{n}} days",
-  "workbench.open": "Open"
+  "workbench.open": "Open",
+  "workbench.picked": "{{n}} selected:",
+  "workbench.bulkClaim": "Assign to me",
+  "workbench.bulkDueWeek": "Due in 1 week",
+  "workbench.bulkDueClear": "Clear due date",
+  "workbench.bulkResult": "Done: {{ok}}, failed: {{fail}}"
 }
