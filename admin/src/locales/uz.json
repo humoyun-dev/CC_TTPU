@@ -287,5 +287,12 @@
   "ops.days": "kun",
   "ops.beatWarning": "⚠ Muddati kelgan vazifalar yuborilmayapti — beat (scheduler) ishlayotganini tekshiring.",
   "jobs.publish": "Kanalga joylash",
-  "jobs.posted": "Kanalda"
+  "jobs.posted": "Kanalda",
+  "nav.notifications": "Bildirishnomalar",
+  "notif.title": "Bildirishnomalar",
+  "notif.empty": "Hozircha bildirishnoma yo'q.",
+  "notif.new": "Yangi",
+  "notif.markAll": "Hammasini o'qilgan deb belgilash",
+  "notif.notDelivered": "Telegramga yuborilmadi — botni bog'lang",
+  "notif.deliveryFailed": "Yetkazilmadi"
 }

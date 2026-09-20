@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { LucideIcon } from "lucide-react";
-import { Briefcase, FileCheck2, FileText, HandHelping, LogOut, Sparkles, User, ShieldCheck } from "lucide-react";
+import { Bell, Briefcase, FileCheck2, FileText, HandHelping, LogOut, Sparkles, User, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { LangSwitcher } from "@/components/LangSwitcher";
 
@@ -14,6 +14,7 @@ export function useNavItems(): NavItem[] {
     { to: "/jobs", label: t("nav.jobs"), icon: Briefcase },
     { to: "/requests", label: t("nav.requests"), icon: HandHelping },
     { to: "/applications", label: t("nav.applications"), icon: FileText },
+    { to: "/notifications", label: t("nav.notifications"), icon: Bell },
     { to: "/consents", label: t("nav.consents"), icon: ShieldCheck },
     { to: "/documents", label: t("nav.documents"), icon: FileCheck2 },
     { to: "/profile", label: t("nav.profile"), icon: User },

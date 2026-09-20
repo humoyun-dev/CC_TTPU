@@ -2238,20 +2238,57 @@ NULLABLE qilingan, muzlatilgan snapshot bo'lib qoladi).
 
 ---
 
-## Ochiq operatsion qarzlar
+## Ochiq qarzlar — yopilgan (2026-09-20)
 
-- **`PLATFORM` kanali** — reja §9 talab qiladi, qaror S doiradan chiqargan.
-  Ikkisi hali kelishtirilmagan.
-- **Tezlikni cheklash (rate limit)** yo'q: korxona havolasi bo'yicha
-  cheksiz so'rov yuborish mumkin. Token 256 bit, ya'ni topib olish amalda
-  mumkin emas, lekin qo'lga tushgan havola bo'yicha cheklov yo'q.
-- **Eskalatsiya xabari** yo'q: kechikkan kuzatuv vazifasi navbatda
-  ko'rinadi, lekin xodimga eslatma KETMAYDI.
-- **Testlar tashqi AI'ga chiqadi:** `GEMINI_API_KEY` sozlangan bo'lsa
-  `_safe_embed` haqiqiy chaqiruv qiladi va kvota tugashi mumkin
-  (`429 RESOURCE_EXHAUSTED` — testlar yiqilmaydi, embedding `None` qoladi).
-  CI'da soxta provayder yoki bo'sh kalit ishlatilishi kerak.
-- **`docs/deployment.md` va `security-checklist.md`** foydalanuvchi tomonidan
-  o'chirilgan (2026-09-18). Yuqoridagi bo'limlar reja §15 talab qilgan
-  ishga tushirish, worker/scheduler va rollback ko'rsatmalarini qoplaydi;
-  alohida fayl ATAYLAB yaratilmadi.
+Quyidagilar reja §14 dan keyin yopildi. Qarorlar: spec §4.12 (CM–DF).
+
+**1. Tezlikni cheklash** — `core/ratelimit.py`, korxona routerida.
+
+Havola qo'lga tushsa (forward qilingan xat, skrinshot, brauzer tarixi)
+cheksiz so'rash mumkin edi. Har so'rov PII qaytaradi, ya'ni butun ro'yxatni
+skreyp qilish bir daqiqada tugardi; `EmployerAccessLog` ham to'lib,
+haqiqiy kirishlar shovqin ichida yo'qolardi.
+
+Cheklov ROUTER darajasida: bu routerga keyin qo'shilgan har qanday yo'l
+uni avtomatik oladi. Redis'siz OCHIQ qoladi (fail-open) — cheklov
+xavfsizlik nazorati emas, suiiste'molni sekinlashtirish vositasi — lekin
+ogohlantirish logga yoziladi.
+
+**2. Eskalatsiya xabari** — `followup_tasks._escalate_overdue`.
+
+Kechikkan vazifa faqat navbatda va `ops/health` da ko'rinardi: kimdir
+o'zi qarab ko'rmaguncha hech narsa bo'lmasdi. Endi har tikda muddati
+o'tgan vazifa uchun BITTA eslatma ketadi (`dedup_key` da vazifa +
+oluvchi). **Egasiz** vazifa RAHBARLARGA boradi — aynan ular eng ko'p
+e'tibor talab qiladi, chunki kutayotgan aniq odam yo'q.
+
+**3. `PLATFORM` kanali** — 0011, `notification_service`,
+`GET /notifications`, ikkala frontendda ekran.
+
+Reja §9 platforma xabarnomasini talab qilardi, qaror S esa uni doiradan
+chiqargan edi (o'quvchisi yo'q edi). Kelishtirildi: ilova ichidagi ro'yxat
+— OUTBOX USTIDAGI KO'RINISH, alohida kanal emas. Foydalanuvchiga tegishli
+har qator, kanalidan va yetkazish holatidan qat'i nazar, ro'yxatda
+ko'rinadi.
+
+Eng muhim qismi — YETKAZILMAGAN qatorlar ham ko'rinadi. Telegram
+bog'lanmagan (`SKIPPED`) yoki pochta rad etgan (`FAILED`) xabarni
+foydalanuvchi boshqa hech qayerdan ko'rmaydi; faqat `SENT` ni
+ko'rsatsak, ro'yxat aynan kerak bo'lgan paytda bo'sh bo'lardi.
+
+`PLATFORM` enum qiymati saqlandi va endi ma'noli: "faqat ilovada,
+yuborish kerak emas". ZAXIRA kanal sifatida ishlatilmaydi — push yo'q,
+foydalanuvchi ilovani o'zi ochmaguncha xabarni ko'rmaydi.
+
+### Hali ochiq
+
+- **Fon saralashda foiz ko'rsatkichi yo'q** — holat endpointi
+  `PENDING`/`SUCCESS` beradi, "45% bajarildi" bermaydi. Buning uchun
+  task ichidan progress yozish kerak (Celery `update_state`), ya'ni
+  navbat backendiga bog'liq qo'shimcha holat.
+- **`docs/deployment.md` va `security-checklist.md`** foydalanuvchi
+  tomonidan o'chirilgan (2026-09-18). Yuqoridagi bo'limlar reja §15 talab
+  qilgan ishga tushirish, worker/scheduler va rollback ko'rsatmalarini
+  qoplaydi; alohida fayl ATAYLAB yaratilmadi.
+- **Reja §15 1-bandi** — push va PR. Ish `feature/employment-crm` da
+  commit qilingan, lekin push qilinmagan.

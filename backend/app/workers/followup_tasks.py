@@ -18,8 +18,10 @@ from time import monotonic
 from sqlalchemy import select
 
 from app.core.database import AsyncSessionLocal
+from app.models.enums import NotificationChannel, UserRole
 from app.models.placement import FollowUpTask
-from app.services import followup_service
+from app.models.user import User
+from app.services import followup_service, outbox_service
 from app.workers.celery_app import celery_app, run_async
 
 logger = logging.getLogger("ttpu.followup.worker")
@@ -72,7 +74,8 @@ async def _tick_once(now: datetime | None = None) -> dict:
                 skipped += 1
             await db.commit()
 
-    return {"sent": sent, "flagged": flagged, "skipped": skipped}
+    escalated = await _escalate_overdue(moment)
+    return {"sent": sent, "flagged": flagged, "skipped": skipped, **escalated}
 
 
 @celery_app.task(name="app.workers.followup_tasks.tick_followups")
@@ -80,16 +83,76 @@ def tick_followups() -> dict:
     return run_async(_tick_once())
 
 
-async def _overdue_count() -> int:
+async def _escalate_overdue(now: datetime) -> dict:
+    """Muddati o'tgan xodim vazifasi uchun ESLATMA yuboradi (reja §13 qarzi).
+
+    Ilgari kechikkan vazifa faqat navbatda va `ops/health` da KO'RINARDI —
+    ya'ni kimdir o'zi qarab ko'rmaguncha hech narsa bo'lmasdi. Kuzatuv
+    oqimining butun maqsadi "talaba javob bermadi, xodim qo'lga oladi"
+    bo'lgani uchun bu oxirgi bo'g'in yetishmayotgan edi.
+
+    EGASIZ vazifa ham eskalatsiya qiladi — RAHBARLARGA. `flag_for_staff`
+    egasini vakansiyadan oladi va topilmasa `None` qoldiradi; aynan shu
+    vazifalar eng ko'p e'tibor talab qiladi, chunki ularni kutayotgan
+    aniq odam YO'Q.
+
+    `dedup_key` da vazifa + oluvchi bor, ya'ni har vazifa uchun har
+    xodimga BITTA eslatma ketadi. Kunlik takroriy eslatma ATAYLAB yo'q:
+    "har tikda yana bir xabar" holatida xodim ularni o'qishni to'xtatadi.
+    """
+    with_owner = ownerless = 0
     async with AsyncSessionLocal() as db:
-        rows = (
+        tasks = (
             await db.execute(
-                select(FollowUpTask.id).where(
+                select(FollowUpTask).where(
                     FollowUpTask.flagged_for_staff.is_(True),
                     FollowUpTask.stopped_at.is_(None),
                     FollowUpTask.due_at.is_not(None),
-                    FollowUpTask.due_at < datetime.now(UTC),
+                    FollowUpTask.due_at < now,
                 )
             )
-        ).all()
-    return len(rows)
+        ).scalars().all()
+        if not tasks:
+            return {"escalated": 0, "escalated_ownerless": 0}
+
+        # Rahbarlar FAQAT egasiz vazifa bo'lsa va FAQAT BIR MARTA olinadi.
+        heads: list[User] = []
+        if any(t.assigned_to is None for t in tasks):
+            heads = list(
+                (
+                    await db.execute(
+                        select(User).where(
+                            User.role == UserRole.DEPARTMENT_HEAD,
+                            User.is_active.is_(True),
+                        )
+                    )
+                ).scalars().all()
+            )
+
+        for task in tasks:
+            if task.assigned_to is not None:
+                owner = await db.get(User, task.assigned_to)
+                targets = [owner] if owner is not None else []
+                with_owner += 1 if targets else 0
+            else:
+                targets = heads
+                ownerless += 1 if targets else 0
+            for user in targets:
+                await outbox_service.enqueue(
+                    db,
+                    channel=(
+                        NotificationChannel.TELEGRAM
+                        if user.telegram_id
+                        else NotificationChannel.EMAIL
+                    ),
+                    recipient_user_id=user.id,
+                    template_key="notify.followup_overdue",
+                    dedup_key=f"followup_overdue:{task.id}:{user.id}",
+                    payload={
+                        "stage": task.stage.value,
+                        "reason": task.flag_reason or "—",
+                    },
+                    language=user.language,
+                )
+        await db.commit()
+    return {"escalated": with_owner, "escalated_ownerless": ownerless}

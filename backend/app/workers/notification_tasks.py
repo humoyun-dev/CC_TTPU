@@ -33,6 +33,7 @@ from app.core.i18n import t
 from app.models.enums import NotificationChannel, OutboxStatus
 from app.models.event import NotificationOutbox
 from app.models.user import User
+from app.services import outbox_service
 from app.services.outbox_service import SENDABLE
 from app.workers.celery_app import celery_app, run_async
 
@@ -59,9 +60,13 @@ def _unavailable_channel(row: NotificationOutbox, user: User) -> str | None:
     oshirardi — bir xil hodisa, ikki xil hisob. Qoida endi BITTA joyda.
     """
     if row.channel not in SENDABLE:
-        # Qaror S: `PLATFORM` uchun o'quvchi yo'q — uni yuborishga urinmaymiz,
-        # aks holda qator abadiy qayta urinib turardi.
-        return f"kanal bu relizda yetkazilmaydi: {row.channel.value}"
+        # `PLATFORM` — YUBORISHNI TALAB QILMAYDIGAN kanal (0011): qator
+        # `GET /notifications` da ko'rinadi, ya'ni u ALLAQACHON yetkazilgan.
+        # Shuning uchun urinish ham, qayta urinish ham ma'nosiz.
+        #
+        # Ilgari bu izoh "o'quvchi yo'q" deb yozilgan edi (qaror S) — endi
+        # o'quvchi BOR, lekin xulosa o'zgarmaydi: bu kanal chiqmaydi.
+        return f"kanal yuborilmaydi (ilovada ko'rinadi): {row.channel.value}"
     if row.channel is NotificationChannel.TELEGRAM and not user.telegram_id:
         # Reja §9: "Telegram bog'lanmagan bo'lsa bu kanalni alohida qayd et".
         # Oddiy xato kabi 6 marta urinib FAILED qilsak, jurnalda "Telegram
@@ -83,11 +88,11 @@ async def _deliver(row: NotificationOutbox, user: User) -> SendResult:
     satrga almashtirardi — operator sababini bilishi uchun logni qidirishi
     kerak edi, `message_id` esa hech qachon saqlanmasdi.
     """
-    text = t(row.template_key, row.language, **(row.payload or {}))
-    if text == row.template_key:
-        # `t()` kalit topilmasa KALITNING O'ZINI qaytaradi va u formatlanadi ham
-        # (kalitda `{}` yo'q). Ya'ni talaba "request.submitted" degan matn olib,
-        # qator SENT bo'lib yopilardi — jimgina noto'g'ri yetkazish.
+    # Render `outbox_service` da — ilova ichidagi ro'yxat bilan BITTA joyda.
+    text = outbox_service.render(row.template_key, row.language, row.payload)
+    if text is None:
+        # Kalit topilmasa qator SENT bo'lib yopilardi va talaba
+        # "request.submitted" degan matn olardi — jim noto'g'ri yetkazish.
         return SendResult.failed(f"tarjima kaliti topilmadi: {row.template_key}")
 
     if row.channel is NotificationChannel.TELEGRAM:

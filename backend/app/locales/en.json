@@ -155,5 +155,8 @@
   "channel.refuse_status": "Only an active vacancy is posted to the channel.",
   "channel.refuse_posted": "This vacancy has already been posted to the channel.",
   "channel.send_failed": "Not sent to the channel. Try again later.",
-  "channel.send_ambiguous": "Outcome unknown — the post may have gone out. Check the channel first, then retry."
+  "channel.send_ambiguous": "Outcome unknown — the post may have gone out. Check the channel first, then retry.",
+  "employer.rate_limited": "Too many requests. Please retry in a minute.",
+  "notify.followup_overdue": "⏰ Overdue follow-up task ({stage}). Reason: {reason}. Please contact the student.",
+  "notify.render_failed": "Message text could not be shown (system error). Contact the placement centre."
 }

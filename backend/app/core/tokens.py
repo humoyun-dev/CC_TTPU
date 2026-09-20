@@ -55,6 +55,13 @@ def _client():
     return _client_singleton
 
 
+def client():
+    """Umumiy Redis klienti. Boshqa modullar SHU NI ishlatsin — o'zi
+    `from_url` chaqirsa ikkinchi ulanish pooli paydo bo'lardi va testlardagi
+    `_client_singleton = None` tozalashi uni yopmasdi."""
+    return _client()
+
+
 # ── Bir martalik tokenlar ───────────────────────────────────────────────────
 
 async def issue(purpose: str, subject: str, *, ttl_seconds: int) -> str:

@@ -42,6 +42,15 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  // Ilova ichidagi bildirishnomalar (reja §9). Yetkazilmagan xabarlar
+  // ham qaytadi — talaba ularni boshqa hech qayerdan ko'rmaydi.
+  notifications: () => req<AppNotification[]>("/notifications"),
+  unreadCount: () => req<{ unread: number }>("/notifications/unread-count"),
+  markNotificationsRead: (ids?: string[]) =>
+    req<{ marked: number }>("/notifications/read", {
+      method: "POST",
+      body: JSON.stringify({ ids: ids ?? null }),
+    }),
   // katalog
   programs: () => req<CatalogOption[]>("/catalog/PROGRAM/options"),
   // Xodim username + parol bilan kiradi (talaba esa @turin.uz pochtasi bilan).
@@ -693,3 +702,15 @@ export function catalogLabel(ref: CatalogRef | null | undefined, lang: string): 
 }
 export const CEFR = ["", "A1", "A2", "B1", "B2", "C1", "C2"] as const;
 export const JOB_STATUSES = ["DRAFT", "ACTIVE", "CLOSED", "ARCHIVED"] as const;
+
+// `Notification` DOM'da GLOBAL tip (brauzer bildirishnomasi API'si).
+// Shu nomni ishlatsak `const n: Notification = ...` jimgina DOM tipini
+// olib, maydonlar mos kelmasligini kompilyator KO'RSATMASDI.
+export type AppNotification = {
+  id: string;
+  created_at: string;
+  text: string;
+  channel: string;
+  delivery_status: string;
+  read: boolean;
+};

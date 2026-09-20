@@ -5,7 +5,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   Activity,
   BarChart3,
-  BellRing,
+  Bell, BellRing,
   Briefcase,
   Building2,
   GitBranch,
@@ -50,11 +50,16 @@ export function useNavItems(): NavItem[] {
     { to: "/review", label: t("nav.review"), icon: ShieldCheck, perm: "DOCUMENT_REVIEW" },
     // GET /admin/ops/health -> AUDIT_READ (rahbar + texnik admin)
     { to: "/ops", label: t("nav.ops"), icon: Activity, perm: "AUDIT_READ" },
+    // Bildirishnomalar -> RUXSAT KERAK EMAS: har kim FAQAT o'zining
+    // xabarini ko'radi (`recipient_user_id = user.id`). Ruxsat matritsasi
+    // ROLLARGA tegishli, bu esa egalikка — shuning uchun `perm` bo'sh.
+    { to: "/notifications", label: t("nav.notifications"), icon: Bell, perm: "" },
     // Katalog -> CATALOG_WRITE (rahbar + texnik admin)
     { to: "/catalog", label: t("nav.catalog"), icon: ListTree, perm: "CATALOG_WRITE" },
   ];
   const perms = me?.permissions ?? [];
-  const visible = items.filter((i) => perms.includes(i.perm));
+  // BO'SH `perm` = ruxsat talab qilmaydigan band (o'z bildirishnomalari).
+  const visible = items.filter((i) => !i.perm || perms.includes(i.perm));
   // Navbat bandi ikki ruxsatdan biri bilan ko'rinadi (backend `require_any_perm`).
   if (!perms.includes("REQUEST_REVIEW") && perms.includes("STAFF_TASK_ASSIGN")) {
     const queue = items.find((i) => i.to === "/requests");

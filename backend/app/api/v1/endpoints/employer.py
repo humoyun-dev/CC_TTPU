@@ -26,14 +26,49 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import storage
+from app.core import ratelimit, storage
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.i18n import normalize_lang, t
 from app.models.enums import AccessAction
 from app.schemas.employer import EmployerViewOut, InterestIn, InterestOut
 from app.services import employer_link_service as links
 
-router = APIRouter()
+async def _rate_limit(token: str, request: Request) -> None:
+    """Havola bo'yicha so'rov cheklovi.
+
+    ROUTER DARAJASIDA (endpoint'da emas): bu routerga keyin qo'shilgan
+    har qanday yo'l cheklovni AVTOMATIK oladi. Endpoint'ga qo'ysak, yangi
+    yo'l yozgan odam uni unutishi mumkin edi va aynan shu yo'l himoyasiz
+    qolardi.
+
+    Kalit — tokenning `token_prefix` bilan bir xil BOSHLANG'ICH 12 belgisi.
+    Butun token Redis kalitiga YOZILMAYDI: u parolga teng va Redis
+    dumpi/loglarida qolib ketmasligi kerak. Prefiks esa bazada ham ochiq
+    saqlanadi (havolani identifikatsiyalash uchun).
+
+    IP bo'yicha ALOHIDA cheklov YO'Q: bir korxonaning butun ofisi bitta
+    NAT ortida bo'lishi mumkin va ular bir-birini bloklab qo'yardi.
+    Nishon — havola, IP emas.
+    """
+    ok = await ratelimit.hit(
+        "employer_token",
+        token[:12],
+        limit=settings.EMPLOYER_RATE_LIMIT,
+        window_seconds=settings.EMPLOYER_RATE_WINDOW_SECONDS,
+    )
+    if not ok:
+        # 429 + `Retry-After`: korxona qachon qayta urinishini BILADI.
+        raise HTTPException(
+            status_code=429,
+            detail=t("employer.rate_limited", normalize_lang(
+                request.headers.get("accept-language")
+            )),
+            headers={"Retry-After": str(settings.EMPLOYER_RATE_WINDOW_SECONDS)},
+        )
+
+
+router = APIRouter(dependencies=[Depends(_rate_limit)])
 
 DB = Annotated[AsyncSession, Depends(get_db)]
 UA = Annotated[str | None, Header(alias="User-Agent")]

@@ -14,6 +14,7 @@ import { Lists } from "@/pages/Lists";
 import { Reports } from "@/pages/Reports";
 import { Followups } from "@/pages/Followups";
 import { Ops } from "@/pages/Ops";
+import { Notifications } from "@/pages/Notifications";
 
 function Shell() {
   const { me, loading, logout } = useAuth();
@@ -65,6 +66,7 @@ function Shell() {
         <Route path="/reports" element={<Reports />} />
         <Route path="/followups" element={<Followups />} />
         <Route path="/ops" element={<Ops />} />
+        <Route path="/notifications" element={<Notifications />} />
         <Route path="/catalog" element={<Catalog />} />
         <Route path="/requests" element={<Requests />} />
         <Route path="/review" element={<Review />} />

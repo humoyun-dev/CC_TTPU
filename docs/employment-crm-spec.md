@@ -381,6 +381,33 @@ o'zim loyihalagan `__bool__` qulayligining teskari tomoni.
 
 ---
 
+### 4.12. Ochiq qarzlar yopilishida qotirilgan (2026-09-20)
+
+| # | Qaror | Qanday xavfni yopadi |
+|---|---|---|
+| **CM** | Korxona havolasiga tezlik cheklovi (60/daqiqa), ROUTER darajasida | Havola qo'lga tushsa (forward qilingan xat, skrinshot) cheksiz so'rash mumkin edi: har so'rov PII qaytaradi, butun ro'yxatni skreyp qilish bir daqiqada tugardi. Endpoint darajasida bo'lsa keyin qo'shilgan yo'l cheklovsiz qolardi |
+| **CN** | Redis'siz cheklov OCHIQ qoladi (fail-open), lekin LOGGA yoziladi | Cheklov xavfsizlik nazorati emas, suiiste'molni sekinlashtirish vositasi. Redis hiqichoq tutgani uchun korxonani ro'yxatdan mahrum qilish zarari kattaroq. Jim qolmasligi uchun ogohlantirish yoziladi |
+| **CO** | Redis kalitiga tokenning faqat BOSHLANG'ICH 12 belgisi | Butun token parolga teng va Redis dumpi/loglarida qolib ketmasligi kerak. Prefiks esa bazada ham ochiq saqlanadi (havolani identifikatsiyalash uchun) |
+| **CP** | IP bo'yicha ALOHIDA cheklov YO'Q | Bir korxonaning butun ofisi bitta NAT ortida bo'lishi mumkin va ular bir-birini bloklab qo'yardi. Nishon — havola, IP emas |
+| **CQ** | Qat'iy oyna (fixed window), sirpanuvchi emas | Bitta `INCR` + bitta `EXPIRE`. Oyna chetida limit ikki barobar o'tishi mumkin — maqsad aniq kvota emas, SKREYPNI to'xtatish. Token-bucket Lua skript talab qilardi va bu maqsadga foyda bermaydi |
+| **CR** | `EXPIRE` faqat BIRINCHI urinishda (`n == 1`) | Har urinishda chaqirilsa oyna cheksiz uzayib, chegara hech qachon tiklanmasdi |
+| **CS** | Kechikkan xodim vazifasi ESKALATSIYA qiladi (outbox orqali) | Ilgari kechikkan vazifa faqat navbatda va `ops/health` da ko'rinardi: kimdir o'zi qarab ko'rmaguncha hech narsa bo'lmasdi. Kuzatuv oqimining maqsadi "talaba javob bermadi, xodim qo'lga oladi" bo'lgani uchun bu oxirgi bo'g'in yetishmayotgan edi |
+| **CT** | EGASIZ vazifa RAHBARLARGA eskalatsiya qiladi | `flag_for_staff` egasini vakansiyadan oladi va topilmasa `None` qoldiradi. Aynan shu vazifalar eng ko'p e'tibor talab qiladi, chunki ularni kutayotgan aniq odam yo'q — eskalatsiyasiz ular abadiy navbatda qolardi |
+| **CU** | `dedup_key` da vazifa + OLUVCHI; kunlik takroriy eslatma YO'Q | Har tikda yangi xabar bo'lsa xodim ularni o'qishni to'xtatadi va keyingi haqiqiy eslatma ham e'tiborsiz qolardi |
+| **CV** | Ilova ichidagi bildirishnoma = OUTBOX USTIDAGI KO'RINISH, alohida kanal emas | Alohida `PLATFORM` qatori har `enqueue` joyida (20+) "platformaga ham yozamizmi?" qarorini takrorlashi kerak bo'lardi va bittasi unutilsa foydalanuvchi xabarni ilovada ko'rmasdi; `dedup_key` ham ikkiga bo'linib "bitta hodisa — bitta xabar" qoidasi buzilardi |
+| **CW** | Ro'yxat YETKAZILMAGAN qatorlarni ham ko'rsatadi (`SKIPPED`/`FAILED`/`PENDING`) | Eng muhim qismi: faqat `SENT` ni ko'rsatsak, ro'yxat aynan kerak bo'lgan paytda (Telegram bog'lanmagan, pochta rad etgan) BO'SH bo'lardi |
+| **CX** | `PLATFORM` enum qiymati SAQLANADI va MA'NOLI: "faqat ilovada, yuborish kerak emas" | Qiymatni PG enumdan olib tashlash tipni qayta qurishni talab qiladi va foyda bermaydi. Qaror S (o'quvchi yo'q) endi eskirgan — 0011 o'quvchini qo'shdi |
+| **CY** | `PLATFORM` ZAXIRA kanal sifatida ishlatilmaydi | Push YO'Q: foydalanuvchi ilovani o'zi ochmaguncha xabarni ko'rmaydi. Muddatli xabar (kuzatuv savoli, rozilik so'rovi) uchun TELEGRAM yoki EMAIL kerak |
+| **CZ** | Render BITTA joyda (`outbox_service.render`) — worker ham, ro'yxat ham | Ikki joyda alohida yozilsa ajralib ketardi: `t()` ning kalit qaytarish xatti-harakati faqat bittasida qo'riqlanib, ikkinchisida foydalanuvchiga `notify.foo` xom kaliti ko'rinardi |
+| **DA** | Matn QATORDAGI til bilan emas, FOYDALANUVCHI tilida renderlanadi | Foydalanuvchi profil tilini o'zgartirgan bo'lishi mumkin; ro'yxat esa HOZIR o'qilmoqda |
+| **DB** | `read_at` yetkazishdan MUSTAQIL | "Yuborildi" va "o'qildi" boshqa narsalar (reja §9). `read_at` foydalanuvchi ILOVADA ko'rganini bildiradi, xabarni umuman o'qiganini emas |
+| **DC** | `mark_read` da `recipient_user_id` sharti MAJBURIY; topilmasa 0 qaytadi, xato emas | Aks holda boshqa odamning bildirishnomasini ID bilan o'qilgan qilib qo'yish mumkin bo'lardi (IDOR). Xato qaytarish "mavjud emas" va "boshqa odamning" farqini oshkor qilardi |
+| **DD** | `template_key` va `payload` javobda CHIQMAYDI | Payload ichida ichki identifikatorlar bo'lishi mumkin va mijozga kerak emas |
+| **DE** | Bildirishnoma bandi RUXSAT talab qilmaydi (admin navda `perm: ""`) | Ruxsat matritsasi ROLLARGA tegishli, bu esa EGALIKKA: har kim faqat o'zining xabarini ko'radi. Yangi `Perm` qo'shsak u barcha rollarga berilishi kerak bo'lardi, ya'ni ma'nosiz tushuncha |
+| **DF** | Frontendda tip nomi `AppNotification` | `Notification` DOM'da GLOBAL tip. Shu nomni ishlatsak `const n: Notification = ...` jimgina DOM tipini olib, maydonlar mos kelmasligini kompilyator ko'rsatmasdi |
+
+---
+
 ---
 
 ---

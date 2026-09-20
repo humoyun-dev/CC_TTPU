@@ -155,5 +155,8 @@
   "channel.refuse_status": "Faqat faol vakansiya kanalga joylanadi.",
   "channel.refuse_posted": "Bu vakansiya allaqachon kanalga joylangan.",
   "channel.send_failed": "Kanalga yuborilmadi. Keyinroq qayta urinib koʼring.",
-  "channel.send_ambiguous": "Natija noaniq — eʼlon ketgan boʼlishi mumkin. Avval kanalni tekshiring, keyin qayta urinib koʼring."
+  "channel.send_ambiguous": "Natija noaniq — eʼlon ketgan boʼlishi mumkin. Avval kanalni tekshiring, keyin qayta urinib koʼring.",
+  "employer.rate_limited": "Juda koʺp soʺrov. Bir daqiqadan keyin qayta urinib koʾring.",
+  "notify.followup_overdue": "⏰ Kechikkan kuzatuv vazifasi ({stage}). Sabab: {reason}. Iltimos, talaba bilan bogʺlaning.",
+  "notify.render_failed": "Xabar matni koʺrsatilmadi (tizim xatosi). Bandlik markaziga murojaat qiling."
 }

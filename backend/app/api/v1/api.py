@@ -17,6 +17,7 @@ from app.api.v1.endpoints import (
     followups,
     jobs,
     lists,
+    notifications,
     ops,
     reports,
     requests,
@@ -36,6 +37,9 @@ api_router.include_router(companies.router, prefix="/companies", tags=["companie
 api_router.include_router(lists.router, prefix="/lists", tags=["candidate-lists"])
 api_router.include_router(consents.router, prefix="/consents", tags=["consents"])
 api_router.include_router(followups.router, prefix="/followups", tags=["followups"])
+api_router.include_router(
+    notifications.router, prefix="/notifications", tags=["notifications"]
+)
 api_router.include_router(admin.router, prefix="/admin", tags=["admin"])
 api_router.include_router(reports.router, prefix="/admin/reports", tags=["reports"])
 api_router.include_router(ops.router, prefix="/admin/ops", tags=["ops"])

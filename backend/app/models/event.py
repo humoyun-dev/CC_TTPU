@@ -111,6 +111,9 @@ class NotificationOutbox(UUIDMixin, TimestampMixin, Base):
     # yozilmaydi (reja §9).
     provider_message_id: Mapped[str | None] = mapped_column(String(128))
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Foydalanuvchi ILOVADA o'qidimi (0011). Yetkazishdan MUSTAQIL: Telegramga
+    # yuborilgan xabar ham ilovada o'qilmagan bo'lishi mumkin, va aksincha.
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
         # Worker navbati: qismli indeks (`WHERE status = 'PENDING'`) migratsiyada.

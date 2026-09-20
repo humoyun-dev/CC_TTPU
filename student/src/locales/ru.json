@@ -136,5 +136,12 @@
   "followup.ask_offer": "📄 Компания {{company}} ({{position}}) предложила вам работу?",
   "followup.ask_start": "🎉 Вы начали работу в {{company}} ({{position}})?",
   "followup.yes": "Да",
-  "followup.no": "Нет"
+  "followup.no": "Нет",
+  "nav.notifications": "Уведомления",
+  "notif.title": "Уведомления",
+  "notif.empty": "Уведомлений пока нет.",
+  "notif.new": "Новое",
+  "notif.markAll": "Отметить все прочитанными",
+  "notif.notDelivered": "Не отправлено в Telegram — привяжите бота",
+  "notif.deliveryFailed": "Не доставлено"
 }

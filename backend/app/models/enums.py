@@ -216,14 +216,19 @@ class ListStatus(str, enum.Enum):
 class NotificationChannel(str, enum.Enum):
     """Yetkazish kanali.
 
-    DIQQAT: `PLATFORM` bu relizda YETKAZILMAYDI (qaror S — spec §4.3). Uning
-    o'quvchisi ham, ekrani ham yo'q, shuning uchun `outbox_service.SENDABLE`
-    ga KIRMAYDI va bunday qator drenajda `SKIPPED` bo'ladi.
+    `PLATFORM` — TASHQARIGA yuborilmaydigan kanal: uning yetkazilishi
+    `GET /notifications` ro'yxatida ko'rinishning O'ZI (0011). Shu sababli
+    `outbox_service.SENDABLE` ga kirmaydi va drenajda `SKIPPED` bo'ladi —
+    bu XATO EMAS, "yuborish kerak emas" degani.
 
-    Ilgari bu izoh "`PLATFORM` har doim ishlaydi" deb yozilgan edi — kodga
-    TESKARI. Shunga ishongan dasturchi "Telegram ham pochta ham ishonchsiz,
-    zaxira sifatida PLATFORM ishlataman" deb qator yozardi va xabar jimgina
-    tashlanardi: istisno yo'q, retry yo'q, talaba hech narsa olmaydi.
+    Qaror S (spec §4.3) uni doiradan chiqargan edi, chunki o'quvchisi yo'q
+    edi; 0011 o'quvchini qo'shdi va ikki talab kelishtirildi (reja §9).
+
+    ZAXIRA KANAL SIFATIDA ISHLATILMASIN. 0011 dan keyin bunday qator
+    jimgina tashlanmaydi (ro'yxatda ko'rinadi), lekin ITARISH (push) YO'Q:
+    foydalanuvchi ilovani o'zi ochmaguncha xabarni KO'RMAYDI. Muddatli
+    xabar (kuzatuv savoli, rozilik so'rovi) uchun TELEGRAM yoki EMAIL
+    kerak.
 
     Telegram bog'lanmagan bo'lsa TELEGRAM kanali `SKIPPED` bo'lib ALOHIDA qayd
     etiladi — bu provayder xatosi emas, kanalning mavjud emasligi (reja §9).

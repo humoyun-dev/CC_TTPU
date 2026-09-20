@@ -136,5 +136,12 @@
   "followup.ask_offer": "📄 {{company}} ({{position}}) sizga ish taklif qildimi?",
   "followup.ask_start": "🎉 {{company}} ({{position}}) da ishni boshladingizmi?",
   "followup.yes": "Ha",
-  "followup.no": "Yo'q"
+  "followup.no": "Yo'q",
+  "nav.notifications": "Bildirishnomalar",
+  "notif.title": "Bildirishnomalar",
+  "notif.empty": "Hozircha bildirishnoma yo'q.",
+  "notif.new": "Yangi",
+  "notif.markAll": "Hammasini o'qilgan deb belgilash",
+  "notif.notDelivered": "Telegramga yuborilmadi — botni bog'lang",
+  "notif.deliveryFailed": "Yetkazilmadi"
 }

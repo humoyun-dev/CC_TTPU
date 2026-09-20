@@ -88,6 +88,12 @@ class Settings(BaseSettings):
     # Bir ro'yxat uchun bir vaqtda FAOL havolalar soni. Cheksiz bo'lsa
     # rotatsiyaning ma'nosi qolmaydi: eski havolalar ham ishlab turardi.
     EMPLOYER_LINK_MAX_ACTIVE: int = 3
+    # Bitta havola bo'yicha so'rov cheklovi (qo'lga tushgan havolani
+    # skreyp qilishga qarshi). Korxona ro'yxatni ochib, bir nechta
+    # nomzodning hujjatini ko'radi — 60 so'rov/daqiqa haqiqiy ishga
+    # xalaqit bermaydi, skreypni esa to'xtatadi.
+    EMPLOYER_RATE_LIMIT: int = 60
+    EMPLOYER_RATE_WINDOW_SECONDS: int = 60
 
     # ── Kuzatuv (reja §11) ──
     # Intervallar SOZLANADIGAN bo'lishi SHART (reja §11). 2/5/7 — rejaning

@@ -23,6 +23,7 @@ from typing import Any
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.i18n import t
 from app.models.enums import NotificationChannel, UserLanguage
 from app.models.event import NotificationOutbox
 
@@ -34,6 +35,22 @@ logger = logging.getLogger("ttpu.outbox")
 # ko'rmasdi.
 SENDABLE = (NotificationChannel.TELEGRAM, NotificationChannel.EMAIL)
 
+
+def render(template_key: str, language: UserLanguage, payload: dict | None) -> str | None:
+    """Qator matnini renderlaydi. Kalit topilmasa `None`.
+
+    BITTA JOYDA: worker (yetkazish) va ilova ichidagi ro'yxat AYNI shu
+    funksiyani chaqiradi. Ikki joyda alohida yozilsa vaqt o'tib ajralib
+    ketardi — masalan `t()` ning kalit qaytarish xatti-harakati faqat
+    bittasida qo'riqlanib, ikkinchisida foydalanuvchiga `notify.foo`
+    degan matn ko'rinardi.
+
+    `t()` KALIT TOPILMASA KALITNING O'ZINI qaytaradi (va formatlaydi ham,
+    chunki kalitda `{}` yo'q). Shuning uchun tekshiruv shu yerda: qiymat
+    kalitga teng bo'lsa render MUVAFFAQIYATSIZ.
+    """
+    text = t(template_key, language, **(payload or {}))
+    return None if text == template_key else text
 
 async def enqueue(
     db: AsyncSession,

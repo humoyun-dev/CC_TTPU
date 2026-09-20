@@ -287,5 +287,12 @@
   "ops.days": "days",
   "ops.beatWarning": "⚠ Due tasks are not being sent — check that beat (the scheduler) is running.",
   "jobs.publish": "Post to channel",
-  "jobs.posted": "Posted"
+  "jobs.posted": "Posted",
+  "nav.notifications": "Notifications",
+  "notif.title": "Notifications",
+  "notif.empty": "No notifications yet.",
+  "notif.new": "New",
+  "notif.markAll": "Mark all as read",
+  "notif.notDelivered": "Not sent to Telegram — link the bot",
+  "notif.deliveryFailed": "Not delivered"
 }

@@ -287,5 +287,12 @@
   "ops.days": "дней",
   "ops.beatWarning": "⚠ Задачи со истёкшим сроком не отправляются — проверьте, работает ли beat (scheduler).",
   "jobs.publish": "Опубликовать в канале",
-  "jobs.posted": "В канале"
+  "jobs.posted": "В канале",
+  "nav.notifications": "Уведомления",
+  "notif.title": "Уведомления",
+  "notif.empty": "Уведомлений пока нет.",
+  "notif.new": "Новое",
+  "notif.markAll": "Отметить все прочитанными",
+  "notif.notDelivered": "Не отправлено в Telegram — привяжите бота",
+  "notif.deliveryFailed": "Не доставлено"
 }
