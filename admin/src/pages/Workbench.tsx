@@ -1,6 +1,7 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { api, type WorkbenchItem } from "@/lib/api";
+import { api, ApiError, type WorkbenchItem } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -55,10 +56,29 @@ function Block({
   );
 }
 
-function Item({ it, lines }: { it: WorkbenchItem; lines: string[] }) {
+function Item({
+  it,
+  lines,
+  picked,
+  onPick,
+}: {
+  it: WorkbenchItem;
+  lines: string[];
+  picked?: boolean;
+  onPick?: (id: string) => void;
+}) {
   return (
     <div className="rounded-lg border border-line p-2">
       <div className="flex items-center gap-2">
+        {/* Tanlash FAQAT ommaviy amal qo'llanadigan bloklarda. */}
+        {onPick && (
+          <input
+            type="checkbox"
+            checked={!!picked}
+            onChange={() => onPick(it.id)}
+            aria-label={lines[0]}
+          />
+        )}
         <span className="font-medium text-ink">{lines[0]}</span>
         {it.kechikkan && <Badge className="ml-auto bg-red-100 text-red-700">!</Badge>}
       </div>
@@ -72,6 +92,34 @@ function Item({ it, lines }: { it: WorkbenchItem; lines: string[] }) {
 export function Workbench() {
   const { t } = useTranslation();
   const { data, loading, reload } = useApi(() => api.workbench(), []);
+  // Ommaviy amal uchun tanlangan arizalar.
+  const [picked, setPicked] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const toggle = (id: string) =>
+    setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+
+  const runBulk = (action: "claim" | "due", due_at?: string | null) => async () => {
+    setBusy(true);
+    setMsg("");
+    try {
+      const r = await api.workbenchBulk({ ids: picked, action, due_at });
+      // Natija HAR ELEMENT bo'yicha: nechta o'tdi va nechta o'tmadi.
+      // Jimgina "bajarildi" deyish yolg'on ishonch berardi.
+      setMsg(
+        t("workbench.bulkResult", {
+          ok: r.bajarildi.length,
+          fail: r.bajarilmadi.length,
+        }),
+      );
+      setPicked([]);
+      reload();
+    } catch (e) {
+      setMsg(e instanceof ApiError ? e.message : "error");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -112,8 +160,42 @@ export function Workbench() {
                   key={it.id}
                   it={it}
                   lines={[it.talaba ?? "—", `${it.tur} · ${it.holat}`]}
+                  picked={picked.includes(it.id)}
+                  onPick={toggle}
                 />
               ))}
+              {/* Ommaviy amallar FAQAT tanlov bo'lganda ko'rinadi —
+                  bo'sh holatda ular faqat ekranni to'ldirardi. */}
+              {picked.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 rounded-lg bg-canvas p-2">
+                  <span className="text-xs text-muted">
+                    {t("workbench.picked", { n: picked.length })}
+                  </span>
+                  <Button size="sm" disabled={busy} onClick={runBulk("claim")}>
+                    {t("workbench.bulkClaim")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={runBulk(
+                      "due",
+                      new Date(Date.now() + 7 * 864e5).toISOString(),
+                    )}
+                  >
+                    {t("workbench.bulkDueWeek")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={runBulk("due", null)}
+                  >
+                    {t("workbench.bulkDueClear")}
+                  </Button>
+                </div>
+              )}
+              {msg && <p className="text-xs text-muted">{msg}</p>}
             </Block>
 
             <Block

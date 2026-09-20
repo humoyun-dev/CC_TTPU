@@ -79,7 +79,81 @@ async def _tick_once(now: datetime | None = None) -> dict:
             await db.commit()
 
     escalated = await _escalate_overdue(moment)
-    return {"sent": sent, "flagged": flagged, "skipped": skipped, **escalated}
+    # Ariza muddati eslatmasi SHU TIKDA: alohida beat yozuvi qo'shish
+    # o'rniga mavjud tikga ulanadi — ikkalasi ham "muddati o'tgan ish"
+    # haqida va bir xil davriylik yetarli.
+    reminders = await _remind_overdue_requests(moment)
+    return {
+        "sent": sent, "flagged": flagged, "skipped": skipped,
+        **escalated, **reminders,
+    }
+
+
+async def _remind_overdue_requests(now: datetime) -> dict:
+    """Muddati o'tgan ARIZA bo'yicha mas'ul xodimga eslatma (reja 2-bosqich).
+
+    MUAMMO: arizaga muddat qo'yish mumkin edi, lekin muddat o'tganda
+    HECH NARSA bo'lmasdi — kechikkan ariza faqat navbatda ko'rinardi va
+    koordinator o'zi qarab ko'rmaguncha bilmasdi. Muddat qo'yishning
+    butun ma'nosi esa "vaqtida eslatilsin" edi.
+
+    `reminded_at` (0014) — "xabar ketdi" holatining YAGONA manbasi;
+    sabablari `_escalate_overdue` dagi bilan bir xil (outbox — navbat,
+    arxiv emas).
+
+    EGASIZ ariza bu yerda eslatma OLMAYDI: uni kutayotgan aniq odam yo'q
+    va rahbarlarga yuborish har kuni bir xil ro'yxatni takrorlardi.
+    Bunday arizalar ish joyidagi "egasiz navbat" blokida turadi —
+    ko'rinadi, lekin shovqin qilmaydi.
+    """
+    from app.models.placement import EmploymentRequest, RequestStatus
+
+    sent = 0
+    for _ in range(_ESCALATE_BATCH):
+        async with AsyncSessionLocal() as db:
+            req = (
+                await db.execute(
+                    select(EmploymentRequest)
+                    .where(
+                        EmploymentRequest.due_at.is_not(None),
+                        EmploymentRequest.due_at < now,
+                        EmploymentRequest.reminded_at.is_(None),
+                        EmploymentRequest.assigned_to.is_not(None),
+                        EmploymentRequest.status.notin_(
+                            [RequestStatus.CLOSED, RequestStatus.DRAFT]
+                        ),
+                    )
+                    .order_by(EmploymentRequest.due_at)
+                    .limit(1)
+                    .with_for_update(skip_locked=True)
+                )
+            ).scalar_one_or_none()
+            if req is None:
+                break
+
+            owner = await db.get(User, req.assigned_to)
+            if owner is not None:
+                await outbox_service.enqueue(
+                    db,
+                    channel=(
+                        NotificationChannel.TELEGRAM
+                        if owner.telegram_id
+                        else NotificationChannel.EMAIL
+                    ),
+                    recipient_user_id=owner.id,
+                    template_key="notify.request_overdue",
+                    dedup_key=f"request_overdue:{req.id}:{owner.id}",
+                    payload={"type": f"@request.type.{req.type.value}"},
+                    language=owner.language,
+                )
+                sent += 1
+            else:
+                logger.warning("kechikkan ariza %s: mas'ul xodim topilmadi", req.id)
+            # Oluvchi topilmasa ham belgilanadi — aks holda shu qator har
+            # tikda birinchi bo'lib olinib navbatni bloklardi.
+            req.reminded_at = now
+            await db.commit()
+    return {"request_reminders": sent}
 
 
 @celery_app.task(name="app.workers.followup_tasks.tick_followups")

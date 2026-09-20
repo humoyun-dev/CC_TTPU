@@ -317,6 +317,18 @@ export const api = {
   },
   // Koordinator ish joyi (reja 2-bosqich) — "bugungi ish" bitta so'rovda.
   workbench: () => req<Workbench>("/admin/workbench"),
+  // Ommaviy amal — natija HAR ELEMENT bo'yicha: bitta yaroqsiz ariza
+  // butun partiyani bekor qilmaydi.
+  workbenchBulk: (body: {
+    ids: string[];
+    action: "claim" | "assign" | "due";
+    assigned_to?: string | null;
+    due_at?: string | null;
+  }) =>
+    req<BulkResult>("/admin/workbench/bulk", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   // Tafsilot — hujjatlar bilan. Navbat javobida `documents` bo'sh bo'ladi.
   requestDetail: (id: string) => req<StaffRequest>(`/admin/requests/${id}`),
   claimRequest: (id: string) =>
@@ -673,6 +685,12 @@ export const PARTNERSHIP_STATUSES = [
 ] as const;
 
 // ── Bandlik arizalari navbati ──────────────────────────────────────────────
+export type BulkResult = {
+  bajarildi: string[];
+  bajarilmadi: { id: string; sabab: string }[];
+  jami: number;
+  chegaradan_oshdi: number;
+};
 export type WorkbenchItem = {
   id: string;
   keyingi_qadam: string;

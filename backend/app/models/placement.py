@@ -143,6 +143,10 @@ class EmploymentRequest(UUIDMixin, TimestampMixin, Base):
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Muddat o'tgani haqida xodimga eslatma YUBORILDIMI (migratsiya 0014).
+    # Muddat o'zgartirilsa NULL ga qaytadi — yangi muddat yangi eslatmaga
+    # haqli. Takroriy eslatma ataylab yo'q.
+    reminded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     closure_reason: Mapped[str | None] = mapped_column(Text)
 
     # Talabaga KO'RINADI.

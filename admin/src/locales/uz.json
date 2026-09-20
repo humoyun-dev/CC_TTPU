@@ -315,5 +315,10 @@
   "workbench.awaitingEmployer": "Korxona javobi kutilmoqda",
   "workbench.overdue": "{{n}} tasining muddati o'tgan",
   "workbench.silence": "{{n}} kundan beri javob yo'q",
-  "workbench.open": "Ochish"
+  "workbench.open": "Ochish",
+  "workbench.picked": "{{n}} ta tanlandi:",
+  "workbench.bulkClaim": "O'zimga olish",
+  "workbench.bulkDueWeek": "Muddat: 1 hafta",
+  "workbench.bulkDueClear": "Muddatni olib tashlash",
+  "workbench.bulkResult": "Bajarildi: {{ok}}, bajarilmadi: {{fail}}"
 }

@@ -163,6 +163,7 @@
   "channel.send_ambiguous": "Outcome unknown — the post may have gone out. Check the channel first, then retry.",
   "employer.rate_limited": "Too many requests. Please retry in a minute.",
   "notify.followup_overdue": "⏰ Overdue follow-up task ({stage}). Reason: {reason}. Please contact the student.",
+  "notify.request_overdue": "⏰ A request assigned to you is overdue ({type}). Please review it.",
   "notify.render_failed": "Message text could not be shown (system error). Contact the placement centre.",
   "employer.field.name": "Full name",
   "employer.field.student_id_number": "Student ID",

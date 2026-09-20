@@ -590,6 +590,12 @@ qolib ketardi.
 | **HA** | Ishga tushishda ombor O'QIB ko'riladi (`ensure_bucket`) | Obyektlar KMS kaliti bilan shifrlanadi; kalit o'zgarsa bucket joyida turadi va YOZISH ishlaydi, lekin eski hujjatlar o'qilmaydi. Busiz bu faqat korxona havoladan hujjat ochmoqchi bo'lganda bilinardi — eng yomon payt, eng tashqi yuzada |
 | **HB** | Zaxirada kalitning BARMOQ IZI saqlanadi, kalitning O'ZI emas | Kalit zaxira bilan birga yotsa, arxivni qo'lga kiritgan odam hujjatlarni ham o'qiy oladi. Barmoq izi esa tiklashda "o'sha kalitmi?" savoliga javob berish uchun YETARLI |
 | **HC** | Tiklash mashqi qatorlar soni bilan CHEKLANMAYDI | Birinchi mashqda faqat qatorlar sanalgandi va bu yolg'on ishonch berardi: hujjatlar shifrlangan holda tiklanib, o'qilmasligi mumkin edi |
+| **HD** | Ommaviy amal natijasi HAR ELEMENT bo'yicha qaytadi | Bitta yopilgan ariza butun partiyani bekor qilmasligi kerak. "20 tadan 19 tasi bajarildi, mana bu biri nega bo'lmadi" — "xato" dan ancha foydali javob |
+| **HE** | Chegaradan oshgani JAVOBDA aytiladi (`chegaradan_oshdi`) | Jimgina kesib tashlash koordinatorni "hammasi bajarildi" deb o'ylatardi va qolgan arizalar e'tibordan chetda qolardi |
+| **HF** | `assign` ALOHIDA vakolat (`STAFF_TASK_ASSIGN`) | O'ziga olish bilan boshqaga yuklash bir xil huquq emas (qaror R bilan bir xil chiziq) |
+| **HG** | Muddat o'zgarsa `reminded_at` NULL ga qaytadi | Busiz muddati surilgan ariza bo'yicha yangi eslatma hech qachon kelmasdi: eski belgi joyida qolib, qator worker so'rovidan butunlay tushib ketardi |
+| **HH** | Muddat eslatmasi FAQAT mas'ul xodimga, takrorlanmaydi | Egasiz arizani kutayotgan aniq odam yo'q; rahbarlarga yuborish har kuni bir xil ro'yxatni takrorlardi. Ular ish joyidagi "egasiz navbat" blokida ko'rinadi — shovqin qilmasdan |
+| **HI** | Ariza eslatmasi kuzatuv TIKIGA ulandi, alohida beat yozuvi emas | Ikkalasi ham "muddati o'tgan ish" haqida va bir xil davriylik yetarli; alohida jadval yozuvi sozlanadigan yana bir joy demakdir |
 
 ---
 
