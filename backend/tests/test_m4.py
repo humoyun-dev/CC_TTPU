@@ -25,17 +25,20 @@ from app.models.enums import UserLanguage  # noqa: E402
 from app.models.user import User  # noqa: E402
 from app.schemas.assistant import ChatTurn  # noqa: E402
 from app.services import assistant_service as svc  # noqa: E402
+from _helpers import program_id  # noqa: E402
 
 # ── Toza ───────────────────────────────────────────────────────────────
 
 
 def test_skill_gap_prompt_has_context() -> None:
     p = skill_gap_prompt(
-        department="COMPUTER_ENGINEERING", verified_skills=["Python"],
+        program="Kompyuter injiniringi", verified_skills=["Python"],
         job_title="Backend dev", company="IT-Park",
         required_skills=["Python", "FastAPI", "Docker"], job_description="mikroservis",
     )
-    assert "COMPUTER_ENGINEERING" in p and "Backend dev" in p
+    # Yo'nalish inson tilidagi nom bilan kiradi — enum kodi emas (0006).
+    assert "Kompyuter injiniringi" in p and "Backend dev" in p
+    assert "COMPUTER_ENGINEERING" not in p
     assert "FastAPI" in p and "Docker" in p and "Python" in p
 
 
@@ -88,7 +91,7 @@ async def _seed():
         await db.flush()
         job = Job(
             created_by=u.id, company_name="IT-Park", title="Backend dev",
-            target_department="COMPUTER_ENGINEERING", min_gpa=3.0,
+            target_program_id=await program_id(db), min_gpa=3.0,
             required_skills=["Python", "FastAPI", "Docker"], description="mikroservis",
         )
         db.add(job)
@@ -97,7 +100,7 @@ async def _seed():
         await db.flush()
         s = Student(
             user_id=su.id, student_id_number=f"M4{sfx.upper()}", first_name="A", last_name="B",
-            department="COMPUTER_ENGINEERING", current_gpa=3.5, graduation_year=2026,
+            program_id=await program_id(db), current_gpa=3.5, graduation_year=2026,
         )
         s.skills.append(StudentSkill(skill_name="Python", proficiency_level="—", is_verified=True))
         s.skills.append(StudentSkill(skill_name="FastAPI", proficiency_level="—", is_verified=False))
@@ -152,12 +155,25 @@ async def test_skill_gap_missing_is_deterministic(monkeypatch) -> None:
 
 
 def test_bot_dispatcher_wires_routers() -> None:
-    from app.bot.bot_instance import build_dispatcher
+    from _helpers import dispatcher
 
-    dp = build_dispatcher()
-    names = {r.name for r in dp.sub_routers}
+    names = {r.name for r in dispatcher().sub_routers}
     assert {"auth", "actions"} <= names
 
 
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q"]))
+
+
+def test_skill_gap_prompt_without_program_does_not_say_none() -> None:
+    """Yo'nalish bo'lmasa modelga "None" so'zi ketmasligi kerak.
+
+    Ilgari f-string `None` ni matn sifatida yozardi va model buni talabaning
+    yo'nalishi deb o'qirdi — istisno chiqmagani uchun bu jimgina xato edi.
+    """
+    p = skill_gap_prompt(
+        program=None, verified_skills=[], job_title="T", company="C",
+        required_skills=[], job_description="d",
+    )
+    assert "None" not in p
+    assert "ko'rsatilmagan" in p

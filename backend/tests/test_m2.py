@@ -23,6 +23,7 @@ from app.ai_pipeline.schemas import DocumentVerificationResult  # noqa: E402
 from app.models.enums import CEFRLevel, DocStatus, DocType  # noqa: E402
 from app.services.lang_level import parse_cefr  # noqa: E402
 from app.workers import verification_tasks as vt  # noqa: E402
+from _helpers import PROGRAM_AUTOMOTIVE, program_id  # noqa: E402
 
 # ── Toza mantiq ──────────────────────────────────────────────────────────
 
@@ -120,7 +121,7 @@ async def _mk_doc(doc_type=DocType.ENGINEERING_CERTIFICATE):
             student_id_number=f"M2{suffix.upper()}",
             first_name="Alisher",
             last_name="Karimov",
-            department="AUTOMOTIVE_ENGINEERING",
+            program_id=await program_id(db, PROGRAM_AUTOMOTIVE),
             current_gpa=3.5,
             graduation_year=2026,
         )

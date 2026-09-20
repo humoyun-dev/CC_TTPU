@@ -19,9 +19,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import pytest  # noqa: E402
 
 from app.ai_pipeline.schemas import CandidateMatchResult  # noqa: E402
-from app.models.enums import AppStatus  # noqa: E402
+from app.models.enums import CandidacyStatus  # noqa: E402
 from app.services import dossier_service  # noqa: E402
 from app.workers import shortlisting_tasks as st  # noqa: E402
+from _helpers import PROGRAM_CIVIL, PROGRAM_MECHANICAL, program_id  # noqa: E402
 
 # ── Toza: composite_score ───────────────────────────────────────────────
 # og'irliklar: GPA .30, skills .30, semantic .25, language .15
@@ -85,12 +86,13 @@ def test_build_pdf_bytes() -> None:
     pdf = dossier_service.build_pdf(
         job={
             "id": str(uuid.uuid4()), "title": "Konstruktor", "company_name": "UzAuto",
-            "target_department": "AUTOMOTIVE_ENGINEERING", "min_gpa": 3.0,
+            "target_program": "Avtomobilsozlik injiniringi", "min_gpa": 3.0,
             "min_language_level": "B2",
         },
         candidates=[
             {
-                "name": "Alisher Karimov", "student_id_number": "AUT21", "department": "AUTOMOTIVE_ENGINEERING",
+                "name": "Alisher Karimov", "student_id_number": "AUT21",
+                "program": "Avtomobilsozlik injiniringi",
                 "current_gpa": 3.8, "graduation_year": 2026, "language_level": "C1",
                 "verified_skills": ["CATIA"], "match_score": 87.5, "ai_reasoning": "kuchli mos",
             }
@@ -105,12 +107,12 @@ def test_build_pdf_escapes_markup() -> None:
     pdf = dossier_service.build_pdf(
         job={
             "id": "x", "title": "R&D muhandis", "company_name": "Baker & McKenzie",
-            "target_department": "IT", "min_gpa": 3.0, "min_language_level": None,
+            "target_program": "IT", "min_gpa": 3.0, "min_language_level": None,
         },
         candidates=[
             {
                 "name": '<img src="http://169.254.169.254/">', "student_id_number": "A&1",
-                "department": "IT", "current_gpa": 3.5, "graduation_year": 2026,
+                "program": "IT", "current_gpa": 3.5, "graduation_year": 2026,
                 "language_level": None, "verified_skills": [], "match_score": 50,
                 "ai_reasoning": "GPA > 3.0 & skills < required",
             }
@@ -144,7 +146,8 @@ async def _seed_job_and_students():
         await db.flush()
         job = Job(
             created_by=officer.id, company_name="UzAuto", title="Konstruktor muhandis",
-            target_department="CIVIL_ENGINEERING", min_gpa=3.0, min_language_level="B2",
+            target_program_id=await program_id(db, PROGRAM_CIVIL),
+            min_gpa=3.0, min_language_level="B2",
             required_skills=["CATIA", "GD&T"], description="Avtomobil shassisi",
         )
         db.add(job)
@@ -166,7 +169,9 @@ async def _seed_job_and_students():
             s = Student(
                 user_id=u.id, student_id_number=f"M3{tag[:3].upper()}{sfx}",
                 first_name="Ism", last_name=f"Familiya{tag}", phone_number="+998900000000",
-                department=("MECHANICAL_ENGINEERING" if tag == "wrongdept" else "CIVIL_ENGINEERING"),
+                program_id=await program_id(
+                    db, PROGRAM_MECHANICAL if tag == "wrongdept" else PROGRAM_CIVIL
+                ),
                 current_gpa=gpa, graduation_year=2026, language_level=lang,
             )
             for name, verified in skills:
@@ -183,10 +188,15 @@ async def _cleanup(job_id, user_ids):
     from sqlalchemy import delete
 
     from app.core.database import AsyncSessionLocal
+    from app.models.application import Application
     from app.models.job import Job
     from app.models.user import User
 
     async with AsyncSessionLocal() as db:
+        # 0005 dan boshlab `applications` -> jobs/students FK'si RESTRICT: nomzodlik
+        # tarixi kaskad bilan o'chmasin (reja §5). Shuning uchun tozalash tartibi
+        # AVVAL nomzodlik, KEYIN vakansiya/foydalanuvchi.
+        await db.execute(delete(Application).where(Application.job_id == job_id))
         await db.execute(delete(Job).where(Job.id == job_id))
         await db.execute(delete(User).where(User.id.in_(user_ids)))
         await db.commit()
@@ -231,7 +241,12 @@ async def test_shortlist_filters_and_scores(monkeypatch) -> None:
 
         apps = await _apps_for(job_id)
         assert {a.student_id for a in apps} == set(keep_ids)
-        assert all(a.status is AppStatus.SHORTLISTED for a in apps)
+        # AI saralashi BIZNES holatini o'zgartirmaydi: nomzodlik INTERNAL bo'lib
+        # qoladi va faqat `ai_shortlisted_at` to'ldiriladi (reja §5).
+        assert all(a.candidacy_status is CandidacyStatus.INTERNAL for a in apps)
+        assert all(a.ai_shortlisted_at is not None for a in apps)
+        # Talaba bu nomzodlikdan XABARDOR EMAS -> "arizalarim"da chiqmaydi (reja §8).
+        assert all(a.invited_at is None for a in apps)
         assert all(a.match_score is not None for a in apps)
         # ball bo'yicha tartiblangan (hi > mid: yaxshiroq GPA + ko'proq skill)
         assert apps[0].match_score >= apps[1].match_score

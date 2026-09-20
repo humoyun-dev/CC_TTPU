@@ -29,7 +29,7 @@ from app.models.enums import DocType  # noqa: E402
 def test_mask_student_profile_drops_pii() -> None:
     masked = pii_masker.mask_student_profile(
         {
-            "department": "COMPUTER_ENGINEERING",
+            "program": "Kompyuter injiniringi",
             "current_gpa": 3.7,
             "graduation_year": 2026,
             "bio": "Aloqa: aziz.karimov@gmail.com, +998 90 123 45 67, passport AA1234567",
@@ -39,7 +39,7 @@ def test_mask_student_profile_drops_pii() -> None:
     )
     blob = json.dumps(masked)
     assert set(masked) == {
-        "candidate_token", "department", "current_gpa", "graduation_year",
+        "candidate_token", "program", "current_gpa", "graduation_year",
         "verified_skills", "projects_summary",
     }
     assert "aziz.karimov@gmail.com" not in blob
