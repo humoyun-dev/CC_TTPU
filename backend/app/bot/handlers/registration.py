@@ -23,6 +23,7 @@ import html
 import logging
 
 from aiogram import Bot, F, Router
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -124,6 +125,7 @@ async def pick_language(cb: CallbackQuery, state: FSMContext) -> None:
     await state.update_data(language=lang)
     await state.set_state(Reg.start)
     await cb.answer()
+    await cb.message.edit_reply_markup(reply_markup=None)
     kb = InlineKeyboardBuilder()
     kb.button(text=tr("rf.register_btn", lang), callback_data="rf:go")
     await cb.message.answer(tr("rf.start_register", lang), reply_markup=kb.as_markup())
@@ -161,11 +163,16 @@ def _skip_kb(step: str, lang: str):
     return kb.as_markup()
 
 
+def _dmy(iso: str | None) -> str:
+    """`2004-03-15` -> `15.03.2004` — talaba sanani shu shaklda kiritgan."""
+    return ".".join(reversed(iso.split("-"))) if iso else ""
+
+
 def _summary(a: dict, lang: str) -> str:
     """Tasdiq oldidan ariza ko'rinishi — talaba nima yuborayotganini ko'rsin."""
     rows = [
         f"👤 {a.get('first_name', '')} {a.get('last_name', '')}",
-        f"🎂 {a.get('birth_date', '')}",
+        f"🎂 {_dmy(a.get('birth_date'))}",
         f"🆔 {a.get('student_id_number', '')}",
         f"📱 {a.get('phone', '')}",
     ]
@@ -197,14 +204,14 @@ async def _ask(target: Message, state: FSMContext, st: dict, lang: str) -> None:
             keyboard=[[KeyboardButton(text=tr("rf.phone_btn", lang), request_contact=True)]],
             resize_keyboard=True, one_time_keyboard=True,
         )
-        await target.answer(text, reply_markup=kb)
+        sent = await target.answer(text, reply_markup=kb)
     elif step in _CHOICES:
         kb = InlineKeyboardBuilder()
         prefix = "rf.gender." if step == "gender" else "rf.emp."
         for value in _CHOICES[step]:
             kb.button(text=tr(prefix + value, lang), callback_data=f"rf:v:{step}:{value}")
         kb.adjust(2)
-        await target.answer(text, reply_markup=kb.as_markup())
+        sent = await target.answer(text, reply_markup=kb.as_markup())
     elif step in ("region_id", "program_id"):
         try:
             options = await (api.regions if step == "region_id" else api.programs)(target.chat.id)
@@ -222,16 +229,19 @@ async def _ask(target: Message, state: FSMContext, st: dict, lang: str) -> None:
         for opt in options:
             kb.button(text=opt["label"][:60], callback_data=f"rf:v:{step}:{opt['id']}")
         kb.adjust(1)
-        await target.answer(text, reply_markup=kb.as_markup())
+        sent = await target.answer(text, reply_markup=kb.as_markup())
     elif step == "confirm":
         body = tr("rf.ask.confirm", lang, summary=_summary(st["answers"], lang))
-        await target.answer(body, reply_markup=_yes_no_kb(step, lang))
+        sent = await target.answer(body, reply_markup=_yes_no_kb(step, lang))
     elif step in _YES_NO:
-        await target.answer(text, reply_markup=_yes_no_kb(step, lang))
+        sent = await target.answer(text, reply_markup=_yes_no_kb(step, lang))
     elif step in _SKIPPABLE:
-        await target.answer(text, reply_markup=_skip_kb(step, lang))
+        sent = await target.answer(text, reply_markup=_skip_kb(step, lang))
     else:
-        await target.answer(text, reply_markup=_NO_KB)
+        sent = await target.answer(text, reply_markup=_NO_KB)
+    # Matn yoki fayl bilan javob berilsa shu xabarning tugmasi olib tashlanadi —
+    # aks holda eski «O'tkazib yuborish» chatda osilib qolardi.
+    await state.update_data(prompt_id=sent.message_id)
 
 
 async def _save(target: Message, state: FSMContext, step: str, value, lang: str) -> None:
@@ -248,6 +258,10 @@ async def _save(target: Message, state: FSMContext, step: str, value, lang: str)
             except api.BackendError:
                 pass
         return
+    if step == "phone":
+        # Raqam QO'LDA yozilsa «📱 Raqamni yuborish» klaviaturasi o'z-o'zidan
+        # yopilmaydi va keyingi savollar ustida osilib turardi (jonli sinov).
+        await target.answer(f"📱 {st['answers'].get('phone', '')} ✅", reply_markup=_NO_KB)
     if step == "student_id_number" and st.get("registry") in _REGISTRY_NOTES:
         await target.answer(tr(f"rf.registry.{st['registry']}", lang))
     if st["completed"]:
@@ -265,6 +279,16 @@ async def _save(target: Message, state: FSMContext, step: str, value, lang: str)
 
 
 # ── Javoblar ───────────────────────────────────────────────────────────────
+
+async def _clear_prompt(msg: Message, state: FSMContext) -> None:
+    """Savol xabaridagi inline tugmani olib tashlaydi (javob matn/fayl bilan kelganda)."""
+    prompt_id = (await state.get_data()).get("prompt_id")
+    if prompt_id:
+        try:
+            await msg.bot.edit_message_reply_markup(chat_id=msg.chat.id, message_id=prompt_id, reply_markup=None)
+        except TelegramBadRequest:
+            pass  # tugmasi yo'q yoki allaqachon olingan — ahamiyatsiz
+
 
 async def _cursor(state: FSMContext) -> tuple[str | None, str]:
     data = await state.get_data()
@@ -292,6 +316,7 @@ async def take_text(msg: Message, state: FSMContext) -> None:
         key = "rf.need_file" if step in _FILE_STEPS else "rf.use_buttons"
         await msg.answer(tr(key, lang))
         return
+    await _clear_prompt(msg, state)
     await _save(msg, state, step, (msg.text or "").strip(), lang)
 
 
@@ -319,6 +344,7 @@ async def take_file(msg: Message, state: FSMContext, bot: Bot) -> None:
         await state.update_data(certs=n)
         await msg.answer(tr("rf.cert_received", lang, n=n), reply_markup=_skip_kb(step, lang))
         return
+    await _clear_prompt(msg, state)
     await msg.answer(tr("rf.file_received", lang))
     await _save(msg, state, step, "uploaded", lang)
 
@@ -332,7 +358,22 @@ async def _callback_step(cb: CallbackQuery, state: FSMContext) -> tuple[str | No
         await cb.answer(tr("rf.stale_button", lang), show_alert=True)
         return None, lang, parts
     await cb.answer()
-    await cb.message.edit_reply_markup(reply_markup=None)
+    # Tanlangan javob savol ostida qoladi — ilgari tugma shunchaki yo'qolardi
+    # va chatda "Jinsingiz:" dan keyin nima tanlangani ko'rinmasdi.
+    label = next(
+        (b.text for row in (cb.message.reply_markup.inline_keyboard if cb.message.reply_markup else [])
+         for b in row if b.callback_data == cb.data),
+        None,
+    )
+    try:
+        if label:
+            await cb.message.edit_text(
+                f"{cb.message.html_text}\n\n<b>› {html.escape(label)}</b>", reply_markup=None
+            )
+        else:
+            await cb.message.edit_reply_markup(reply_markup=None)
+    except TelegramBadRequest:
+        pass
     return step, lang, parts
 
 

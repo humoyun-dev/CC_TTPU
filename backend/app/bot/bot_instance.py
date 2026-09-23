@@ -15,7 +15,9 @@ from datetime import timedelta
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
+from aiogram.client.session.middlewares.base import BaseRequestMiddleware
 from aiogram.enums import ParseMode
+from aiogram.exceptions import TelegramNetworkError
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.storage.redis import RedisStorage
 
@@ -30,6 +32,25 @@ logger = logging.getLogger("ttpu.bot")
 # FSM holati shuncha yashaydi. Ro'yxatdan o'tish va anketa bir necha kunga
 # cho'zilishi mumkin (talaba yarim yo'lda tashlab ketadi va qaytadi).
 _FSM_TTL = timedelta(days=7)
+
+
+class RetryOnNetworkError(BaseRequestMiddleware):
+    """Telegram API'ga so'rov tarmoq xatosida 2 marta qayta yuboriladi.
+
+    Jonli sinovda: talaba «O'tkazib yuborish» ni bosdi, javob saqlandi, lekin
+    keyingi savol `ServerDisconnectedError` bilan yo'qoldi — talaba javobsiz
+    qoldi. ponytail: `sendMessage` idempotent emas — javob yo'lda uzilsa xabar
+    ikki marta kelishi mumkin; yo'qolgan savoldan ko'ra takror yaxshi.
+    """
+
+    async def __call__(self, make_request, bot, method):
+        for attempt in range(3):
+            try:
+                return await make_request(bot, method)
+            except TelegramNetworkError:
+                if attempt == 2:
+                    raise
+                await asyncio.sleep(0.5 * (attempt + 1))
 
 
 def build_storage():
@@ -94,6 +115,7 @@ async def main() -> None:
         token=settings.TELEGRAM_BOT_TOKEN,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
+    bot.session.middleware(RetryOnNetworkError())
     dp = build_dispatcher()
     await dp.start_polling(bot)
 
