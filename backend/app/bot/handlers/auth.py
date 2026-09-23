@@ -28,7 +28,7 @@ from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.bot import api_client as api
-from app.bot.texts import MENU, lang_of, send_secret_link, tr
+from app.bot.texts import MENU, close_buttons, lang_of, send_secret_link, tr
 from app.core.config import settings
 
 logger = logging.getLogger("ttpu.bot.auth")
@@ -142,6 +142,8 @@ async def register_web_decision(cb: CallbackQuery, state: FSMContext) -> None:
         await cb.answer()
         return
     await cb.answer()
+    # Qaror bir marta — tugmalar qolsa qayta bosilib "havola yaroqsiz" chiqardi.
+    await close_buttons(cb)
     if decision != "y":
         await cb.message.answer(tr("reg.cancelled", "UZ"))
         return
@@ -166,6 +168,8 @@ async def telegram_login_decision(cb: CallbackQuery) -> None:
         await cb.answer()
         return
     await cb.answer()
+    # Qaror bir marta — tugmalar qolsa qayta bosilib "havola yaroqsiz" chiqardi.
+    await close_buttons(cb)
     if decision != "y":
         await cb.message.answer(tr("reg.cancelled", "UZ"))
         return
@@ -192,6 +196,7 @@ async def password_decision(cb: CallbackQuery, state: FSMContext) -> None:
         await cb.answer()
         return
 
+    await close_buttons(cb)
     try:
         result = await api.password_confirm(token, cb.from_user.id, decision == "y")
     except api.BackendError as exc:

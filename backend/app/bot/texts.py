@@ -17,6 +17,7 @@ import re
 
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import (
+    CallbackQuery,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     KeyboardButton,
@@ -26,7 +27,7 @@ from aiogram.types import (
 
 from app.core.i18n import t as tr
 
-__all__ = ["MENU", "md_to_html", "send_secret_link", "tr"]
+__all__ = ["MENU", "clear_prompt", "close_buttons", "md_to_html", "remember_prompt", "send_secret_link", "tr"]
 
 # (tarjima kaliti, emoji) — tugma matni `emoji + tarjima`.
 # Handlerlar tugmani MATNI bo'yicha tanigani uchun (`F.text == ...`) mos
@@ -162,3 +163,51 @@ def md_to_html(text: str) -> str:
     out = _HEADING.sub(r"<b>\1</b>", out)
     out = _BOLD.sub(r"<b>\1</b>", out)
     return _BULLET.sub("• ", out)
+
+
+# ── Tugmalar faqat kerakli joyda (loyiha egasi, 2026-09-24) ─────────────
+#
+# "Har bir tugma kerakli o'rinda paydo bo'lsin va yo'q bo'lsin — qolib
+# ketishi bu xatolik." Ikki qoida:
+#   1. bosilgan tugma DARHOL yo'qoladi, tanlangan javob savol ostida qoladi
+#      (`close_buttons`);
+#   2. savol matn/fayl bilan javoblansa yoki yangi savol berilsa, oldingi
+#      savolning tugmalari olib tashlanadi — chatda bir vaqtda BITTA faol
+#      savol (`remember_prompt` / `clear_prompt`).
+
+async def close_buttons(cb: CallbackQuery, *, keep_label: bool = True) -> None:
+    """Bosilgan xabardan tugmalarni oladi; `keep_label` — tanlangan javobni yozib qo'yadi."""
+    msg = cb.message
+    if msg is None or msg.reply_markup is None:
+        return
+    label = next(
+        (b.text for row in msg.reply_markup.inline_keyboard for b in row if b.callback_data == cb.data),
+        None,
+    )
+    try:
+        if keep_label and label and msg.text is not None:
+            await msg.edit_text(f"{msg.html_text}\n\n<b>› {html.escape(label)}</b>", reply_markup=None)
+        else:
+            await msg.edit_reply_markup(reply_markup=None)
+    except TelegramBadRequest:
+        pass  # xabar juda eski yoki allaqachon o'zgargan — ahamiyatsiz
+
+
+async def remember_prompt(state, sent: Message) -> None:
+    """Tugmali savol xabarining id'si — keyin tugmasini olib tashlash uchun."""
+    inline = isinstance(sent.reply_markup, InlineKeyboardMarkup)
+    await state.update_data(prompt_id=sent.message_id if inline else None)
+
+
+async def clear_prompt(msg: Message, state) -> None:
+    """Oldingi savol xabaridan tugmalarni oladi (javob matn/fayl bilan kelganda yoki
+    yangi savoldan oldin)."""
+    data = await state.get_data()
+    prompt_id = data.get("prompt_id")
+    if not prompt_id:
+        return
+    await state.update_data(prompt_id=None)
+    try:
+        await msg.bot.edit_message_reply_markup(chat_id=msg.chat.id, message_id=prompt_id, reply_markup=None)
+    except TelegramBadRequest:
+        pass

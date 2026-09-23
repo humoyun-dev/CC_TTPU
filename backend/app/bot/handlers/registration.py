@@ -23,7 +23,6 @@ import html
 import logging
 
 from aiogram import Bot, F, Router
-from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -37,7 +36,7 @@ from aiogram.types import (
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.bot import api_client as api
-from app.bot.texts import MENU, tr
+from app.bot.texts import MENU, clear_prompt, close_buttons, remember_prompt, tr
 from app.core.config import settings
 
 logger = logging.getLogger("ttpu.bot.registration")
@@ -83,6 +82,7 @@ def _lang(data: dict) -> str:
 @router.message(CommandStart(deep_link=False))
 async def start(msg: Message, state: FSMContext) -> None:
     """Bare `/start`: hisob yo'q -> til; anketa chala -> davom; tugagan -> menyu."""
+    await clear_prompt(msg, state)
     await state.clear()
     try:
         me = await api.get_me(msg.from_user.id)
@@ -103,7 +103,7 @@ async def start(msg: Message, state: FSMContext) -> None:
     await state.update_data(language=lang)
     if not st["completed"]:
         if st["answers"]:
-            await msg.answer(tr("rf.continue", lang))
+            await msg.answer(tr("rf.continue", lang), reply_markup=_NO_KB)
         await _ask(msg, state, st, lang)
         return
     await _show_home(msg, st, lang)
@@ -125,7 +125,7 @@ async def pick_language(cb: CallbackQuery, state: FSMContext) -> None:
     await state.update_data(language=lang)
     await state.set_state(Reg.start)
     await cb.answer()
-    await cb.message.edit_reply_markup(reply_markup=None)
+    await close_buttons(cb)
     kb = InlineKeyboardBuilder()
     kb.button(text=tr("rf.register_btn", lang), callback_data="rf:go")
     await cb.message.answer(tr("rf.start_register", lang), reply_markup=kb.as_markup())
@@ -142,7 +142,7 @@ async def begin(cb: CallbackQuery, state: FSMContext) -> None:
     except api.BackendError as exc:
         await cb.message.answer(exc.detail)
         return
-    await cb.message.edit_reply_markup(reply_markup=None)
+    await close_buttons(cb, keep_label=False)
     await _ask(cb.message, state, st, lang)
 
 
@@ -195,6 +195,7 @@ def _summary(a: dict, lang: str) -> str:
 async def _ask(target: Message, state: FSMContext, st: dict, lang: str) -> None:
     """Server aytgan `step` ni so'raydi."""
     step = st["step"]
+    await clear_prompt(target, state)   # chatda bir vaqtda BITTA faol savol
     await state.set_state(Reg.flow)
     await state.update_data(step=step, certs=0)
     text = tr(f"rf.ask.{step}", lang)
@@ -239,9 +240,7 @@ async def _ask(target: Message, state: FSMContext, st: dict, lang: str) -> None:
         sent = await target.answer(text, reply_markup=_skip_kb(step, lang))
     else:
         sent = await target.answer(text, reply_markup=_NO_KB)
-    # Matn yoki fayl bilan javob berilsa shu xabarning tugmasi olib tashlanadi —
-    # aks holda eski «O'tkazib yuborish» chatda osilib qolardi.
-    await state.update_data(prompt_id=sent.message_id)
+    await remember_prompt(state, sent)
 
 
 async def _save(target: Message, state: FSMContext, step: str, value, lang: str) -> None:
@@ -280,16 +279,6 @@ async def _save(target: Message, state: FSMContext, step: str, value, lang: str)
 
 # ── Javoblar ───────────────────────────────────────────────────────────────
 
-async def _clear_prompt(msg: Message, state: FSMContext) -> None:
-    """Savol xabaridagi inline tugmani olib tashlaydi (javob matn/fayl bilan kelganda)."""
-    prompt_id = (await state.get_data()).get("prompt_id")
-    if prompt_id:
-        try:
-            await msg.bot.edit_message_reply_markup(chat_id=msg.chat.id, message_id=prompt_id, reply_markup=None)
-        except TelegramBadRequest:
-            pass  # tugmasi yo'q yoki allaqachon olingan — ahamiyatsiz
-
-
 async def _cursor(state: FSMContext) -> tuple[str | None, str]:
     data = await state.get_data()
     return data.get("step"), _lang(data)
@@ -316,7 +305,7 @@ async def take_text(msg: Message, state: FSMContext) -> None:
         key = "rf.need_file" if step in _FILE_STEPS else "rf.use_buttons"
         await msg.answer(tr(key, lang))
         return
-    await _clear_prompt(msg, state)
+    await clear_prompt(msg, state)
     await _save(msg, state, step, (msg.text or "").strip(), lang)
 
 
@@ -342,9 +331,11 @@ async def take_file(msg: Message, state: FSMContext, bot: Bot) -> None:
         # Bir nechta sertifikat — qadam «Tayyor» bosilguncha davom etadi.
         n = (await state.get_data()).get("certs", 0) + 1
         await state.update_data(certs=n)
-        await msg.answer(tr("rf.cert_received", lang, n=n), reply_markup=_skip_kb(step, lang))
+        await clear_prompt(msg, state)   # oldingi «Tayyor» qolib ketmasin
+        sent = await msg.answer(tr("rf.cert_received", lang, n=n), reply_markup=_skip_kb(step, lang))
+        await remember_prompt(state, sent)
         return
-    await _clear_prompt(msg, state)
+    await clear_prompt(msg, state)
     await msg.answer(tr("rf.file_received", lang))
     await _save(msg, state, step, "uploaded", lang)
 
@@ -356,24 +347,11 @@ async def _callback_step(cb: CallbackQuery, state: FSMContext) -> tuple[str | No
     parts = cb.data.split(":", 3)
     if len(parts) < 3 or parts[2] != step:
         await cb.answer(tr("rf.stale_button", lang), show_alert=True)
+        await close_buttons(cb, keep_label=False)   # eskirgan tugma ham qolmasin
         return None, lang, parts
     await cb.answer()
-    # Tanlangan javob savol ostida qoladi — ilgari tugma shunchaki yo'qolardi
-    # va chatda "Jinsingiz:" dan keyin nima tanlangani ko'rinmasdi.
-    label = next(
-        (b.text for row in (cb.message.reply_markup.inline_keyboard if cb.message.reply_markup else [])
-         for b in row if b.callback_data == cb.data),
-        None,
-    )
-    try:
-        if label:
-            await cb.message.edit_text(
-                f"{cb.message.html_text}\n\n<b>› {html.escape(label)}</b>", reply_markup=None
-            )
-        else:
-            await cb.message.edit_reply_markup(reply_markup=None)
-    except TelegramBadRequest:
-        pass
+    await close_buttons(cb)   # tanlangan javob savol ostida qoladi
+    await state.update_data(prompt_id=None)
     return step, lang, parts
 
 

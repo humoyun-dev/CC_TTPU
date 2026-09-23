@@ -11,11 +11,12 @@ from aiogram import Bot, F, Router
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, Message
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.bot import api_client as api
-from app.bot.texts import MENU, lang_of, md_to_html, menu_btn, send_secret_link, tr
+from app.bot.texts import MENU, close_buttons, lang_of, md_to_html, menu_btn, send_secret_link, tr
 from app.core.config import settings
 
 _CHAT_WINDOW = settings.CHAT_HISTORY_LIMIT * 2  # user+model juftliklari
@@ -87,6 +88,18 @@ async def do_apply(cb: CallbackQuery) -> None:
         await cb.answer("Ariza topshirildi ✅", show_alert=True)
     except api.BackendError as exc:
         await cb.answer(exc.detail, show_alert=True)
+        return
+    # Topshirilgan vakansiyada «Ariza topshirish» endi kerak emas — faqat
+    # «Tayyorgarlik» qoladi (tugma kerakli joyda, egasi qoidasi).
+    markup = cb.message.reply_markup
+    if markup:
+        rows = [[b for b in row if b.callback_data != cb.data] for row in markup.inline_keyboard]
+        try:
+            await cb.message.edit_reply_markup(
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[r for r in rows if r])
+            )
+        except TelegramBadRequest:
+            pass
 
 
 # ── Karyera yordami (5-bosqich) ─────────────────────────────────────────
@@ -530,8 +543,9 @@ async def upload_start(msg: Message, state: FSMContext) -> None:
 @router.callback_query(UploadFlow.file, F.data.startswith("ut:"))
 async def upload_type(cb: CallbackQuery, state: FSMContext) -> None:
     await state.update_data(doc_type=cb.data.split(":", 1)[1])
-    await cb.message.answer("Endi faylni (rasm yoki PDF) yuboring.")
     await cb.answer()
+    await close_buttons(cb)
+    await cb.message.answer("Endi faylni (rasm yoki PDF) yuboring.")
 
 
 @router.message(UploadFlow.file, F.document | F.photo)
@@ -632,6 +646,7 @@ async def set_language(cb: CallbackQuery) -> None:
     try:
         await api.set_language(cb.from_user.id, code)
         await cb.answer("✅", show_alert=False)
+        await close_buttons(cb)
         await cb.message.answer(f"Til o'rnatildi: {code}")
     except api.BackendError as exc:
         await cb.answer(exc.detail, show_alert=True)

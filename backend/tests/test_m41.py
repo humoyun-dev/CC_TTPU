@@ -433,3 +433,28 @@ async def test_menu_gate_blocks_unfinished_and_unverified_students() -> None:
             gate.api.registration_status = orig
         assert bool(calls) is expect_call, st
     assert any("/start" in a for a in answers) and any(settings.REGISTRY_VERIFY_OFFICE in a for a in answers)
+
+
+def test_every_button_handler_removes_its_buttons() -> None:
+    """Egasi qoidasi: "har bir tugma kerakli o'rinda paydo bo'lsin va yo'q bo'lsin —
+    qolib ketishi bu xatolik". Jonli sinovda telefon tugmasi, eski «O'tkazib
+    yuborish», «Ha/Yo'q» va til tugmalari qolib ketgan edi.
+
+    Manba darajasida: har `callback_query` handleri o'z tugmalarini yopadi.
+    Ruxsat etilgan istisnolar — ATAYLAB qoladiganlar: vakansiyadagi
+    «Tayyorgarlik» (qayta bosiladi) va rozilikdagi hujjat belgilash (tanlov).
+    """
+    import re
+
+    keep = ("prep:", "cdoc:")
+    closes = re.compile(r"close_buttons|edit_reply_markup|_callback_step|_finish_consent")
+    handlers = Path(__file__).resolve().parent.parent / "app" / "bot" / "handlers"
+    offenders = []
+    for path in handlers.glob("*.py"):
+        for block in re.split(r"\n(?=@router\.)", path.read_text()):
+            if not block.startswith("@router.callback_query"):
+                continue
+            head = block.splitlines()[0]
+            if not any(k in head for k in keep) and not closes.search(block):
+                offenders.append(f"{path.name}: {head}")
+    assert not offenders, f"tugmasi qolib ketadigan handlerlar: {offenders}"
