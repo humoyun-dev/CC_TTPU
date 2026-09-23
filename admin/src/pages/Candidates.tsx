@@ -18,6 +18,7 @@ import { SelectField } from "@/components/ui/select";
 /* Radix `Select` bo'sh satrni qiymat deb qabul qilmaydi. */
 const NONE = "__none__";
 import { Badge, Card, CardContent } from "@/components/ui/card";
+import { ExplanationPanel, ExplanationSummary } from "@/components/Explanation";
 
 export function Candidates() {
   const { t } = useTranslation();
@@ -130,6 +131,7 @@ function Row({
 }) {
   const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [explainOpen, setExplainOpen] = useState(false);
 
   return (
     <Card>
@@ -157,12 +159,35 @@ function Row({
         {row.ai_reasoning && (
           <div className="text-xs text-foreground/80">
             <i>{t("candidates.reasoning")}:</i> {row.ai_reasoning}
+            {row.ai_shortlisted_at && (
+              <span className="text-muted-foreground">
+                {" "}
+                ({new Date(row.ai_shortlisted_at).toLocaleDateString()})
+              </span>
+            )}
           </div>
         )}
+        {/* Izohli saralash (3-bosqich): qaysi talab bajarilgan, qaysi
+            ma'lumot yetishmaydi — qisqa xulosa doim ko'rinadi. */}
+        {row.explanation && <ExplanationSummary data={row.explanation} />}
+        {explainOpen && row.explanation && (
+          <ExplanationPanel
+            candidacyId={row.application_id}
+            data={row.explanation}
+            onChanged={onChanged}
+          />
+        )}
 
-        <Button size="sm" variant="outline" onClick={() => setOpen((v) => !v)}>
-          {open ? t("common.cancel") : t("outcome.record")}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {row.explanation && (
+            <Button size="sm" variant="outline" onClick={() => setExplainOpen((v) => !v)}>
+              {explainOpen ? t("match.hide") : t("match.show")}
+            </Button>
+          )}
+          <Button size="sm" variant="outline" onClick={() => setOpen((v) => !v)}>
+            {open ? t("common.cancel") : t("outcome.record")}
+          </Button>
+        </div>
         {open && (
           <OutcomeForm
             candidacyId={row.application_id}

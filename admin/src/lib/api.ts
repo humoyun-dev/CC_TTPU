@@ -84,6 +84,8 @@ export const api = {
     }),
   // katalog
   programs: () => req<CatalogOption[]>("/catalog/PROGRAM/options"),
+  // Ko'nikmalar katalogi (3-bosqich) — formalarda taklif (datalist) uchun.
+  skills: () => req<CatalogOption[]>("/catalog/SKILL/options"),
   // Xodim username + parol bilan kiradi (talaba esa @turin.uz pochtasi bilan).
   login: (identifier: string, password: string) =>
     req<{ access_token: string }>("/auth/login", {
@@ -306,6 +308,20 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  // Izohli saralash (3-bosqich): xodim talab holatini yoki umumiy xulosani
+  // tuzatadi — sabab MAJBURIY. AI yakuniy "mos emas" xulosasini QO'YMAYDI.
+  assessCandidacy: (candidacyId: string, body: { key: string; status: string; note: string }) =>
+    req<Explanation>(`/admin/candidacies/${candidacyId}/assessment`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  candidacyHistory: (candidacyId: string) =>
+    req<DecisionEvent[]>(`/admin/candidacies/${candidacyId}/history`),
+  sourceVerifyDocument: (documentId: string, reference: string) =>
+    req<unknown>(`/admin/documents/${documentId}/source-verify`, {
+      method: "POST",
+      body: JSON.stringify({ reference }),
+    }),
 
   // Talaba qidiruvi — ro'yxatga kim qo'shilishini tanlash uchun
   searchStudents: (q: Record<string, string | boolean | undefined> = {}) => {
@@ -407,6 +423,7 @@ export type CatalogItem = {
   name_en: string | null;
   sort_order: number;
   is_active: boolean;
+  aliases?: string[];
 };
 export type CatalogItemBody = {
   type: string;
@@ -415,8 +432,10 @@ export type CatalogItemBody = {
   name_ru?: string | null;
   name_en?: string | null;
   sort_order?: number;
+  // Sinonimlar — `SKILL` uchun ("python3", "py" -> Python).
+  aliases?: string[];
 };
-export const CATALOG_TYPES = ["PROGRAM", "REGION", "INDUSTRY"] as const;
+export const CATALOG_TYPES = ["PROGRAM", "REGION", "INDUSTRY", "SKILL"] as const;
 
 export const LIST_STATUSES = ["DRAFT", "READY", "SHARED", "CLOSED"] as const;
 
@@ -657,7 +676,9 @@ export type JobBody = {
   target_program_id: string;
   min_gpa: number;
   min_language_level?: string | null;
+  // Majburiy va afzal (3-bosqich). Server katalog orqali kanonik nomga keltiradi.
   required_skills: string[];
+  preferred_skills?: string[];
   description: string;
   // Reja §7: ko'rinish HAYOT TSIKLIDAN alohida.
   visibility: string;
@@ -856,7 +877,60 @@ export type Candidate = {
   verified_skills: string[];
   match_score: number | null;
   ai_reasoning: string | null;
+  ai_shortlisted_at?: string | null;
   candidacy_status: string;
+  explanation?: Explanation | null;
+};
+// ── Izohli saralash (3-bosqich) ────────────────────────────────────────────
+// MET — dalil bor; CLAIMED — talaba aytgan; UNKNOWN — ma'lumot YO'Q ("mos
+// emas" EMAS); NOT_MET — ma'lum qiymat past yoki xodim shunday belgilagan.
+export const MATCH_STATUSES = ["MET", "CLAIMED", "UNKNOWN", "NOT_MET"] as const;
+export const VERDICTS = ["SUITABLE", "NEEDS_INFO", "NOT_SUITABLE"] as const;
+export type DocChecks = {
+  read: boolean;
+  suspicious: boolean;
+  staff_reviewed: boolean;
+  source_verified: boolean;
+};
+export type Evidence = {
+  type: string; // certificate | project | record | self | cv | staff
+  id?: string | null;
+  label?: string | null;
+  url?: string | null;
+  checks?: DocChecks | null;
+};
+export type AssessmentOverride = {
+  status: string;
+  note: string;
+  author: string | null;
+  at: string | null;
+};
+export type MatchItem = {
+  key: string;
+  kind: "RULE" | "REQUIRED" | "PREFERRED";
+  label: string;
+  status: string;
+  system_status: string;
+  required?: string | number | null;
+  actual?: string | number | null;
+  evidence: Evidence[];
+  override: AssessmentOverride | null;
+};
+export type Explanation = {
+  rules: MatchItem[];
+  skills: MatchItem[];
+  missing: string[];
+  verdict: AssessmentOverride | null;
+};
+export type DecisionEvent = {
+  at: string;
+  kind: "status" | "assessment";
+  key: string | null;
+  old_status: string | null;
+  status: string;
+  note: string | null;
+  author: string | null;
+  source: string | null;
 };
 export type ReviewRow = {
   id: string;
@@ -867,6 +941,8 @@ export type ReviewRow = {
   ai_extracted_data: Record<string, unknown>;
   ai_anomaly_detected: boolean;
   review_notes: string | null;
+  // To'rt holat ALOHIDA (3-bosqich).
+  checks?: DocChecks;
   download_url: string;
 };
 

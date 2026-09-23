@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, ApiError, catalogLabel } from "@/lib/api";
+import { api, ApiError, catalogLabel, type Project } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
 import { PageHeader } from "@/components/AppShell";
@@ -207,9 +207,26 @@ export function Profile() {
               <Badge key={s.id} variant={s.is_verified ? "success" : "default"}>
                 {s.skill_name}
                 {s.is_verified ? ` — ${t("profile.verified")}` : ""}
+                {/* CV'dan olingani belgilanadi: AI noto'g'ri o'qigan bo'lsa
+                    talaba uni ko'rib o'chiradi (reja 3-bosqich). */}
+                {s.source === "CV" && ` · ${t("profile.fromCv")}`}
+                <button
+                  type="button"
+                  className="ml-1 hover:text-destructive"
+                  aria-label={t("profile.removeSkill")}
+                  onClick={async () => {
+                    await api.deleteSkill(s.id);
+                    await reload();
+                  }}
+                >
+                  ×
+                </button>
               </Badge>
             ))}
           </div>
+          {p.skills.some((s) => s.source === "CV") && (
+            <p className="text-xs text-muted-foreground">{t("profile.fromCvHint")}</p>
+          )}
           <div className="flex gap-2">
             <div className="flex-1">
               <Label>{t("profile.skillName")}</Label>
@@ -225,6 +242,111 @@ export function Profile() {
           </Button>
         </CardContent>
       </Card>
+
+      <Projects projects={p.projects ?? []} onChanged={reload} />
     </div>
+  );
+}
+
+const splitSkills = (text: string) =>
+  text.split(",").map((s) => s.trim()).filter(Boolean);
+
+/**
+ * Loyihalar — ko'nikmaning DALILI (reja 3-bosqich). Xodim nomzodni
+ * baholaganda "Python — loyihada ko'rsatilgan" deb ko'radi: bu "talaba
+ * o'zi yozgan"dan kuchliroq (aniq ish, havola bor).
+ */
+function Projects({ projects, onChanged }: { projects: Project[]; onChanged: () => void }) {
+  const { t } = useTranslation();
+  const [form, setForm] = useState({ title: "", url: "", skills: "", description: "" });
+  const [err, setErr] = useState("");
+
+  const add = async () => {
+    setErr("");
+    try {
+      await api.addProject({
+        title: form.title.trim(),
+        url: form.url.trim() || null,
+        description: form.description.trim() || null,
+        skills: splitSkills(form.skills),
+      });
+      setForm({ title: "", url: "", skills: "", description: "" });
+      onChanged();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : t("common.error"));
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{t("profile.projects")}</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <p className="text-xs text-muted-foreground">{t("profile.projectsHint")}</p>
+        {projects.length === 0 && <span className="text-xs text-muted-foreground/70">—</span>}
+        {projects.map((pr) => (
+          <div key={pr.id} className="flex items-start gap-2 rounded-md border p-2 text-sm">
+            <div className="flex-1 space-y-0.5">
+              <div className="font-medium">
+                {pr.url ? (
+                  <a className="underline" href={pr.url} target="_blank" rel="noreferrer">
+                    {pr.title}
+                  </a>
+                ) : (
+                  pr.title
+                )}
+              </div>
+              {pr.description && <p className="text-xs text-muted-foreground">{pr.description}</p>}
+              <div className="flex flex-wrap gap-1">
+                {pr.skills.map((s) => (
+                  <Badge key={s}>{s}</Badge>
+                ))}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="text-muted-foreground hover:text-destructive"
+              aria-label={t("profile.removeProject")}
+              onClick={async () => {
+                await api.deleteProject(pr.id);
+                onChanged();
+              }}
+            >
+              ×
+            </button>
+          </div>
+        ))}
+        <div className="grid gap-2 sm:grid-cols-2">
+          <div>
+            <Label>{t("profile.projectTitle")}</Label>
+            <Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+          </div>
+          <div>
+            <Label>{t("profile.projectUrl")}</Label>
+            <Input value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} />
+          </div>
+          <div className="sm:col-span-2">
+            <Label>{t("profile.projectSkills")}</Label>
+            <Input
+              value={form.skills}
+              placeholder="Python, AutoCAD"
+              onChange={(e) => setForm({ ...form, skills: e.target.value })}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <Label>{t("profile.projectDescription")}</Label>
+            <Input
+              value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+            />
+          </div>
+        </div>
+        {err && <p className="text-xs text-destructive">{err}</p>}
+        <Button size="sm" disabled={!form.title.trim()} onClick={add}>
+          {t("profile.addProject")}
+        </Button>
+      </CardContent>
+    </Card>
   );
 }

@@ -197,5 +197,17 @@
   "profile.emailConfirm": "Confirm",
   "profile.emailChange": "Use another address",
   "profile.emailAdded": "Email added",
-  "common.cancel": "Cancel"
+  "common.cancel": "Cancel",
+  "profile.fromCv": "from CV",
+  "profile.fromCvHint": "Skills marked \"from CV\" were read from your résumé by AI. Remove wrong ones with ×.",
+  "profile.removeSkill": "Remove skill",
+  "profile.projects": "Projects",
+  "profile.projectsHint": "A project is evidence of your skill. When the career centre recommends you for a vacancy, it sees which skill a project demonstrates.",
+  "profile.projectTitle": "Project name",
+  "profile.projectUrl": "Link (GitHub, portfolio)",
+  "profile.projectSkills": "Skills used (comma-separated)",
+  "profile.projectDescription": "Short description",
+  "profile.addProject": "Add project",
+  "profile.removeProject": "Remove project",
+  "jobs.preferred": "Preferred"
 }

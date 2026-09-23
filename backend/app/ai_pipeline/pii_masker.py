@@ -73,7 +73,13 @@ def mask_student_profile(student: dict, *, anon_token: str) -> dict:
     """Bazadagi talaba yozuvidan Gemini'ga xavfsiz uzatiladigan anonim profil.
 
     `student` — kalitlari: program, current_gpa, graduation_year, bio,
-    skills (list[str]).
+    skills (list[str]); ixtiyoriy claimed_skills (list[str]) va projects
+    (list[{"title", "skills"}]) — 3-bosqich.
+
+    Tasdiqlangan va tasdiqlanmagan ko'nikma ALOHIDA kalitlarda: model
+    "sertifikat bor" va "talaba o'zi aytgan"ni farqlashi kerak. Loyihadan
+    faqat sarlavha (tozalangan) va ko'nikmalar ketadi — tavsif va havola
+    KETMAYDI (reja §9: minimal ma'lumot).
 
     `program` — yo'nalishning INSON TILIDAGI nomi (katalogdan), enum kodi emas:
     bu qiymat to'g'ridan-to'g'ri baholash promptiga (prompts/shortlisting.py:21)
@@ -88,6 +94,11 @@ def mask_student_profile(student: dict, *, anon_token: str) -> dict:
         "current_gpa": float(student["current_gpa"]),
         "graduation_year": student["graduation_year"],
         "verified_skills": list(student.get("skills", [])),
+        "claimed_skills": list(student.get("claimed_skills", [])),
+        "projects": [
+            {"title": scrub_text(p["title"]), "skills": list(p["skills"])}
+            for p in student.get("projects", [])
+        ],
         "projects_summary": scrub_text(student.get("bio") or ""),
     }
 

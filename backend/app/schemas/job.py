@@ -15,6 +15,7 @@ from app.models.enums import (
     Visibility,
     WorkMode,
 )
+from app.schemas.assessment import ExplanationOut
 from app.schemas.catalog import CatalogRef
 from app.schemas.common import ORMModel, TimestampedOut
 
@@ -61,7 +62,10 @@ class JobCreate(BaseModel):
     target_program_id: uuid.UUID
     min_gpa: float = Field(default=0.0, ge=0)
     min_language_level: CEFRLevel | None = None
+    # MAJBURIY va AFZAL (3-bosqich). Ikkalasi katalog orqali kanonik nomga
+    # keltiriladi ("python3" -> "Python").
     required_skills: list[str] = []
+    preferred_skills: list[str] = []
     description: str
     # ── Reja §7 ──
     # Ko'rinish HAYOT TSIKLIDAN alohida: `CLOSED` = yakunlangan, `PRIVATE` = yopiq.
@@ -81,6 +85,7 @@ class JobUpdate(BaseModel):
     min_gpa: float | None = Field(default=None, ge=0)
     min_language_level: CEFRLevel | None = None
     required_skills: list[str] | None = None
+    preferred_skills: list[str] | None = None
     description: str | None = None
     status: JobStatus | None = None
     visibility: Visibility | None = None
@@ -111,6 +116,7 @@ class JobOut(TimestampedOut):
     min_gpa: float
     min_language_level: CEFRLevel | None = None
     required_skills: list[str] = []
+    preferred_skills: list[str] = []
     description: str
     status: JobStatus
     # Talabaga foydali va sir emas:
@@ -149,6 +155,7 @@ class JobStaffOut(ORMModel):
     min_gpa: float
     min_language_level: CEFRLevel | None = None
     required_skills: list[str] = []
+    preferred_skills: list[str] = []
     description: str
     status: JobStatus
     visibility: Visibility
@@ -201,7 +208,11 @@ class CandidateRow(BaseModel):
     verified_skills: list[str] = []
     match_score: float | None = None
     ai_reasoning: str | None = None
+    # AI bahosi QACHON olingan — izoh esa har so'rovda joriy profildan.
+    ai_shortlisted_at: datetime | None = None
     candidacy_status: CandidacyStatus
+    # Izohli saralash (3-bosqich): har talab, dalil, yetishmayotgan ma'lumot.
+    explanation: ExplanationOut | None = None
 
 
 class OutcomeIn(BaseModel):

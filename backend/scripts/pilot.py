@@ -45,8 +45,16 @@ def step(name, resp, *expect):
     return resp
 
 
+def _tg_id(tag: str) -> int:
+    """Pilot talabasining Telegram ID'si — TAG dan (tozalash ham shuni ishlatadi)."""
+    return 900_000_000 + int(tag[:6], 16) % 1_000_000
+
+
 async def purge(tag: str) -> None:
-    """Pilot yaratgan hamma narsani o'chiradi — FK tartibida (bolalar avval)."""
+    """Pilot yaratgan hamma narsani o'chiradi — FK tartibida (bolalar avval).
+
+    Talaba hisobi 0017 dan beri POCHTASIZ — u `telegram_id` bo'yicha topiladi.
+    """
     from app.core.database import AsyncSessionLocal
     from sqlalchemy import text
 
@@ -64,32 +72,36 @@ async def purge(tag: str) -> None:
             " WHERE job_id IN (SELECT id FROM jobs WHERE title LIKE :p))",
             "DELETE FROM status_events WHERE entity_id IN (SELECT id FROM"
             " employment_requests WHERE student_id IN (SELECT id FROM students"
-            " WHERE user_id IN (SELECT id FROM users WHERE corporate_email LIKE :u)))",
+            " WHERE user_id IN (SELECT id FROM users WHERE (corporate_email LIKE :u OR telegram_id = :t))))",
             "DELETE FROM followup_tasks WHERE candidacy_id IN (SELECT id FROM"
             " applications WHERE job_id IN (SELECT id FROM jobs WHERE title LIKE :p))",
             "DELETE FROM applications WHERE job_id IN (SELECT id FROM jobs"
             " WHERE title LIKE :p)",
             "DELETE FROM consent_records WHERE student_id IN (SELECT id FROM students"
-            " WHERE user_id IN (SELECT id FROM users WHERE corporate_email LIKE :u))",
+            " WHERE user_id IN (SELECT id FROM users WHERE (corporate_email LIKE :u OR telegram_id = :t)))",
             "DELETE FROM employment_requests WHERE student_id IN (SELECT id FROM"
             " students WHERE user_id IN (SELECT id FROM users WHERE"
-            " corporate_email LIKE :u))",
+            " (corporate_email LIKE :u OR telegram_id = :t)))",
             "DELETE FROM notification_outbox WHERE recipient_user_id IN"
-            " (SELECT id FROM users WHERE corporate_email LIKE :u)",
+            " (SELECT id FROM users WHERE (corporate_email LIKE :u OR telegram_id = :t))",
             "DELETE FROM jobs WHERE title LIKE :p",
             "DELETE FROM companies WHERE name LIKE :p",
             "DELETE FROM audit_log WHERE actor_id IN (SELECT id FROM users"
-            " WHERE corporate_email LIKE :u)",
+            " WHERE (corporate_email LIKE :u OR telegram_id = :t))",
             "DELETE FROM employment_surveys WHERE student_id IN (SELECT id FROM"
             " students WHERE user_id IN (SELECT id FROM users WHERE"
-            " corporate_email LIKE :u))",
+            " (corporate_email LIKE :u OR telegram_id = :t)))",
+            "DELETE FROM student_projects WHERE student_id IN (SELECT id FROM students"
+            " WHERE user_id IN (SELECT id FROM users WHERE (corporate_email LIKE :u OR telegram_id = :t)))",
             "DELETE FROM student_skills WHERE student_id IN (SELECT id FROM students"
-            " WHERE user_id IN (SELECT id FROM users WHERE corporate_email LIKE :u))",
+            " WHERE user_id IN (SELECT id FROM users WHERE (corporate_email LIKE :u OR telegram_id = :t)))",
             "DELETE FROM students WHERE user_id IN (SELECT id FROM users WHERE"
-            " corporate_email LIKE :u)",
-            "DELETE FROM users WHERE corporate_email LIKE :u",
+            " (corporate_email LIKE :u OR telegram_id = :t))",
+            "DELETE FROM users WHERE (corporate_email LIKE :u OR telegram_id = :t)",
         ):
-            await db.execute(text(q), {"p": f"%{tag}", "u": f"%{tag}@turin.uz"})
+            await db.execute(
+                text(q), {"p": f"%{tag}", "u": f"%{tag}@turin.uz", "t": _tg_id(tag)}
+            )
         await db.commit()
 
 
@@ -102,35 +114,22 @@ async def main():
         )
     from app.core.database import AsyncSessionLocal
     from app.core.security import create_access_token
-    from app.core import tokens
     from app.models.enums import UserRole
     from app.models.user import User
 
     bot_h = {"Authorization": f"Bearer {settings.TELEGRAM_BOT_TOKEN}"}
-    tg_id = 900_000_000 + int(TAG[:6], 16) % 1_000_000
-    email = f"pilot.{TAG}@turin.uz"
+    tg_id = _tg_id(TAG)
 
     async with httpx.AsyncClient(base_url=BASE, timeout=60) as c:
         # ── 1. BOT: ro'yxatdan o'tish ────────────────────────────────────
+        # 0017 dan beri pochta SO'RALMAYDI: shaxsni `telegram_id` tasdiqlaydi
+        # (qarorlar IA/IB), hisob til tanlangan zahoti yaratiladi.
         r = await c.post(
-            "/auth/bot/register/start",
+            "/auth/bot/register",
             headers=bot_h,
-            json={"email": email, "telegram_id": tg_id, "language": "UZ"},
+            json={"telegram_id": tg_id, "language": "UZ"},
         )
-        step("1.1 bot: ro'yxat boshlandi (kod pochtaga)", r, 202)
-
-        # Talaba pochtasidan kodni o'qiydi — bu yerda Redis'dan.
-        subject = f"{email}|{tg_id}"
-        code = await tokens._client().get(
-            f"{tokens._CODE}{tokens.PURPOSE_EMAIL_CODE}:{subject}"
-        )
-        assert code, "kod topilmadi"
-        r = await c.post(
-            "/auth/bot/register/verify",
-            headers=bot_h,
-            json={"email": email, "telegram_id": tg_id, "code": code, "language": "UZ"},
-        )
-        step("1.2 bot: kod tasdiqlandi, hisob yaratildi", r, 200)
+        step("1.1 bot: hisob yaratildi (pochtasiz, Telegram tasdiqlaydi)", r, 200)
 
         tg_h = {**bot_h, "X-Telegram-Id": str(tg_id)}
 
@@ -154,6 +153,23 @@ async def main():
         )
         step("2.2 bot: anketa to'ldirildi", r, 200, 201)
         student_id = r.json()["id"]
+
+        # Pilot talabaning ID'si o'ylab topilgan — haqiqiy reestrda yo'q.
+        # Tasdiqlanmagan talaba ariza bermaydi (qaror IH), shuning uchun
+        # testlardagi kabi reestr tasdig'i QO'LDA qo'yiladi.
+        from datetime import UTC, datetime
+
+        from sqlalchemy import update
+
+        from app.models.student import Student
+
+        async with AsyncSessionLocal() as db:
+            await db.execute(
+                update(Student)
+                .where(Student.id == student_id)
+                .values(registry_matched_at=datetime.now(UTC))
+            )
+            await db.commit()
 
         # ── 3. BOT: ariza qoralamasi va yuborish ────────────────────────
         r = await c.post("/requests/me/draft/INTERNSHIP", headers=tg_h)

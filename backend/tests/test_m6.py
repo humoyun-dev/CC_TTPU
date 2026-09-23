@@ -34,14 +34,18 @@ def test_mask_student_profile_drops_pii() -> None:
             "graduation_year": 2026,
             "bio": "Aloqa: aziz.karimov@gmail.com, +998 90 123 45 67, passport AA1234567",
             "skills": ["Python", "FastAPI"],
+            "claimed_skills": ["Docker"],
+            # Loyiha sarlavhasi ham erkin matn — unda ham PII bo'lishi mumkin.
+            "projects": [{"title": "Bot (aloqa: aziz.karimov@gmail.com)", "skills": ["Python"]}],
         },
         anon_token="TTPU_CANDIDATE_#DEADBEEF01",
     )
     blob = json.dumps(masked)
     assert set(masked) == {
         "candidate_token", "program", "current_gpa", "graduation_year",
-        "verified_skills", "projects_summary",
+        "verified_skills", "claimed_skills", "projects", "projects_summary",
     }
+    assert masked["projects"][0]["skills"] == ["Python"]
     assert "aziz.karimov@gmail.com" not in blob
     assert "998" not in blob and "AA1234567" not in blob  # telefon/passport raqamlari yo'q
     assert masked["candidate_token"] == "TTPU_CANDIDATE_#DEADBEEF01"

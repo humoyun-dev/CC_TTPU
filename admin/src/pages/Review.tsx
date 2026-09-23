@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Badge, Card, CardContent } from "@/components/ui/card";
+import { DocChecks } from "@/components/DocChecks";
 
 export function Review() {
   const { t } = useTranslation();
@@ -69,6 +70,7 @@ export function Review() {
                     belgining o'zi qoladi (tekshiruvchi buni ko'rishi shart). */}
                 {d.ai_anomaly_detected && <Badge variant="destructive">{t("review.anomaly")}</Badge>}
               </div>
+              <DocChecks checks={d.checks} />
               <Input
                 placeholder={t("review.notes")}
                 value={notes[d.id] ?? d.review_notes ?? ""}

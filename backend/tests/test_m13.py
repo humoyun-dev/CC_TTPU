@@ -226,7 +226,8 @@ def test_shortlist_job_context_carries_no_company() -> None:
 
     job = Job(
         company_name=COMPANY, title=f"Muhandis {COMPANY}", description=DESCRIPTION,
-        required_skills=["Python", "PostgreSQL"], min_gpa=3.0, min_language_level=None,
+        required_skills=["Python", "PostgreSQL"], preferred_skills=[], min_gpa=3.0,
+        min_language_level=None,
     )
     ctx = _job_context(job, "Kompyuter injiniringi")
 

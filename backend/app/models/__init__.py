@@ -1,5 +1,5 @@
 """Barcha ORM modellari — Base.metadata to'liq bo'lishi uchun shu yerdan import qilinadi."""
-from app.models.application import Application
+from app.models.application import Application, AssessmentOverride
 from app.models.audit import AuditLog
 from app.models.base import Base
 from app.models.catalog import CatalogItem
@@ -22,7 +22,7 @@ from app.models.placement import (
     FollowUpTask,
 )
 from app.models.registry import StudentRegistryEntry
-from app.models.student import Student, StudentLanguage, StudentSkill
+from app.models.student import Student, StudentLanguage, StudentProject, StudentSkill
 from app.models.user import User
 
 __all__ = [
@@ -31,10 +31,12 @@ __all__ = [
     "Student",
     "StudentRegistryEntry",
     "StudentSkill",
+    "StudentProject",
     "StudentLanguage",
     "StudentDocument",
     "Job",
     "Application",
+    "AssessmentOverride",
     "AuditLog",
     # 0005 — bandlik CRM
     "CatalogItem",

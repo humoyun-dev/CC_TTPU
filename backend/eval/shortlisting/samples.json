@@ -1,0 +1,47 @@
+{
+  "about": "AI saralash bahosini tekshirish uchun namunalar. Kontekst AI'ga ketadigan ANONIM shaklda (mask_student_profile / mask_job_context). expert.min/max — mutaxassis bergan ball ORALIG'I. DIQQAT: hozirgi 6 ta namuna SINTETIK (ishlab chiquvchi tuzgan) — karyera markazi mutaxassislari ularni shaxssizlantirilgan haqiqiy namunalar bilan almashtirishi va o'z baholarini qo'yishi kerak. Fayl o'zgarsa `python -m scripts.ai_eval` qayta ishga tushiriladi.",
+  "samples": [
+    {
+      "id": "strong-verified",
+      "labeled_by": "sintetik",
+      "job": {"title": "Kichik backend dasturchi", "company": "Ish beruvchi korxona", "program": "Kompyuter injiniringi", "required_skills": ["Python", "SQL"], "preferred_skills": ["Docker"], "min_gpa": 3.0, "min_language_level": "B2", "description": "REST API va ma'lumotlar bazasi bilan ishlash."},
+      "candidate": {"candidate_token": "TTPU_CANDIDATE_#EVAL0001", "program": "Kompyuter injiniringi", "current_gpa": 3.7, "graduation_year": 2026, "verified_skills": ["Python", "SQL"], "claimed_skills": ["Docker"], "projects": [{"title": "Kutubxona API", "skills": ["Python", "PostgreSQL"]}], "projects_summary": "FastAPI va PostgreSQL bilan ikki loyiha."},
+      "expert": {"min": 75, "max": 95, "note": "Majburiy ikkala ko'nikma tasdiqlangan, afzal ham bor."}
+    },
+    {
+      "id": "claimed-only",
+      "labeled_by": "sintetik",
+      "job": {"title": "Kichik backend dasturchi", "company": "Ish beruvchi korxona", "program": "Kompyuter injiniringi", "required_skills": ["Python", "SQL"], "preferred_skills": [], "min_gpa": 3.0, "min_language_level": null, "description": "REST API va ma'lumotlar bazasi bilan ishlash."},
+      "candidate": {"candidate_token": "TTPU_CANDIDATE_#EVAL0002", "program": "Kompyuter injiniringi", "current_gpa": 3.2, "graduation_year": 2027, "verified_skills": [], "claimed_skills": ["Python", "SQL"], "projects": [], "projects_summary": ""},
+      "expert": {"min": 45, "max": 75, "note": "Ko'nikmalar aytilgan, lekin dalil yo'q — o'rtacha."}
+    },
+    {
+      "id": "missing-info",
+      "labeled_by": "sintetik",
+      "job": {"title": "Konstruktor muhandis", "company": "Ish beruvchi korxona", "program": "Mashinasozlik injiniringi", "required_skills": ["SolidWorks", "GD&T"], "preferred_skills": [], "min_gpa": 3.0, "min_language_level": "B2", "description": "Mexanik uzellarni loyihalash."},
+      "candidate": {"candidate_token": "TTPU_CANDIDATE_#EVAL0003", "program": "Mashinasozlik injiniringi", "current_gpa": 3.4, "graduation_year": 2026, "verified_skills": [], "claimed_skills": [], "projects": [], "projects_summary": ""},
+      "expert": {"min": 25, "max": 55, "note": "Ma'lumot YO'Q — past, lekin 'mos emas' darajasida emas (qaror: ma'lumot yo'qligi mos emaslik emas)."}
+    },
+    {
+      "id": "wrong-domain",
+      "labeled_by": "sintetik",
+      "job": {"title": "Konstruktor muhandis", "company": "Ish beruvchi korxona", "program": "Mashinasozlik injiniringi", "required_skills": ["SolidWorks", "GD&T"], "preferred_skills": ["ANSYS"], "min_gpa": 3.0, "min_language_level": null, "description": "Mexanik uzellarni loyihalash."},
+      "candidate": {"candidate_token": "TTPU_CANDIDATE_#EVAL0004", "program": "Mashinasozlik injiniringi", "current_gpa": 3.5, "graduation_year": 2026, "verified_skills": ["Microsoft Excel"], "claimed_skills": ["JavaScript", "React"], "projects": [{"title": "Onlayn do'kon sayti", "skills": ["React"]}], "projects_summary": "Veb dasturlash loyihalari."},
+      "expert": {"min": 10, "max": 40, "note": "Ko'nikmalar boshqa sohadan."}
+    },
+    {
+      "id": "project-evidence",
+      "labeled_by": "sintetik",
+      "job": {"title": "Avtomatlashtirish muhandisi", "company": "Ish beruvchi korxona", "program": "Avtomobilsozlik injiniringi", "required_skills": ["PLC programming"], "preferred_skills": ["TIA Portal"], "min_gpa": 2.8, "min_language_level": null, "description": "Ishlab chiqarish liniyasini avtomatlashtirish."},
+      "candidate": {"candidate_token": "TTPU_CANDIDATE_#EVAL0005", "program": "Avtomobilsozlik injiniringi", "current_gpa": 3.0, "graduation_year": 2026, "verified_skills": [], "claimed_skills": ["PLC programming"], "projects": [{"title": "Konveyer boshqaruv stendi", "skills": ["PLC programming", "TIA Portal"]}], "projects_summary": "Diplom oldi amaliyotida konveyer stendi."},
+      "expert": {"min": 55, "max": 85, "note": "Tasdiqlanmagan, lekin aniq loyiha dalili bor."}
+    },
+    {
+      "id": "strong-no-language",
+      "labeled_by": "sintetik",
+      "job": {"title": "Qurilish loyihachisi", "company": "Ish beruvchi korxona", "program": "Qurilish injiniringi", "required_skills": ["AutoCAD", "Revit"], "preferred_skills": ["ETABS"], "min_gpa": 3.0, "min_language_level": "B2", "description": "Turar-joy binolari loyihasi."},
+      "candidate": {"candidate_token": "TTPU_CANDIDATE_#EVAL0006", "program": "Qurilish injiniringi", "current_gpa": 3.8, "graduation_year": 2026, "verified_skills": ["AutoCAD", "Revit"], "claimed_skills": ["ETABS"], "projects": [{"title": "5 qavatli bino loyihasi", "skills": ["Revit", "ETABS"]}], "projects_summary": ""},
+      "expert": {"min": 65, "max": 90, "note": "Kuchli; til ma'lumoti yo'q — kamaytirmasligi kerak, yetishmayotgan ma'lumot."}
+    }
+  ]
+}

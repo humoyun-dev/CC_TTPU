@@ -19,6 +19,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -152,6 +153,9 @@ class Student(UUIDMixin, TimestampMixin, Base):
     languages: Mapped[list["StudentLanguage"]] = relationship(
         back_populates="student", cascade="all, delete-orphan"
     )
+    projects: Mapped[list["StudentProject"]] = relationship(
+        back_populates="student", cascade="all, delete-orphan"
+    )
     surveys: Mapped[list["EmploymentSurvey"]] = relationship(back_populates="student")
     requests: Mapped[list["EmploymentRequest"]] = relationship(back_populates="student")
     consents: Mapped[list["ConsentRecord"]] = relationship(back_populates="student")
@@ -179,6 +183,13 @@ class StudentSkill(UUIDMixin, CreatedAtMixin, Base):
     skill_name: Mapped[str] = mapped_column(String(100), nullable=False)
     proficiency_level: Mapped[str] = mapped_column(String(50), nullable=False)
     is_verified: Mapped[bool] = mapped_column(nullable=False, server_default="false")
+    # Qayerdan kelgan (migratsiya 0019, `SkillSource`). CV'dan kelganini
+    # talaba ko'radi va noto'g'ri o'qilgan bo'lsa o'chiradi.
+    source: Mapped[str] = mapped_column(String(16), nullable=False, server_default="SELF")
+    # Ko'nikmani tasdiqlagan sertifikat — izohli saralashdagi DALIL.
+    source_document_id: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("student_documents.id", ondelete="SET NULL")
+    )
 
     student: Mapped["Student"] = relationship(back_populates="skills")
 
@@ -219,3 +230,24 @@ class StudentLanguage(UUIDMixin, TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("student_id", "language_code", name="uq_student_language"),
     )
+
+
+class StudentProject(UUIDMixin, TimestampMixin, Base):
+    """Talaba loyihasi — ko'nikmaning DALILI (reja 3-bosqich, migratsiya 0019).
+
+    Sertifikat kabi TASDIQLANMAYDI: u "talaba o'zi aytgan"dan kuchliroq
+    (aniq ish ko'rsatilgan, havola bor), lekin xodim tasdig'idan kuchsiz.
+    Izohli saralashda shunday ko'rsatiladi.
+    """
+
+    __tablename__ = "student_projects"
+
+    student_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("students.id", ondelete="CASCADE"), nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    url: Mapped[str | None] = mapped_column(String(500))
+    skills: Mapped[list[str]] = mapped_column(ARRAY(String), nullable=False, server_default="{}")
+
+    student: Mapped["Student"] = relationship(back_populates="projects")

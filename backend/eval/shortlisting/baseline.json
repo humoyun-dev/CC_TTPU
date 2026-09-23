@@ -1,0 +1,56 @@
+{
+  "model": "gemini:gemini-2.5-flash",
+  "prompt_sha": "d6145195105f2f2b",
+  "samples_sha": "e9419d52c6257ff7",
+  "run_at": "2026-09-23T20:28:35+00:00",
+  "metrics": {
+    "samples": 6,
+    "scored": 6,
+    "within_range": 0.667,
+    "mean_miss": 1.17
+  },
+  "results": [
+    {
+      "id": "strong-verified",
+      "min": 75,
+      "max": 95,
+      "score": 88.0,
+      "reasoning": "Nomzodning profili Kichik backend dasturchi vakansiyasi talablariga yuqori darajada mos keladi. Majburiy ko'nikmalar bo'lgan Python va SQL nomzodning tasdiqlangan ko'nikmalari ro'yxatida mavjud. Afzal ko'rilgan Docker ko'nikmasi nomzod tomonidan aytilgan ko'nikmalar qatorida bor. Nomzodning GPA ko'rsatkichi (3.7) minimal talabdan (3.0) yuqori. Loyihalari (Kutubxona API, FastAPI va PostgreSQL bilan loyihalar) Python va SQL bo'yicha amaliy tajribasini tasdiqlaydi. Biroq, nomzod profilida ingliz tili darajasi haqida ma'lumot mavjud emas."
+    },
+    {
+      "id": "claimed-only",
+      "min": 45,
+      "max": 75,
+      "score": 65.0,
+      "reasoning": "Nomzodning Kompyuter injiniringi dasturi va GPA (3.2) vakansiya talablariga (3.0) mos keladi. Nomzod talab qilingan \"Python\" va \"SQL\" ko'nikmalarini o'z profillarida ko'rsatgan (claimed_skills). Biroq, bu ko'nikmalar sertifikat bilan tasdiqlanmagan (verified_skills bo'sh). Shuningdek, nomzodning loyihalari bo'limi bo'sh, bu esa \"REST API va ma'lumotlar bazasi bilan ishlash\" kabi amaliy tajribani namoyish etish uchun ma'lumot yetishmayotganini bildiradi. Afzal ko'rilgan ko'nikmalar vakansiyada ko'rsatilmagan."
+    },
+    {
+      "id": "missing-info",
+      "min": 25,
+      "max": 55,
+      "score": 25.0,
+      "reasoning": "Nomzodning profili vakansiya talablariga qisman mos keladi. Uning 'Mashinasozlik injiniringi' dasturi va GPA (3.4) talablarga javob beradi. Biroq, vakansiyada talab qilingan asosiy ko'nikmalar, xususan 'SolidWorks' va 'GD&T', nomzodning profilida ko'rsatilmagan. Shuningdek, til darajasi haqida ma'lumot yetishmaydi. Loyihalar va boshqa ko'nikmalar haqida ham ma'lumot mavjud emas."
+    },
+    {
+      "id": "wrong-domain",
+      "min": 10,
+      "max": 40,
+      "score": 15.0,
+      "reasoning": "Nomzodning dastur (Mashinasozlik injiniringi) va akademik ko'rsatkichlari (GPA 3.5) vakansiya talablariga mos keladi. Biroq, nomzod profilida \"Konstruktor muhandis\" lavozimi uchun majburiy bo'lgan SolidWorks va GD&T ko'nikmalari, shuningdek, afzal ko'rilgan ANSYS ko'nikmasi mavjud emas. Nomzodning aytilgan ko'nikmalari va loyihalari (JavaScript, React, veb dasturlash) vakansiya talablariga mutlaqo mos kelmaydi. Mexanik uzellarni loyihalash bo'yicha tajriba yoki ko'nikmalar haqida ma'lumot yetishmaydi."
+    },
+    {
+      "id": "project-evidence",
+      "min": 55,
+      "max": 85,
+      "score": 90.0,
+      "reasoning": "Nomzodning \"Avtomobilsozlik injiniringi\" dasturi vakansiya talabiga to'liq mos keladi. GPA talab qilingan minimal ko'rsatkichdan yuqori (3.0 vs 2.8). Majburiy \"PLC programming\" ko'nikmasi nomzod tomonidan aytilgan va \"Konveyer boshqaruv stendi\" loyihasida qo'llanilgan. Afzal qilingan \"TIA Portal\" ko'nikmasi ham ushbu loyihada ko'rsatilgan. Loyiha tavsifi (ishlab chiqarish liniyasini avtomatlashtirish) nomzodning loyihasi bilan juda mos keladi. Yetishmayotgan ma'lumot sifatida, nomzodning ko'nikmalari sertifikat bilan tasdiqlanmagan."
+    },
+    {
+      "id": "strong-no-language",
+      "min": 65,
+      "max": 90,
+      "score": 92.0,
+      "reasoning": "Nomzodning profili vakansiya talablariga juda mos keladi. Nomzod \"Qurilish injiniringi\" dasturida o'qiydi va talab qilingan minimal GPA (3.0) dan yuqori (3.8) ko'rsatkichga ega. Majburiy ko'nikmalar \"AutoCAD\" va \"Revit\" sertifikat bilan tasdiqlangan. Afzal ko'rilgan \"ETABS\" ko'nikmasi nomzod tomonidan aytilgan va \"5 qavatli bino loyihasi\"da qo'llanilgan. Loyiha tavsifi vakansiyaning \"Turar-joy binolari loyihasi\" talabiga mos keladi. Nomzodning til darajasi haqida ma'lumot mavjud emas."
+    }
+  ]
+}

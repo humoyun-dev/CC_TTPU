@@ -77,6 +77,11 @@ export function Jobs() {
                     <span>GPA ≥ {j.min_gpa}</span>
                     {j.min_language_level && <span>{j.min_language_level}</span>}
                     {j.required_skills.length > 0 && <span>{j.required_skills.join(", ")}</span>}
+                    {!!j.preferred_skills?.length && (
+                      <span>
+                        {t("jobs.preferred")}: {j.preferred_skills.join(", ")}
+                      </span>
+                    )}
                   </p>
                 </div>
                 <div className="shrink-0 text-right">

@@ -26,10 +26,12 @@ from app.core import notifications, storage
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.core.i18n import t
-from app.models.enums import CEFR_RANK, CEFRLevel, DocStatus, DocType
+from app.models.enums import CEFR_RANK, CEFRLevel, DocStatus, DocType, SkillSource
 from app.models.document import StudentDocument
 from app.models.student import Student, StudentSkill
+from app.services import skill_catalog
 from app.services.lang_level import parse_cefr
+from app.services.skill_catalog import canonical, key
 from app.workers.celery_app import celery_app, run_async
 
 logger = logging.getLogger("ttpu.verify")
@@ -203,23 +205,37 @@ async def _analyze(doc: StudentDocument, student: Student, lang: str) -> _Outcom
         )
 
 
-def _apply_side_effects(student: Student, out: _Outcome) -> None:
-    existing = {s.skill_name.lower(): s for s in student.skills}
-    for name in out.new_skills:
-        if name.lower() not in existing:
-            skill = StudentSkill(skill_name=name[:100], proficiency_level="—", is_verified=False)
-            student.skills.append(skill)
-            existing[name.lower()] = skill
-    if out.verified_skill:
-        cur = existing.get(out.verified_skill.lower())
-        if cur is not None:
-            cur.is_verified = True
-        else:
-            student.skills.append(
-                StudentSkill(
-                    skill_name=out.verified_skill, proficiency_level="—", is_verified=True
-                )
+def _apply_side_effects(
+    student: Student, out: _Outcome, *, document_id=None, amap: dict | None = None
+) -> None:
+    """Tasdiqlangan hujjatdan ko'nikma / til darajasi (3-bosqich: manba + dalil).
+
+    Nomlar katalog orqali kanonik shaklga keltiriladi (`amap`), aks holda
+    CV'dagi "python3" talabaning "Python" ko'nikmasi bilan birlashmasdi.
+    CV'dan kelgan ko'nikma `source=CV` — talaba uni ko'radi va noto'g'ri
+    o'qilgan bo'lsa o'chiradi. Sertifikatdan kelgani `CERTIFICATE` va
+    hujjatga bog'lanadi — izohli saralashda aynan shu DALIL ko'rsatiladi.
+    """
+    amap = amap or {}
+    existing = {key(s.skill_name): s for s in student.skills}
+    for raw in out.new_skills:
+        name = canonical(raw, amap)[:100]
+        if key(name) not in existing:
+            skill = StudentSkill(
+                skill_name=name, proficiency_level="—", is_verified=False,
+                source=SkillSource.CV.value,
             )
+            student.skills.append(skill)
+            existing[key(name)] = skill
+    if out.verified_skill:
+        name = canonical(out.verified_skill, amap)[:100]
+        cur = existing.get(key(name))
+        if cur is None:
+            cur = StudentSkill(skill_name=name, proficiency_level="—")
+            student.skills.append(cur)
+        cur.is_verified = True
+        cur.source = SkillSource.CERTIFICATE.value
+        cur.source_document_id = document_id
     if out.cefr:
         new_level = CEFRLevel(out.cefr)
         if student.language_level is None or CEFR_RANK[new_level] > CEFR_RANK[student.language_level]:
@@ -258,7 +274,9 @@ async def run_verification(document_id: str) -> dict:
         doc.ai_extracted_data = extracted
         doc.ai_confidence_score = out.confidence
         doc.ai_anomaly_detected = out.anomaly
-        _apply_side_effects(student, out)
+        _apply_side_effects(
+            student, out, document_id=doc.id, amap=await skill_catalog.alias_map(db)
+        )
         await db.commit()
 
         await notifications.notify_document_result(user, doc.doc_type, out.status, out.reason)

@@ -46,6 +46,7 @@ def _fake_student(i: int):
         graduation_year=2027,
         bio=None,
         skills=[],
+        projects=[],
     )
 
 
@@ -58,6 +59,7 @@ def _fake_job():
         min_gpa=2.0,
         min_language_level=None,
         required_skills=["Python"],
+        preferred_skills=[],
         description="tavsif",
     )
 

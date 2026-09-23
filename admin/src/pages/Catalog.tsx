@@ -15,6 +15,11 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input, Label } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
+/* Sinonimlar vergul bilan: "python3, py" -> ["python3", "py"]. Server ularni
+   kichik harfga keltiradi va takrorini olib tashlaydi. */
+const splitAliases = (text: string) =>
+  text.split(",").map((a) => a.trim()).filter(Boolean);
+
 const empty = (type: string): CatalogItemBody => ({
   type,
   code: "",
@@ -132,6 +137,17 @@ export function Catalog() {
               onChange={(e) => set({ name_en: e.target.value })}
             />
           </div>
+          {type === "SKILL" && (
+            <div className="col-span-full">
+              <Label>{t("catalog.aliases")}</Label>
+              <Input
+                value={(form.aliases ?? []).join(", ")}
+                placeholder="python3, py"
+                onChange={(e) => set({ aliases: splitAliases(e.target.value) })}
+              />
+              <p className="mt-1 text-xs text-muted-foreground">{t("catalog.aliasesHint")}</p>
+            </div>
+          )}
           <div className="flex items-end">
             <Button
               className="w-full"
@@ -168,6 +184,7 @@ function Row({ item, onChanged }: { item: CatalogItem; onChanged: () => void }) 
     name_ru: item.name_ru ?? "",
     name_en: item.name_en ?? "",
     sort_order: item.sort_order,
+    aliases: (item.aliases ?? []).join(", "),
   });
   const [err, setErr] = useState("");
 
@@ -193,6 +210,11 @@ function Row({ item, onChanged }: { item: CatalogItem; onChanged: () => void }) 
           <Badge className="ml-auto">#{item.sort_order}</Badge>
           {!item.is_active && <Badge>{t("catalog.inactive")}</Badge>}
         </div>
+        {item.type === "SKILL" && !!item.aliases?.length && (
+          <p className="text-xs text-muted-foreground">
+            {t("catalog.aliases")}: {item.aliases.join(", ")}
+          </p>
+        )}
 
         {editing && (
           <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
@@ -215,6 +237,14 @@ function Row({ item, onChanged }: { item: CatalogItem; onChanged: () => void }) 
                 setDraft({ ...draft, sort_order: Number(e.target.value) || 0 })
               }
             />
+            {item.type === "SKILL" && (
+              <Input
+                className="col-span-full"
+                placeholder={t("catalog.aliases")}
+                value={draft.aliases}
+                onChange={(e) => setDraft({ ...draft, aliases: e.target.value })}
+              />
+            )}
           </div>
         )}
 
@@ -232,6 +262,7 @@ function Row({ item, onChanged }: { item: CatalogItem; onChanged: () => void }) 
                     name_ru: draft.name_ru || null,
                     name_en: draft.name_en || null,
                     sort_order: draft.sort_order,
+                    ...(item.type === "SKILL" ? { aliases: splitAliases(draft.aliases) } : {}),
                   });
                   setEditing(false);
                 })}

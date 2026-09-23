@@ -634,6 +634,24 @@ qolib ketardi.
 | **IN** | Muddat — SANA; "bugun" Toshkent vaqti bo'yicha (`Asia/Tashkent`) | Server UTC'da: 00:00–05:00 orasida UTC sanasi kechagi kun bo'lib, muddati bugun bo'lgan qadam ish joyidan tushib qolardi |
 | **IO** | Kontakt o'chirilsa tarix QOLADI (`contact_id` ON DELETE SET NULL); muddat faqat keyingi qadam bilan (DB `CHECK` + 422) | Odam ishdan ketishi korxona bilan bo'lgan suhbatni o'chirmasligi kerak. Qadamsiz muddat ish joyida "nima qilish kerak" bo'sh qatorini chiqarardi |
 
+### 4.19. 12 haftalik reja 3-bosqichida qotirilgan (2026-09-24) — muhandislik profili va izohli saralash
+
+| Kod | Qaror | Sabab |
+|---|---|---|
+| **IP** | Ko'nikmalar katalogi — `catalog_items` ning `SKILL` turi + `aliases` (migratsiya 0019). Kanonik nom — inglizcha; katalogda yo'q nom RAD ETILMAYDI | "python3", "Python", "PYTHON" uch xil ko'nikma bo'lib saralashni buzardi. Katalog hech qachon to'liq bo'lmaydi — noyob ko'nikmani yozolmaslik undan yomon |
+| **IQ** | Afzal talab alohida ustunda (`jobs.preferred_skills`); majburiyda bor nom afzaldan olib tashlanadi | `required_skills` ma'nosi (MAJBURIY) o'zgarmaydi — mavjud vakansiyalar buzilmaydi. Bitta ko'nikma ikki marta sanalmasin |
+| **IR** | Izoh SAQLANMAYDI — har so'rovda JORIY profildan hisoblanadi; AI bahosi (ball, izoh) alohida va sanasi bilan | Talaba ertaga sertifikat tasdiqlatsa, xodim uni darhol ko'rishi kerak — saqlangan nusxa eskirib qolardi. Izoh AI chaqiruvisiz, deterministik |
+| **IS** | Holatlar: MET (dalil bor) / CLAIMED (aytilgan) / UNKNOWN (ma'lumot yo'q) / NOT_MET (ma'lum qiymat past). Ko'nikma uchun tizim HECH QACHON NOT_MET demaydi | Reja: "ma'lumot yo'qligi talabga mos emaslik bilan tenglashtirilmaydi". "Profilda yo'q" "bilmaydi" degani emas |
+| **IT** | Ball DALIL bo'yicha: MET 1.0, CLAIMED 0.5, UNKNOWN 0. Ma'lumotsiz nomzod chiqarilmaydi, lekin qayta normallashtirish (neytral) RAD ETILDI | Neytral qilinsa ma'lumot kiritmagan nomzod tasdiqlangan C1 egasidan YUQORI chiqardi — ma'lumot kiritmaslik foydali bo'lib qolardi. Ilgari CLAIMED ko'nikma 0 edi (CV'dagi ko'nikma e'tiborsiz) |
+| **IU** | Til darajasi NOMA'LUM nomzod SQL filtrdan chiqarilmaydi; ma'lum va PAST daraja — chiqariladi | Eski `IS NOT NULL` sharti sertifikatini hali yuklamagan kuchli nomzodni xodim ko'z o'ngidan jimgina yo'qotardi. Ma'lum past daraja — majburiy qoida (reja: "majburiy talablar qoidalar orqali") |
+| **IV** | Xodim tuzatishi — `assessment_overrides` (oxirgisi amalda, tarix o'chmaydi), sabab MAJBURIY, kalit joriy izohda bo'lishi shart. Umumiy xulosa (`verdict`) FAQAT xodimniki va `candidacy_status` ni o'zgartirmaydi | "AI mustaqil yakuniy rad javobi bermaydi". Xato kalitli tuzatish hech qayerda ko'rinmasdi. Sababsiz tuzatish tekshirib bo'lmaydigan yangi xulosa bo'lardi |
+| **IW** | Sertifikatning to'rt holati ALOHIDA: o'qildi / shubhali / xodim ko'rdi (`reviewed_at`) / manbadan tasdiqlandi (`source_verified_*`). Manbadan faqat TASDIQLANGAN sertifikat, `reference` majburiy | Bitta `status` AI o'qigani va rasmiy portalda tekshirilganini bir xil `AI_VERIFIED` qilardi. "Rad etilgan, lekin manbadan tasdiqlangan" ma'nosiz holat |
+| **IX** | Ko'nikma MANBASI (`SELF`/`CV`/`CERTIFICATE`/`STAFF`) va `source_document_id`; talaba o'z ko'nikmasini o'chiradi | CV'dan kelgan ko'nikmani talaba ajrata olmasdi — reja: "talaba noto'g'ri ajratilgan ma'lumotni tuzatishi mumkin". Sertifikat dalili izohda ko'rinadi |
+| **IY** | `student_languages` (qaror L) ISHLATILMAYDI; til dalili — `language_level` (faqat tasdiqlangan sertifikat yozadi) | Jadvalga hech qaysi kod yozmaydi. `language_level` ni talaba kiritmaydi — ma'lum daraja o'zi dalilli |
+| **IZ** | Loyiha profil matniga FAQAT loyiha bo'lsa qo'shiladi | "Loyihalar: —" hamma talabaning matn izini o'zgartirib, BARCHA vektorni bir tikda qayta so'ratardi (qaror HJ) |
+| **JA** | AI sifati: mutaxassis bergan ball ORALIG'I bilan o'lchanadi (`eval/shortlisting`). Prompt izi CI'da (`test_m37`), model — `ops/health` da. Hozirgi 6 namuna SINTETIK | Model `.env` da — CI uni bilmaydi. Oraliq, chunki ikki mutaxassis ham bitta raqam demaydi. Sintetik namunalar faqat mexanizmni tekshiradi — markaz mutaxassislari almashtirishi kerak |
+| **JB** | Pilot skripti 0017 oqimiga moslandi (pochtasiz ro'yxatdan o'tish, talaba `telegram_id` bo'yicha tozalanadi) | 0017 dan keyin pilot 1-qadamda 404 bilan to'xtardi va tozalash pochtasiz talabani qoldirib ketardi — qabul sinovi ishlamay qolgan edi |
+
 ---
 
 ---

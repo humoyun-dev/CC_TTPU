@@ -140,7 +140,7 @@ async def _tick_once() -> dict:
         "profile_embedding",
         done,
         deadline,
-        options=(selectinload(Student.skills),),
+        options=(selectinload(Student.skills), selectinload(Student.projects)),
     )
     # Vakansiya matni FAQAT o'z ustunlaridan quriladi (`required_skills` —
     # massiv ustun, munosabat emas), shuning uchun eager yuklama kerak emas.

@@ -20,6 +20,28 @@ class SkillOut(ORMModel):
     skill_name: str
     proficiency_level: str
     is_verified: bool
+    # Qayerdan kelgan (3-bosqich): SELF / CV / CERTIFICATE / STAFF. CV'dan
+    # kelganini talaba ko'radi va noto'g'ri o'qilgan bo'lsa o'chiradi.
+    source: str = "SELF"
+    source_document_id: uuid.UUID | None = None
+    created_at: datetime
+
+
+class ProjectIn(BaseModel):
+    """Loyiha — ko'nikmaning dalili (3-bosqich)."""
+
+    title: str = Field(min_length=1, max_length=255)
+    description: str | None = Field(default=None, max_length=4000)
+    url: str | None = Field(default=None, max_length=500)
+    skills: list[str] = Field(default_factory=list, max_length=30)
+
+
+class ProjectOut(ORMModel):
+    id: uuid.UUID
+    title: str
+    description: str | None = None
+    url: str | None = None
+    skills: list[str] = []
     created_at: datetime
 
 
@@ -89,6 +111,7 @@ class StudentOut(TimestampedOut):
     language_level: CEFRLevel | None = None
     bio: str | None = None
     skills: list[SkillOut] = []
+    projects: list[ProjectOut] = []
 
 
 class StudentPublicCard(ORMModel):

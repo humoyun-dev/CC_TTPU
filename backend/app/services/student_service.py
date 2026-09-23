@@ -22,13 +22,14 @@ from app.models.enums import (
     CatalogItemType,
     DataSource,
     NotificationChannel,
+    SkillSource,
     SurveySource,
 )
-from app.models.student import Student, StudentSkill
+from app.models.student import Student, StudentProject, StudentSkill
 from app.models.user import User
-from app.schemas.student import SkillIn, StudentOnboarding, StudentProfileUpdate
+from app.schemas.student import ProjectIn, SkillIn, StudentOnboarding, StudentProfileUpdate
 from app.schemas.survey import SurveyIn
-from app.services import outbox_service, registry_service, survey_service
+from app.services import outbox_service, registry_service, skill_catalog, survey_service
 
 logger = logging.getLogger("ttpu.student")
 
@@ -56,13 +57,26 @@ def _profile_text(student: Student, program_name: str) -> str:
     yangi vektorlar bir indeksda aralashib ball jimgina siljiydi.
     """
     skills = ", ".join(s.skill_name for s in student.skills) or "—"
+    # Loyihalar (3-bosqich): sarlavha va ko'nikmalar — semantik qidiruv
+    # uchun kuchli signal. Tavsif ATAYLAB yo'q: uzun erkin matn vektorni
+    # yo'nalish/ko'nikmadan ko'ra ko'proq tortib ketardi.
+    #
+    # Loyihasi YO'Q talabada qism umuman qo'shilmaydi: "Loyihalar: —"
+    # hamma talabaning matn izini (`embedding_hash`) o'zgartirib, bir tikda
+    # BARCHA vektorni qayta so'ratardi — bulutli AI'da bu to'g'ridan-to'g'ri
+    # pul (qaror HJ).
+    projects = "; ".join(
+        f"{p.title} ({', '.join(p.skills)})" if p.skills else p.title
+        for p in student.projects
+    )
     return (
         f"Yo'nalish: {program_name}. "
         f"GPA: {student.current_gpa}. Bitiruv yili: {student.graduation_year}. "
         f"Til darajasi: {student.language_level.value if student.language_level else '—'}. "
         f"Ko'nikmalar: {skills}. "
-        f"{student.bio or ''}".strip()
-    )
+        + (f"Loyihalar: {projects}. " if projects else "")
+        + f"{student.bio or ''}"
+    ).strip()
 
 
 async def _safe_embed(text: str) -> list[float] | None:
@@ -111,7 +125,11 @@ async def get_by_user(db: AsyncSession, user_id, *, required: bool = True) -> St
     student = (
         await db.execute(
             select(Student)
-            .options(selectinload(Student.skills), selectinload(Student.program))
+            .options(
+                selectinload(Student.skills),
+                selectinload(Student.program),
+                selectinload(Student.projects),
+            )
             .where(Student.user_id == user_id)
         )
     ).scalar_one_or_none()
@@ -301,17 +319,58 @@ async def update_profile(
 
 
 async def add_skill(db: AsyncSession, user: User, payload: SkillIn) -> Student:
+    """Ko'nikma — katalog orqali kanonik nomga ("python3" -> "Python")."""
     student = await get_by_user(db, user.id)
-    exists = any(s.skill_name.lower() == payload.skill_name.lower() for s in student.skills)
-    if exists:
+    name = skill_catalog.canonical(payload.skill_name, await skill_catalog.alias_map(db))
+    if any(skill_catalog.key(s.skill_name) == skill_catalog.key(name) for s in student.skills):
         raise HTTPException(status_code=409, detail="Bu ko'nikma allaqachon qo'shilgan")
     student.skills.append(
         StudentSkill(
-            skill_name=payload.skill_name,
+            skill_name=name[:100],
             proficiency_level=payload.proficiency_level,
             is_verified=False,
+            source=SkillSource.SELF.value,
         )
     )
+    await db.flush()
+    _refresh_embedding(student)
+    await db.flush()
+    return await get_by_user(db, user.id)
+
+
+async def delete_skill(db: AsyncSession, user: User, skill_id) -> Student:
+    """Talaba o'z ko'nikmasini o'chiradi — asosan CV noto'g'ri o'qiganini
+    tuzatish uchun (reja 3-bosqich: "talaba noto'g'ri ajratilgan ma'lumotni
+    tuzatishi mumkin"). Egalik tekshiriladi: faqat o'z profilidagi qator."""
+    student = await get_by_user(db, user.id)
+    skill = next((s for s in student.skills if s.id == skill_id), None)
+    if skill is None:
+        raise HTTPException(status_code=404, detail="Ko'nikma topilmadi")
+    student.skills.remove(skill)
+    await db.flush()
+    _refresh_embedding(student)
+    await db.flush()
+    return await get_by_user(db, user.id)
+
+
+async def add_project(db: AsyncSession, user: User, payload: ProjectIn) -> Student:
+    student = await get_by_user(db, user.id)
+    data = payload.model_dump()
+    data["skills"] = await skill_catalog.normalize(db, data["skills"])
+    data["title"] = data["title"].strip()
+    student.projects.append(StudentProject(**data))
+    await db.flush()
+    _refresh_embedding(student)
+    await db.flush()
+    return await get_by_user(db, user.id)
+
+
+async def delete_project(db: AsyncSession, user: User, project_id) -> Student:
+    student = await get_by_user(db, user.id)
+    project = next((p for p in student.projects if p.id == project_id), None)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Loyiha topilmadi")
+    student.projects.remove(project)
     await db.flush()
     _refresh_embedding(student)
     await db.flush()

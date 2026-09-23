@@ -215,6 +215,15 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ skill_name, proficiency_level }),
     }),
+  // CV noto'g'ri o'qigan ko'nikmani o'chirish (3-bosqich).
+  deleteSkill: (id: string) => req<Student>(`/students/me/skills/${id}`, { method: "DELETE" }),
+  // Loyiha — ko'nikmaning dalili. Server ko'nikma nomlarini katalog orqali
+  // bir xil shaklga keltiradi ("python3" -> Python).
+  addProject: (b: ProjectBody) =>
+    req<Student>("/students/me/projects", { method: "POST", body: JSON.stringify(b) }),
+  deleteProject: (id: string) =>
+    req<Student>(`/students/me/projects/${id}`, { method: "DELETE" }),
+  skillOptions: () => req<{ id: string; code: string; label: string }[]>("/catalog/SKILL/options"),
 
   // documents
   documents: () => req<Doc[]>("/documents"),
@@ -319,6 +328,21 @@ export type Skill = {
   skill_name: string;
   proficiency_level: string;
   is_verified: boolean;
+  // Qayerdan kelgan: SELF | CV | CERTIFICATE | STAFF (3-bosqich).
+  source?: string;
+};
+export type Project = {
+  id: string;
+  title: string;
+  description: string | null;
+  url: string | null;
+  skills: string[];
+};
+export type ProjectBody = {
+  title: string;
+  description?: string | null;
+  url?: string | null;
+  skills: string[];
 };
 export type Student = {
   student_id_number: string;
@@ -332,6 +356,7 @@ export type Student = {
   language_level: string | null;
   bio: string | null;
   skills: Skill[];
+  projects?: Project[];
 };
 export type Doc = {
   id: string;
@@ -353,6 +378,7 @@ export type Job = {
   min_gpa: number;
   min_language_level: string | null;
   required_skills: string[];
+  preferred_skills?: string[];
   description: string;
   // Shu talaba ariza berganmi (server hisoblaydi).
   applied: boolean;
