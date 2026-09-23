@@ -56,7 +56,7 @@
   "reg.ask_full_name": "Ism va familiyangiz:",
   "reg.name_two_parts": "Ism va familiyani birga yozing (masalan: Aziz Karimov).",
   "reg.ask_student_id": "Talaba ID raqamingiz:",
-  "reg.student_id_invalid": "Talaba ID raqamini to'g'ri kiriting.",
+  "reg.student_id_invalid": "Talaba ID'ni guvohnomadagidek, bo'shliqsiz kiriting (masalan: BA16008). Ism-familiya emas.",
   "reg.ask_program": "Yo'nalishingizni tanlang:",
   "reg.no_programs": "Yo'nalishlar ro'yxati hali to'ldirilmagan. Bandlik markaziga murojaat qiling.",
   "reg.ask_grad_year": "Bitiruv yilingiz (masalan 2027):",
