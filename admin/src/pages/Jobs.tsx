@@ -13,8 +13,24 @@ import {
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
-import { Input, Label, Select, Textarea } from "@/components/ui/input";
-import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Plus } from "lucide-react";
+import { Input, Label, Textarea } from "@/components/ui/input";
+import { SelectField } from "@/components/ui/select";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { toast } from "@/components/ui/sonner";
+
+/* Radix `Select` bo'sh satrni qiymat deb qabul qilmaydi. */
+const NONE = "__none__";
+import { Badge, Card, CardContent, Register, RegisterRow } from "@/components/ui/card";
 
 const empty: JobBody = {
   company_name: "",
@@ -35,6 +51,7 @@ const empty: JobBody = {
 
 export function Jobs() {
   const { t, i18n } = useTranslation();
+  const [formOpen, setFormOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState("");
   const [visFilter, setVisFilter] = useState("");
   const { data, loading, reload } = useApi(
@@ -69,9 +86,13 @@ export function Jobs() {
           .filter(Boolean),
       });
       setF({ ...empty, skillsText: "" });
+      setFormOpen(false);
       await reload();
+      toast.success(t("jobs.created"));
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : t("common.error"));
+      const m = e instanceof ApiError ? e.message : t("common.error");
+      setErr(m);
+      toast.error(m);
     }
   };
 
@@ -102,12 +123,21 @@ export function Jobs() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title={t("nav.jobs")} />
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("jobs.new")}</CardTitle>
-        </CardHeader>
-        <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <PageHeader
+        title={t("nav.jobs")}
+        actions={
+          <Dialog open={formOpen} onOpenChange={setFormOpen}>
+            <DialogTrigger asChild>
+              <Button>
+                <Plus />
+                {t("jobs.new")}
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="max-w-2xl">
+              <DialogHeader>
+                <DialogTitle>{t("jobs.new")}</DialogTitle>
+              </DialogHeader>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <Label>{t("jobs.company")}</Label>
             <Input value={f.company_name} onChange={(e) => set({ company_name: e.target.value })} />
@@ -118,50 +148,45 @@ export function Jobs() {
           </div>
           <div>
             <Label>{t("jobs.program")}</Label>
-            <Select
+            <SelectField
               value={f.target_program_id}
               disabled={programsLoading || !programs?.length}
-              onChange={(e) => set({ target_program_id: e.target.value })}
-            >
-              {!programs?.length && <option value="">{t("jobs.programEmpty")}</option>}
-              {programs?.map((pr) => (
-                <option key={pr.id} value={pr.id}>
-                  {pr.label}
-                </option>
-              ))}
-            </Select>
+              placeholder={programs?.length ? undefined : t("jobs.programEmpty")}
+              onValueChange={(v) => set({ target_program_id: v })}
+              options={(programs ?? []).map((pr) => ({ value: pr.id, label: pr.label }))}
+            />
           </div>
           <div>
             <Label>{t("jobs.company")}</Label>
-            <Select
-              value={f.company_id ?? ""}
-              onChange={(e) => {
-                const id = e.target.value || null;
+            <SelectField
+              value={f.company_id ?? NONE}
+              onValueChange={(v) => {
+                const id = v === NONE ? null : v;
                 const picked = companies?.find((c) => c.id === id);
                 // `company_name` ham yoziladi: u snapshot (korxona keyin qayta
                 // nomlansa, tarixda nima yozilgani ko'rinadi).
                 set({ company_id: id, company_name: picked?.name ?? f.company_name });
               }}
-            >
-              <option value="">{t("jobs.noCompany")}</option>
-              {companies?.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </Select>
+              options={[
+                { value: NONE, label: t("jobs.noCompany") },
+                ...(companies ?? []).map((c) => ({ value: c.id, label: c.name })),
+              ]}
+            />
           </div>
           <div>
             <Label>{t("jobs.visibility")}</Label>
-            <Select value={f.visibility} onChange={(e) => set({ visibility: e.target.value })}>
-              {VISIBILITIES.map((v) => (
-                <option key={v} value={v}>
-                  {t(`jobs.visibility_${v}`)}
-                </option>
-              ))}
-            </Select>
+            <SelectField
+              value={f.visibility}
+              onValueChange={(v) => set({ visibility: v })}
+              options={VISIBILITIES.map((v) => ({
+                value: v,
+                label: t(`jobs.visibility_${v}`),
+              }))}
+            />
             {f.visibility === "PRIVATE" && (
-              <p className="mt-1 text-xs text-warning">{t("jobs.privateHint")}</p>
+              <Alert variant="warning" className="mt-2">
+                <AlertDescription>{t("jobs.privateHint")}</AlertDescription>
+              </Alert>
             )}
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -195,16 +220,11 @@ export function Jobs() {
             </div>
             <div>
               <Label>{t("jobs.minLang")}</Label>
-              <Select
-                value={f.min_language_level ?? ""}
-                onChange={(e) => set({ min_language_level: e.target.value })}
-              >
-                {CEFR.map((c) => (
-                  <option key={c} value={c}>
-                    {c || "—"}
-                  </option>
-                ))}
-              </Select>
+              <SelectField
+                value={f.min_language_level || NONE}
+                onValueChange={(v) => set({ min_language_level: v === NONE ? "" : v })}
+                options={CEFR.map((c) => ({ value: c || NONE, label: c || "—" }))}
+              />
             </div>
           </div>
           <div className="col-span-2">
@@ -222,39 +242,48 @@ export function Jobs() {
               onChange={(e) => set({ description: e.target.value })}
             />
           </div>
-          {err && <p className="col-span-2 text-xs text-red-600">{err}</p>}
-          <Button className="col-span-2" onClick={create} disabled={!f.target_program_id}>
-            {t("jobs.create")}
-          </Button>
-        </CardContent>
-      </Card>
+              {err && (
+                <Alert variant="destructive" className="col-span-2">
+                  <AlertDescription>{err}</AlertDescription>
+                </Alert>
+              )}
+              </div>
+              <DialogFooter>
+                <DialogClose asChild>
+                  <Button variant="outline">{t("common.cancel")}</Button>
+                </DialogClose>
+                <Button onClick={create} disabled={!f.target_program_id}>
+                  {t("jobs.create")}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        }
+      />
 
-      <h2 className="pt-2 text-sm font-semibold uppercase tracking-wide text-muted">
-        {t("jobs.title")}
-      </h2>
       <Card>
         <CardContent className="grid grid-cols-3 items-end gap-3 pt-6">
           <div>
             <Label>{t("jobs.filterStatus")}</Label>
-            <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-              <option value="">{t("jobs.allStatuses")}</option>
-              {JOB_STATUSES.map((st) => (
-                <option key={st} value={st}>
-                  {st}
-                </option>
-              ))}
-            </Select>
+            <SelectField
+              value={statusFilter || NONE}
+              onValueChange={(v) => setStatusFilter(v === NONE ? "" : v)}
+              options={[
+                { value: NONE, label: t("jobs.allStatuses") },
+                ...JOB_STATUSES.map((st) => ({ value: st, label: t(`jobs.status_${st}`) })),
+              ]}
+            />
           </div>
           <div>
             <Label>{t("jobs.visibility")}</Label>
-            <Select value={visFilter} onChange={(e) => setVisFilter(e.target.value)}>
-              <option value="">{t("jobs.allVisibilities")}</option>
-              {VISIBILITIES.map((v) => (
-                <option key={v} value={v}>
-                  {t(`jobs.visibility_${v}`)}
-                </option>
-              ))}
-            </Select>
+            <SelectField
+              value={visFilter || NONE}
+              onValueChange={(v) => setVisFilter(v === NONE ? "" : v)}
+              options={[
+                { value: NONE, label: t("jobs.allVisibilities") },
+                ...VISIBILITIES.map((v) => ({ value: v, label: t(`jobs.visibility_${v}`) })),
+              ]}
+            />
           </div>
           <Button variant="outline" onClick={reload}>
             {t("common.refresh")}
@@ -262,52 +291,62 @@ export function Jobs() {
         </CardContent>
       </Card>
 
-      {loading && <p className="text-sm text-muted">{t("common.loading")}</p>}
-      {data?.map((j) => (
-        <Card key={j.id}>
-          <CardContent className="flex flex-wrap items-center gap-3 py-3">
-            <div className="flex-1">
-              <div className="font-medium">
-                {j.title} <span className="text-slate-400">— {j.company_name}</span>
+      {loading && <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}
+      {/* Registr: vakansiyalar solishtiriladi, shuning uchun qatorlar —
+          har biri alohida karta emas. */}
+      {data && data.length > 0 && (
+        <Register>
+          {data.map((j) => (
+            <RegisterRow key={j.id} className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold text-foreground">
+                  {j.title} <span className="font-normal text-muted-foreground">— {j.company_name}</span>
+                </div>
+                {/* Faktlar nuqta zanjiri emas, alohida ustunlar. */}
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                  <span>{catalogLabel(j.target_program, i18n.language)}</span>
+                  <span>GPA ≥ {j.min_gpa}</span>
+                  {j.min_language_level && <span>{j.min_language_level}</span>}
+                  {j.visibility === "PRIVATE" && (
+                    <Badge>{t("jobs.visibility_PRIVATE")}</Badge>
+                  )}
+                  {j.channel_message_id && <Badge variant="success">{t("jobs.posted")}</Badge>}
+                </div>
               </div>
-              <div className="text-xs text-slate-500">
-                {catalogLabel(j.target_program, i18n.language)} · GPA {j.min_gpa}
-                {j.visibility === "PRIVATE" && (
-                  <Badge className="ml-2">{t("jobs.visibility_PRIVATE")}</Badge>
-                )}
-                {j.min_language_level ? ` · ${j.min_language_level}` : ""}
-              </div>
-            </div>
-            <Badge variant={j.status === "ACTIVE" ? "green" : "default"}>{j.status}</Badge>
-            <Select
-              className="w-32"
-              value={j.status}
-              onChange={(e) => changeStatus(j.id, e.target.value)}
-            >
-              {JOB_STATUSES.map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </Select>
-            {/* Tugma FAQAT ommaviy + faol + joylanmagan vakansiyada.
-                Yopiq vakansiyada tugma YO'Q — xodim bosib 409 olmasin.
-                Baribir backend qayta tekshiradi (reja §7). */}
-            {j.visibility === "PUBLIC" && j.status === "ACTIVE" && !j.channel_message_id && (
-              <Button size="sm" variant="outline" onClick={() => publish(j.id)}>
-                {t("jobs.publish")}
-              </Button>
-            )}
-            {j.channel_message_id && <Badge variant="green">{t("jobs.posted")}</Badge>}
-            {rowErr[j.id] && (
-              <span className="w-full text-xs text-danger">{rowErr[j.id]}</span>
-            )}
-            <Link to={`/jobs/${j.id}/candidates`}>
-              <Button size="sm" variant="outline">
-                {t("jobs.candidates")}
-              </Button>
-            </Link>
-          </CardContent>
-        </Card>
-      ))}
+              {/* Holat nishoni OLIB TASHLANDI: yonidagi ro'yxat ayni
+                  holatni ham ko'rsatadi, ham o'zgartiradi — ikki marta
+                  aytish o'rinni egallaydi va qaysi biri haqiqat degan
+                  savol tug'diradi. */}
+              <SelectField
+                size="sm"
+                className="w-36"
+                value={j.status}
+                onValueChange={(v) => changeStatus(j.id, v)}
+                options={JOB_STATUSES.map((s) => ({
+                  value: s,
+                  label: t(`jobs.status_${s}`),
+                }))}
+              />
+              {/* Tugma FAQAT ommaviy + faol + joylanmagan vakansiyada.
+                  Yopiq vakansiyada tugma YO'Q — xodim bosib 409 olmasin.
+                  Baribir backend qayta tekshiradi (reja §7). */}
+              {j.visibility === "PUBLIC" && j.status === "ACTIVE" && !j.channel_message_id && (
+                <Button size="sm" variant="outline" onClick={() => publish(j.id)}>
+                  {t("jobs.publish")}
+                </Button>
+              )}
+              <Link to={`/jobs/${j.id}/candidates`}>
+                <Button size="sm" variant="outline">
+                  {t("jobs.candidates")}
+                </Button>
+              </Link>
+              {rowErr[j.id] && (
+                <span className="w-full text-xs text-destructive">{rowErr[j.id]}</span>
+              )}
+            </RegisterRow>
+          ))}
+        </Register>
+      )}
     </div>
   );
 }

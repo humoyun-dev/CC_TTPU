@@ -55,6 +55,11 @@ class Settings(BaseSettings):
     # Talaba self-registration faqat shu domendagi pochta bilan
     ALLOWED_EMAIL_DOMAIN: str = "turin.uz"
 
+    # Reestrda topilmagan talaba SHU manzilga kelib tasdiqlaydi. Sozlama,
+    # chunki xona ko'chadi — xabar matnini uch tilda qayta yozgandan ko'ra
+    # bitta `.env` qatorini o'zgartirish arzon.
+    REGISTRY_VERIFY_OFFICE: str = "Karyera markazi, 2-bino, 213-xona"
+
     # ── Parol autentifikatsiyasi ────────────────────────────────────────────
     PASSWORD_MIN_LENGTH: int = 8
     # Parolni brute-force qilishga qarshi. Qulf kaliti (identifikator + IP):
@@ -234,6 +239,19 @@ class Settings(BaseSettings):
     SHORTLIST_PREFILTER_MULTIPLIER: int = 3
     # Bir vaqtda ochiladigan score_candidate LLM chaqiruvlari
     SHORTLIST_LLM_CONCURRENCY: int = 5
+
+    # ── AI byudjeti ─────────────────────────────────────────────────────
+    # Kunlik chaqiruvlar chegarasi. AI uchun alohida server yo'q, ya'ni
+    # bulutli xizmat va har chaqiruv pul. Kod xatosi yoki qaytarilib
+    # turgan worker bir kechada oylik byudjetni yoqib yuborishi mumkin.
+    #
+    # Chegaradan oshganda tizim TO'XTAMAYDI, sifat pasayadi: embedding
+    # navbatda qoladi, saralash qoidalar bo'yicha ishlaydi. Byudjet
+    # tugaganda ishlamay qolgandan ko'ra sekinroq ishlagan yaxshi.
+    #
+    # 0 = cheksiz (development). Pilot uchun baho: 200 talaba + 20
+    # vakansiya + haftasiga 2 marta saralash ~ kuniga 300-400 chaqiruv.
+    AI_DAILY_CALL_LIMIT: int = 2000
 
     # Nomzodlar Dosyesi (PDF) QR-kodidagi verifikatsiya havolasi asosi
     DOSSIER_VERIFY_BASE_URL: str = "https://ttpu.uz/verify"

@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import pytest  # noqa: E402
 from sqlalchemy import select, text  # noqa: E402
 
-from _helpers import program_id  # noqa: E402
+from _helpers import program_id, verified  # noqa: E402
 from app.core import tokens  # noqa: E402
 from app.core.database import AsyncSessionLocal  # noqa: E402
 from app.models.application import Application  # noqa: E402
@@ -65,14 +65,14 @@ async def _world(tag: str, status: CandidacyStatus | None):
         su = User(corporate_email=f"m30.s.{tag}@turin.uz", email_verified=True)
         db.add_all([officer, su])
         await db.flush()
-        st = await student_service.onboard(
+        st = await verified(db, await student_service.onboard(
             db, su,
             StudentOnboarding(
                 student_id_number=f"M30{tag}", first_name="A", last_name="B",
                 program_id=await program_id(db), current_gpa=3.6,
                 graduation_year=2027, employment_status=EmploymentStatus.SEEKING,
             ),
-        )
+        ))
         co = Company(name=f"M30 korxona {tag}", created_by=officer.id)
         db.add(co)
         await db.flush()
@@ -115,6 +115,7 @@ async def _purge(tag: str) -> None:
             " corporate_email LIKE :u))",
             "DELETE FROM students WHERE user_id IN (SELECT id FROM users WHERE"
             " corporate_email LIKE :u)",
+            "DELETE FROM notification_outbox WHERE recipient_user_id IN (SELECT id FROM users WHERE corporate_email LIKE :u)",
             "DELETE FROM users WHERE corporate_email LIKE :u",
         ):
             await db.execute(text(q), {"p": f"%{tag}", "u": f"%{tag}@turin.uz"})

@@ -9,8 +9,17 @@ import {
   type RequestType,
 } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
+import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
-import { Input, Label, Select, Textarea } from "@/components/ui/input";
+import { Input, Label, Textarea } from "@/components/ui/input";
+import { SelectField } from "@/components/ui/select";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { toast } from "@/components/ui/sonner";
+
+/* Radix `Select` bo'sh satrni qiymat deb qabul qilmaydi ("tanlanmagan"
+   holati shu bilan belgilanadi), shuning uchun "yo'q" uchun alohida
+   belgi kerak. */
+const NONE = "__none__";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 /**
@@ -176,6 +185,7 @@ export function Requests() {
         loadedRef.current = { ...loadedRef.current, ...patch };
       }
       setSaved(true);
+      toast.success(t("requests.draftSaved"));
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : t("common.error"));
     } finally {
@@ -219,25 +229,27 @@ export function Requests() {
 
   return (
     <div className="space-y-4">
+      <PageHeader title={t("requests.newTitle")} />
       <Card>
         <CardHeader>
-          <CardTitle>{t("requests.newTitle")}</CardTitle>
+          <CardTitle>{t("requests.formTitle")}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           <div>
             <Label>{t("requests.type")}</Label>
-            <Select value={type} onChange={(e) => setType(e.target.value as RequestType)}>
-              {REQUEST_TYPES.map((v) => (
-                <option key={v} value={v}>
-                  {t(`requests.type_${v}`)}
-                </option>
-              ))}
-            </Select>
+            <SelectField
+              value={type}
+              onValueChange={(v) => setType(v as RequestType)}
+              options={REQUEST_TYPES.map((v) => ({
+                value: v,
+                label: t(`requests.type_${v}`),
+              }))}
+            />
           </div>
 
           {/* Botda boshlangan qoralama topilsa — talabaga aytamiz, aks holda
               u javoblari qayerdan kelganini tushunmasdi. */}
-          {fromDraft && <p className="text-xs text-muted">{t("requests.continued")}</p>}
+          {fromDraft && <p className="text-xs text-muted-foreground">{t("requests.continued")}</p>}
 
           <div>
             <Label>{t("requests.interests")}</Label>
@@ -250,28 +262,27 @@ export function Requests() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label>{t("requests.region")}</Label>
-              <Select
-                value={form.preferred_region_id}
-                onChange={(e) => set({ preferred_region_id: e.target.value })}
-              >
-                <option value="">—</option>
-                {regions?.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.label}
-                  </option>
-                ))}
-              </Select>
+              {/* Bo'sh qiymat Radix'da "" bo'la olmaydi (u "tanlanmagan"
+                  degani), shuning uchun ALOHIDA `NONE` belgisi. */}
+              <SelectField
+                value={form.preferred_region_id || NONE}
+                onValueChange={(v) => set({ preferred_region_id: v === NONE ? "" : v })}
+                options={[
+                  { value: NONE, label: "—" },
+                  ...(regions ?? []).map((r) => ({ value: r.id, label: r.label })),
+                ]}
+              />
             </div>
             <div>
               <Label>{t("requests.mode")}</Label>
-              <Select value={form.work_mode} onChange={(e) => set({ work_mode: e.target.value })}>
-                <option value="">—</option>
-                {WORK_MODES.map((m) => (
-                  <option key={m} value={m}>
-                    {t(`requests.mode_${m}`)}
-                  </option>
-                ))}
-              </Select>
+              <SelectField
+                value={form.work_mode || NONE}
+                onValueChange={(v) => set({ work_mode: v === NONE ? "" : v })}
+                options={[
+                  { value: NONE, label: "—" },
+                  ...WORK_MODES.map((m) => ({ value: m, label: t(`requests.mode_${m}`) })),
+                ]}
+              />
             </div>
           </div>
 
@@ -291,8 +302,18 @@ export function Requests() {
             <Textarea value={form.note} onChange={(e) => set({ note: e.target.value })} />
           </div>
 
-          {err && <p className="text-xs text-danger">{err}</p>}
-          {saved && <p className="text-xs text-muted">{t("requests.draftSaved")}</p>}
+          {err && (
+            <Alert variant="destructive">
+              <AlertDescription>{err}</AlertDescription>
+            </Alert>
+          )}
+          {/* Qoralama saqlangani — sahifada ham, TOAST bilan ham: forma
+              uzun, tugma esa pastda; tasdiq ko'rinmay qolmasin. */}
+          {saved && (
+            <Alert variant="success">
+              <AlertDescription>{t("requests.draftSaved")}</AlertDescription>
+            </Alert>
+          )}
           <div className="flex gap-2">
             <Button
               className="flex-1"
@@ -318,35 +339,35 @@ export function Requests() {
           <CardTitle>{t("requests.mineTitle")}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          {loading && <p className="text-sm text-muted">{t("common.loading")}</p>}
+          {loading && <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}
           {!loading && !rows?.length && (
-            <p className="text-sm text-muted">{t("requests.none")}</p>
+            <p className="text-sm text-muted-foreground">{t("requests.none")}</p>
           )}
           {rows?.map((r) => (
-            <div key={r.id} className="rounded-lg border border-line p-3">
+            <div key={r.id} className="rounded-lg border border-border p-3">
               <div className="flex items-center gap-2">
-                <span className="font-medium text-ink">{t(`requests.type_${r.type}`)}</span>
+                <span className="font-medium text-foreground">{t(`requests.type_${r.type}`)}</span>
                 {/* XOM ENUM EMAS: "ELIGIBLE_POOL" talabaga hech qanday
                     ma'no bermaydi. Applications.tsx da bu qoida bor edi,
                     shu ekranda esa tushib qolgan — brauzer sinovida
                     talabaga "SUBMITTED" deb ko'rindi. */}
                 <Badge className="ml-auto">{t(`request.status.${r.status}`)}</Badge>
               </div>
-              {r.interests && <p className="mt-1 text-sm text-muted">{r.interests}</p>}
+              {r.interests && <p className="mt-1 text-sm text-muted-foreground">{r.interests}</p>}
               {r.preferred_region && (
-                <p className="mt-1 text-xs text-muted">
+                <p className="mt-1 text-xs text-muted-foreground">
                   {catalogLabel(r.preferred_region, i18n.language)}
                 </p>
               )}
               {/* Xodimning TASHQI javobi. Ichki izohlar API javobida umuman
                   yo'q — backend alohida sxema ishlatadi. */}
               {r.staff_reply && (
-                <p className="mt-2 rounded bg-canvas p-2 text-sm text-ink">
+                <p className="mt-2 rounded bg-muted p-2 text-sm text-foreground">
                   💬 {r.staff_reply}
                 </p>
               )}
               {r.closure_reason && (
-                <p className="mt-1 text-xs text-muted">🔒 {r.closure_reason}</p>
+                <p className="mt-1 text-xs text-muted-foreground">🔒 {r.closure_reason}</p>
               )}
             </div>
           ))}

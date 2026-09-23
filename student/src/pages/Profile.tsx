@@ -3,7 +3,9 @@ import { useTranslation } from "react-i18next";
 import { api, ApiError, catalogLabel } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
+import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
+import { toast } from "@/components/ui/sonner";
 import { Input, Label } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -15,9 +17,14 @@ export function Profile() {
   const [level, setLevel] = useState("");
   const [tgLink, setTgLink] = useState("");
   const [tgErr, setTgErr] = useState("");
+  // Pochta — IXTIYORIY (0017). Ikki qadam: manzil -> pochtadagi kod.
+  const [email, setEmail] = useState("");
+  const [emailCode, setEmailCode] = useState("");
+  const [emailStep, setEmailStep] = useState<"idle" | "code">("idle");
+  const [emailErr, setEmailErr] = useState("");
 
-  if (loading) return <p className="p-6 text-sm text-slate-500">{t("common.loading")}</p>;
-  if (!p) return <p className="p-6 text-sm text-red-600">{t("common.error")}</p>;
+  if (loading) return <p className="p-6 text-sm text-muted-foreground">{t("common.loading")}</p>;
+  if (!p) return <p className="p-6 text-sm text-destructive">{t("common.error")}</p>;
 
   const addSkill = async () => {
     if (!name.trim()) return;
@@ -25,6 +32,9 @@ export function Profile() {
     setName("");
     setLevel("");
     await reload();
+    // Ko'nikma ro'yxat OXIRIGA qo'shiladi — ekranda ko'rinmay qolishi
+    // mumkin, shuning uchun tasdiq alohida aytiladi.
+    toast.success(t("profile.skillAdded"));
   };
 
   // Bir martalik deep-link. Parol Telegramga HECH QACHON yuborilmaydi —
@@ -49,26 +59,48 @@ export function Profile() {
     }
   };
 
+  const sendEmailCode = async () => {
+    setEmailErr("");
+    try {
+      await api.addEmail(email.trim());
+      setEmailStep("code");
+    } catch (e) {
+      setEmailErr(e instanceof ApiError ? e.message : t("common.error"));
+    }
+  };
+
+  const confirmEmail = async () => {
+    setEmailErr("");
+    try {
+      await api.confirmEmail(email.trim(), emailCode.trim());
+      setEmailStep("idle");
+      setEmail("");
+      setEmailCode("");
+      await refresh();
+      toast.success(t("profile.emailAdded"));
+    } catch (e) {
+      setEmailErr(e instanceof ApiError ? e.message : t("common.error"));
+    }
+  };
+
   return (
     <div className="space-y-4">
+      <PageHeader title={t("profile.title")} />
       <Card>
-        <CardHeader>
-          <CardTitle>{t("profile.title")}</CardTitle>
-        </CardHeader>
         <CardContent className="space-y-1 text-sm">
           <div className="font-medium">
             {p.first_name} {p.last_name}
           </div>
-          <div className="text-slate-500">
+          <div className="text-muted-foreground">
             {p.student_id_number} · {catalogLabel(p.program, i18n.language)}
           </div>
-          <div className="text-slate-500">
+          <div className="text-muted-foreground">
             GPA {p.current_gpa} · {p.graduation_year}
           </div>
-          <div className="text-slate-500">
+          <div className="text-muted-foreground">
             {t("profile.languageLevel")}: {p.language_level ?? "—"}
           </div>
-          {p.bio && <p className="pt-1 text-slate-700">{p.bio}</p>}
+          {p.bio && <p className="pt-1 text-foreground/80">{p.bio}</p>}
         </CardContent>
       </Card>
 
@@ -78,13 +110,13 @@ export function Profile() {
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
           {me?.telegram_id ? (
-            <p className="text-slate-600">
+            <p className="text-muted-foreground">
               {t("profile.telegramLinked")}{" "}
-              <span className="font-medium text-ink">#{me.telegram_id}</span>
+              <span className="font-medium text-foreground">#{me.telegram_id}</span>
             </p>
           ) : (
             <>
-              <p className="text-slate-600">{t("profile.telegramHint")}</p>
+              <p className="text-muted-foreground">{t("profile.telegramHint")}</p>
               <Button size="sm" onClick={linkTelegram}>
                 {t("profile.linkTelegram")}
               </Button>
@@ -100,9 +132,67 @@ export function Profile() {
                   </a>
                 </p>
               )}
-              {tgErr && <p className="text-xs text-red-600">{tgErr}</p>}
+              {tgErr && <p className="text-xs text-destructive">{tgErr}</p>}
             </>
           )}
+        </CardContent>
+      </Card>
+
+      {/* Pochta — IXTIYORIY zaxira kanal (0017). Ro'yxatdan o'tishda
+          so'ralmaydi; bu yerda qo'shilsa, Telegram yo'qolganda parolni
+          tiklash yo'li ochiq qoladi. */}
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("profile.email")}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2 text-sm">
+          {me?.corporate_email ? (
+            <p className="text-muted-foreground">
+              <span className="font-medium text-foreground">{me.corporate_email}</span>
+              {me.email_verified ? (
+                <Badge variant="success" className="ml-2">
+                  {t("profile.emailVerified")}
+                </Badge>
+              ) : null}
+            </p>
+          ) : emailStep === "idle" ? (
+            <>
+              <p className="text-muted-foreground">{t("profile.emailHint")}</p>
+              <div className="flex gap-2">
+                <Input
+                  value={email}
+                  placeholder="ism.familiya@turin.uz"
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+                <Button size="sm" onClick={sendEmailCode} disabled={!email.trim()}>
+                  {t("profile.emailSendCode")}
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="text-muted-foreground">{t("profile.emailCodeSent", { email })}</p>
+              <div className="flex gap-2">
+                <Input
+                  value={emailCode}
+                  inputMode="numeric"
+                  placeholder="000000"
+                  onChange={(e) => setEmailCode(e.target.value)}
+                />
+                <Button size="sm" onClick={confirmEmail} disabled={emailCode.trim().length !== 6}>
+                  {t("profile.emailConfirm")}
+                </Button>
+              </div>
+              <button
+                type="button"
+                className="text-xs text-muted-foreground hover:text-foreground"
+                onClick={() => setEmailStep("idle")}
+              >
+                ← {t("profile.emailChange")}
+              </button>
+            </>
+          )}
+          {emailErr && <p className="text-xs text-destructive">{emailErr}</p>}
         </CardContent>
       </Card>
 
@@ -112,9 +202,9 @@ export function Profile() {
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="flex flex-wrap gap-1.5">
-            {p.skills.length === 0 && <span className="text-xs text-slate-400">—</span>}
+            {p.skills.length === 0 && <span className="text-xs text-muted-foreground/70">—</span>}
             {p.skills.map((s) => (
-              <Badge key={s.id} variant={s.is_verified ? "green" : "default"}>
+              <Badge key={s.id} variant={s.is_verified ? "success" : "default"}>
                 {s.skill_name}
                 {s.is_verified ? ` — ${t("profile.verified")}` : ""}
               </Badge>

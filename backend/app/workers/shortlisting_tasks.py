@@ -13,6 +13,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 from collections.abc import Callable
 import logging
 from datetime import UTC, datetime
@@ -28,6 +30,7 @@ from app.ai_pipeline.pii_masker import (
 )
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
+from app.models.ai_cache import AIScoreCache
 from app.models.application import Application
 from app.models.enums import CEFR_RANK, CandidacyStatus, JobStatus
 from app.models.job import Job
@@ -145,23 +148,52 @@ def _job_context(job: Job, program_name: str) -> dict:
     )
 
 
+def _context_hash(job_ctx: dict, cand_ctx: dict) -> str:
+    """Baho bog'liq bo'lgan KONTEKSTNING barmoq izi.
+
+    Ikkala kontekst ham shu yerda — baho ularning JUFTLIGIGA tegishli.
+    Faqat vakansiyani izlash yetmaydi: talaba yangi ko'nikma qo'shsa baho
+    o'zgarishi kerak. Faqat nomzodni izlash ham yetmaydi: xodim
+    vakansiya talablarini tahrirlasa ham shunday.
+    """
+    blob = json.dumps([job_ctx, cand_ctx], sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(blob.encode()).hexdigest()
+
+
 async def _score_candidates(
     students: list[Student],
     job: Job,
     language: str,
     on_progress: Callable[[int, int], None] | None = None,
+    cached: dict | None = None,
 ):
     """[(student, semantic|None, reasoning|None)] — bounded concurrency.
 
     `on_progress(done, total)` HAR nomzod tugaganda chaqiriladi (bo'lsa).
-    VAQT AYNAN SHU YERDA ketadi — har nomzod uchun bitta LLM chaqirig'i —
-    shuning uchun foiz ko'rsatkichi faqat shu joydan chiqishi mumkin.
+    VAQT VA PUL AYNAN SHU YERDA ketadi — har nomzod uchun bitta LLM
+    chaqirig'i — shuning uchun foiz ko'rsatkichi faqat shu joydan
+    chiqishi mumkin.
+
+    `cached` — `{student_id: (context_hash, score, reasoning)}`. Kontekst
+    izi MOS kelsa LLM'ga UMUMAN chiqilmaydi.
+
+    NEGA KESH: `top_n=10` va prefiltr ko'paytuvchisi 3 bo'lsa bitta
+    saralash 30 ta chaqiruv. Xodim vakansiyani bir oz tahrirlab qayta
+    ishga tushirsa yana 30 ta — garchi nomzodlarning KO'PCHILIGI uchun
+    kontekst o'zgarmagan bo'lsa ham. Bulutli xizmatda bu to'g'ridan-
+    to'g'ri pul.
     """
     provider = get_ai_provider()
+    cached = cached or {}
+    reused = 0
     job_ctx = _job_context(job, job.target_program.name_uz)
     sem = asyncio.Semaphore(settings.SHORTLIST_LLM_CONCURRENCY)
     total = len(students)
     done = 0
+
+    def nonlocal_reused() -> None:
+        nonlocal reused
+        reused += 1
 
     def _tick() -> None:
         nonlocal done
@@ -186,23 +218,38 @@ async def _score_candidates(
             },
             anon_token=build_anon_token(student.id),
         )
+        digest = _context_hash(job_ctx, cand_ctx)
+        hit = cached.get(student.id)
+        if hit is not None and hit[0] == digest and hit[1] is not None:
+            # Kontekst O'ZGARMAGAN — saqlangan baho AYNAN shu juftlik
+            # uchun olingan, qayta so'rash bir xil natijaga pul to'lash.
+            nonlocal_reused()
+            _tick()
+            return student, float(hit[1]), hit[2], digest
+
         async with sem:
             try:
                 r = await provider.score_candidate(
                     job_context=job_ctx, candidate_context=cand_ctx, language=language
                 )
-                return student, float(r.semantic_score), r.reasoning
+                return student, float(r.semantic_score), r.reasoning, digest
             except NotImplementedError:
                 raise
             except Exception as exc:  # noqa: BLE001 — bitta nomzod xatosi butun oqimni buzmasin
                 logger.warning("score_candidate xatosi (%s): %s", student.id, exc)
-                return student, None, None
+                return student, None, None, digest
             finally:
                 # XATO BO'LSA HAM sanaladi: aks holda foiz 100% ga hech
                 # qachon yetmasdi va xodim tugamagan deb o'ylardi.
                 _tick()
 
-    return await asyncio.gather(*[_one(s) for s in students])
+    rows = await asyncio.gather(*[_one(s) for s in students])
+    if reused:
+        logger.info(
+            "saralash: %s nomzod keshdan olindi (%s ta LLM chaqirig'i tejaldi)",
+            reused, reused,
+        )
+    return rows
 
 
 async def run_shortlist(
@@ -260,12 +307,31 @@ async def run_shortlist(
 
         limit = max(top_n, top_n * settings.SHORTLIST_PREFILTER_MULTIPLIER)
         candidates = await _filter_candidates(db, job, limit)
-        scored = await _score_candidates(candidates, job, language, on_progress)
+
+        # ALLAQACHON HISOBLANGAN baholar (migratsiya 0015).
+        #
+        # Kesh ALOHIDA jadvalda, `applications` da emas: o'lchov shuni
+        # talab qildi. Baho nomzodlik qatorida saqlansa u FAQAT top-N
+        # uchun yozilardi va prefiltrdan o'tgan qolgan nomzodlar har
+        # safar qayta baholanardi — 30 chaqiruvdan faqat 10 tasi
+        # tejalardi. Saralanmagan talabaga nomzodlik yaratish esa
+        # mumkin emas: bu biznes hodisasi, kesh emas.
+        prior = {
+            c.student_id: (c.context_hash, c.semantic_score, c.reasoning)
+            for c in (
+                await db.execute(
+                    select(AIScoreCache).where(AIScoreCache.job_id == job.id)
+                )
+            ).scalars()
+        }
+        scored = await _score_candidates(
+            candidates, job, language, on_progress, cached=prior
+        )
 
         req_skills = list(job.required_skills)
         rows = []
         skipped_no_ai = 0
-        for student, semantic, reasoning in scored:
+        for student, semantic, reasoning, ctx_hash in scored:
             if semantic is None:
                 skipped_no_ai += 1
             verified = {s.skill_name.lower() for s in student.skills if s.is_verified}
@@ -280,7 +346,32 @@ async def run_shortlist(
                 cefr_rank=cefr_rank,
                 job_requires_language=job.min_language_level is not None,
             )
-            rows.append((student, score, reasoning))
+            rows.append((student, score, reasoning, ctx_hash))
+
+        # Keshni YANGILAYMIZ — top-N emas, BARCHA baholanganlar uchun.
+        # Aks holda keyingi saralash o'sha nomzodlarni qayta to'lardi.
+        #
+        # AI javob BERMAGANLAR yozilmaydi: kesh ularni abadiy
+        # "hisoblangan" deb qoldirar va qayta urinish bo'lmasdi.
+        cache_rows = {c.student_id: c for c in (
+            await db.execute(select(AIScoreCache).where(AIScoreCache.job_id == job.id))
+        ).scalars()}
+        for student, semantic, reasoning, ctx_hash in scored:
+            if semantic is None:
+                continue
+            row = cache_rows.get(student.id)
+            if row is None:
+                db.add(
+                    AIScoreCache(
+                        job_id=job.id, student_id=student.id,
+                        context_hash=ctx_hash, semantic_score=semantic,
+                        reasoning=reasoning,
+                    )
+                )
+            else:
+                row.context_hash = ctx_hash
+                row.semantic_score = semantic
+                row.reasoning = reasoning
 
         rows.sort(key=lambda r: r[1], reverse=True)
         top = rows[:top_n]
@@ -295,7 +386,7 @@ async def run_shortlist(
         # `ai_shortlisted_at` + ball + izohni yozadi. Nomzodlik `INTERNAL` bo'lib
         # qoladi — ya'ni talabaga hech narsa aytilmaydi va korxona ko'rmaydi.
         now = datetime.now(UTC)
-        for student, score, reasoning in top:
+        for student, score, reasoning, _ctx in top:
             app = existing.get(student.id)
             if app is None:
                 db.add(

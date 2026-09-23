@@ -260,22 +260,30 @@ async def test_code_settings_are_independent_of_login_lockout() -> None:
 # ── 2-qadam: Telegram bog'lash invarianti ──────────────────────────────────
 
 @pytest.mark.asyncio
-async def test_binding_refuses_unverified_account() -> None:
-    """Tasdiqlanmagan pochtali qatorga Telegram BOG'LANMAYDI.
+async def test_link_endpoint_still_refuses_an_unconfirmed_account() -> None:
+    """MAVJUD hisobga Telegram bog'lash pochta tasdig'ini TALAB QILADI.
 
     Bog'langan `telegram_id` `POST /auth/telegram` da to'liq JWT beradi — ya'ni
-    bog'lash tasdiqlangan pochta o'rnini bosadigan huquq. Tasdiqlanmagan qatorga
-    bog'lash parol ham, pochta tasdig'i ham talab qilmaydigan kirish yo'lini
-    ochardi.
+    bog'lash tasdiqlangan pochta o'rnini bosadigan huquq. Tasdiqlanmagan
+    qatorga bog'lash parol ham, pochta tasdig'i ham talab qilmaydigan kirish
+    yo'lini ochardi.
+
+    0017 da shart `_bind_telegram` DAN endpointga ko'chdi: ro'yxatdan o'tish
+    yo'lida hisob AYNAN bog'lash bilan tug'iladi va u yerda isbot boshqa
+    (brauzerdagi bir martalik token + botdagi tasdiq). Shu sababli test
+    endpointni chaqiradi, ichki funksiyani emas — qo'riqchi qayerda turgani
+    muhim emas, U ISHLASHI muhim.
     """
     import uuid as _uuid
 
     from fastapi import HTTPException
     from sqlalchemy import text as _text
 
-    from app.api.v1.endpoints.auth import _bind_telegram
+    from app.api.v1.endpoints.auth import telegram_link_consume
+    from app.core import tokens as _tokens
     from app.core.database import AsyncSessionLocal
     from app.models.user import User
+    from app.schemas.auth import TelegramLinkConsumeIn
 
     tag = _uuid.uuid4().hex[:8]
     async with AsyncSessionLocal() as db:
@@ -285,52 +293,62 @@ async def test_binding_refuses_unverified_account() -> None:
         await db.commit()
         uid_nv, uid_ok = unverified.id, verified.id
 
-        try:
+    try:
+        async with AsyncSessionLocal() as db:
+            tok_nv = await _tokens.issue(
+                _tokens.PURPOSE_TELEGRAM_LINK, str(uid_nv), ttl_seconds=60
+            )
             with pytest.raises(HTTPException) as exc:
-                await _bind_telegram(db, unverified, 9_000_001)
-            assert exc.value.status_code == 403
-            await db.rollback()
-
-            # Tasdiqlangan qatorda esa ishlaydi
-            async with AsyncSessionLocal() as db2:
-                ok = (
-                    await db2.execute(
-                        _text("SELECT id FROM users WHERE id = :u"), {"u": uid_ok}
-                    )
-                ).scalar_one()
-                assert ok == uid_ok
-                user_ok = await db2.get(User, uid_ok)
-                await _bind_telegram(db2, user_ok, 9_000_002)
-                await db2.commit()
-                assert user_ok.telegram_id == 9_000_002
-        finally:
-            async with AsyncSessionLocal() as db3:
-                await db3.execute(
-                    _text("DELETE FROM users WHERE id = ANY(:ids)"),
-                    {"ids": [uid_nv, uid_ok]},
+                await telegram_link_consume(
+                    TelegramLinkConsumeIn(token=tok_nv, telegram_id=9_000_001),
+                    db, "127.0.0.1",
                 )
-                await db3.commit()
+            assert exc.value.status_code == 403
 
-
+        async with AsyncSessionLocal() as db2:
+            tok_ok = await _tokens.issue(
+                _tokens.PURPOSE_TELEGRAM_LINK, str(uid_ok), ttl_seconds=60
+            )
+            await telegram_link_consume(
+                TelegramLinkConsumeIn(token=tok_ok, telegram_id=9_000_002),
+                db2, "127.0.0.1",
+            )
+            await db2.commit()
+            assert (await db2.get(User, uid_ok)).telegram_id == 9_000_002
+    finally:
+        async with AsyncSessionLocal() as db3:
+            await db3.execute(
+                _text("DELETE FROM notification_outbox WHERE recipient_user_id IN (SELECT id FROM users WHERE id = ANY(:ids))"),
+                {"ids": [uid_nv, uid_ok]},
+            )
+            await db3.execute(
+                _text("DELETE FROM audit_log WHERE actor_id = ANY(:ids)"),
+                {"ids": [uid_nv, uid_ok]},
+            )
+            await db3.execute(
+                _text("DELETE FROM users WHERE id = ANY(:ids)"),
+                {"ids": [uid_nv, uid_ok]},
+            )
+            await db3.commit()
 @pytest.mark.asyncio
-async def test_telegram_login_requires_verified_email() -> None:
-    """`POST /auth/telegram` `email_verified` ni tekshiradi (`/login` kabi).
+async def test_telegram_login_requires_a_confirmed_identity() -> None:
+    """`POST /auth/telegram` shaxs TASDIG'INI tekshiradi (`/login` kabi).
 
-    Ilgari faqat `is_active` tekshirilardi. Bugungi kodda bog'lash faqat JWT
-    orqali bo'lgani uchun holat yuzaga kelmasdi, lekin bot orqali ro'yxatdan
-    o'tish ikkinchi bog'lash yo'lini qo'shadi — invariant bir xil bo'lishi kerak.
+    0017 dan keyin tasdiq ikki xil bo'lishi mumkin — tasdiqlangan pochta YOKI
+    bog'langan Telegram (`identity_confirmed`). Faqat `email_verified` ni
+    tekshirsak, botdan kelgan pochtasiz talaba O'Z hisobiga kira olmasdi;
+    umuman tekshirmasak esa tasdiqlanmagan qator ichkariga o'tib ketardi.
     """
     import inspect
 
     from app.api.v1.endpoints import auth as auth_mod
 
-    src = inspect.getsource(auth_mod.telegram_login)
-    assert "email_verified" in src, (
-        "/auth/telegram email_verified ni tekshirmayapti — bog'langan telegram_id "
-        "parolsiz va tasdiqsiz to'liq JWT berardi"
-    )
-
-
+    for fn in (auth_mod.telegram_login, auth_mod.login):
+        src = inspect.getsource(fn)
+        assert "identity_confirmed" in src, (
+            f"{fn.__name__} shaxs tasdig'ini tekshirmayapti — bog'langan "
+            "telegram_id yoki parol tasdiqsiz to'liq JWT berardi"
+        )
 # ── 3-qadam: bot orqali ro'yxatdan o'tish va parol o'rnatish (HTTP) ─────────
 #
 # Bu oqimlar xavfsizlik chegarasi, shuning uchun HTTP darajasida — endpoint
@@ -373,209 +391,185 @@ async def _purge_user(email: str) -> None:
                   " (SELECT id FROM users WHERE corporate_email = :e)"),
             {"e": email},
         )
+        await db.execute(_text("DELETE FROM notification_outbox WHERE recipient_user_id IN (SELECT id FROM users WHERE corporate_email = :e)"), {"e": email})
         await db.execute(_text("DELETE FROM users WHERE corporate_email = :e"), {"e": email})
         await db.commit()
 
 
 @pytest.mark.asyncio
-async def test_bot_register_gives_no_enumeration_oracle() -> None:
-    """Band va bo'sh pochta uchun javob BIR XIL (qaror N).
+async def test_bot_register_creates_a_passwordless_account_without_email() -> None:
+    """0017: botda hisob POCHTASIZ yaratiladi va `telegram_id` bilan bog'lanadi.
 
-    Farq qilsa, bot orqali istalgan pochtaning tizimda bor-yo'qligini bilish
-    mumkin bo'lardi.
+    Ilgari bu yerda pochtaga 6 xonali kod ketardi — uning YAGONA vazifasi
+    "bu odam TTPU'da" ni isbotlash edi, chunki talabalar reestri yo'q edi.
+    Reestr (0016) kelgach sabab tugadi, va pochta talabi pochtasi bo'lmagan
+    (yoki uni ishlatmaydigan) talabani tizimdan chiqarib tashlardi.
     """
     import uuid as _uuid
 
     from sqlalchemy import text as _text
 
     from app.core.database import AsyncSessionLocal
-    from app.models.user import User
 
-    tag = _uuid.uuid4().hex[:8]
-    free_email, taken_email = f"free.{tag}@turin.uz", f"taken.{tag}@turin.uz"
-    async with AsyncSessionLocal() as db:
-        db.add(User(corporate_email=taken_email, email_verified=True))
-        await db.commit()
-
-    try:
-        async with await _client() as c:
-            r_free = await c.post(
-                "/auth/bot/register/start",
-                json={"email": free_email, "telegram_id": 5001},
-                headers=_bot_headers(),
-            )
-            r_taken = await c.post(
-                "/auth/bot/register/start",
-                json={"email": taken_email, "telegram_id": 5002},
-                headers=_bot_headers(),
-            )
-        assert r_free.status_code == r_taken.status_code == 202
-        assert r_free.json() == r_taken.json(), "javoblar farq qildi — orakul"
-        # Band pochtaga kod YUBORILMAGAN
-        assert (
-            await tokens._client().get(
-                f"code:{tokens.PURPOSE_EMAIL_CODE}:{_subject(taken_email, 5002)}"
-            )
-            is None
-        )
-        # Bo'sh pochtaga yuborilgan
-        assert await _pending_code(free_email, 5001)
-    finally:
-        for s in (_subject(free_email, 5001), _subject(taken_email, 5002)):
-            await tokens.drop_code(tokens.PURPOSE_EMAIL_CODE, s)
-            await tokens._client().delete(f"code:issued:{tokens.PURPOSE_EMAIL_CODE}:{s}")
-        async with AsyncSessionLocal() as db:
-            await db.execute(
-                _text("DELETE FROM users WHERE corporate_email IN (:a, :b)"),
-                {"a": free_email, "b": taken_email},
-            )
-            await db.commit()
-
-
-@pytest.mark.asyncio
-async def test_bot_register_creates_passwordless_verified_student() -> None:
-    """Qarorlar C + D: telegram_id kod tasdiqlangandan KEYIN bog'lanadi,
-    parol esa umuman o'rnatilmaydi."""
-    import uuid as _uuid
-
-    tag = _uuid.uuid4().hex[:8]
-    email, tg = f"reg.{tag}@turin.uz", 5100
+    tg = 5_100_000 + int(_uuid.uuid4().int % 100_000)
     try:
         async with await _client() as c:
             r = await c.post(
-                "/auth/bot/register/start",
-                json={"email": email, "telegram_id": tg, "language": "UZ"},
+                "/auth/bot/register",
+                json={"telegram_id": tg, "language": "UZ"},
                 headers=_bot_headers(),
             )
-            assert r.status_code == 202
-            code = await _pending_code(email, tg)
-
-            # Xato kod -> 400, hisob YARATILMAYDI
-            bad = await c.post(
-                "/auth/bot/register/verify",
-                json={"email": email, "telegram_id": tg, "code": "000000"},
-                headers=_bot_headers(),
-            )
-            assert bad.status_code == 400
-
-            ok = await c.post(
-                "/auth/bot/register/verify",
-                json={"email": email, "telegram_id": tg, "code": code},
-                headers=_bot_headers(),
-            )
-        assert ok.status_code == 200, ok.text
-        body = ok.json()
+        assert r.status_code == 200, r.text
+        body = r.json()
         assert body["role"] == "STUDENT" and body["is_new_user"] is True
         assert body["access_token"]
-
-        from sqlalchemy import text as _text
-
-        from app.core.database import AsyncSessionLocal
 
         async with AsyncSessionLocal() as db:
             row = (
                 await db.execute(
                     _text(
-                        "SELECT email_verified, telegram_id, password_hash IS NULL"
-                        " FROM users WHERE corporate_email = :e"
+                        "SELECT corporate_email IS NULL, password_hash IS NULL,"
+                        " email_verified FROM users WHERE telegram_id = :t"
                     ),
-                    {"e": email},
+                    {"t": tg},
                 )
             ).one()
-        assert row == (True, tg, True), row  # tasdiqlangan, bog'langan, PAROLSIZ
-        # Kod commitdan keyin o'chirilgan
-        assert (
-            await tokens._client().get(
-                f"code:{tokens.PURPOSE_EMAIL_CODE}:{_subject(email, tg)}"
+        # pochtasiz, PAROLSIZ (qaror D), va `email_verified` FALSE —
+        # tasdiq pochtadan emas, Telegramdan keladi.
+        assert row == (True, True, False), row
+
+        # IDEMPOTENT: bot tarmoq xatosidan keyin qayta urinishi mumkin va
+        # ikkinchi hisob talabani o'z profilidan ajratib qo'yardi.
+        async with await _client() as c:
+            again = await c.post(
+                "/auth/bot/register",
+                json={"telegram_id": tg},
+                headers=_bot_headers(),
             )
-            is None
-        )
+        assert again.status_code == 200
+        async with AsyncSessionLocal() as db:
+            n = (
+                await db.execute(
+                    _text("SELECT count(*) FROM users WHERE telegram_id = :t"), {"t": tg}
+                )
+            ).scalar_one()
+        assert n == 1, "takroriy chaqiruv ikkinchi hisob yaratdi"
     finally:
-        await tokens.drop_code(tokens.PURPOSE_EMAIL_CODE, _subject(email, tg))
-        await tokens._client().delete(
-            f"code:issued:{tokens.PURPOSE_EMAIL_CODE}:{_subject(email, tg)}"
-        )
-        await _purge_user(email)
-
-
+        await _purge_by_telegram(tg)
 @pytest.mark.asyncio
-async def test_bot_registered_user_cannot_login_until_password_set() -> None:
-    """Qaror E: parolsiz hisob web'ga kira olmaydi va bu YAGONA o'rnatish yo'li.
+async def test_emailless_student_sets_a_web_password_from_the_bot() -> None:
+    """Pochtasiz talaba web'ga TALABA ID va parol bilan kiradi (0017).
 
-    `POST /auth/password` `current_password` talab qiladi va parolsiz hisobda
-    har doim 401 beradi — ya'ni bot orqali o'tgan talaba uchun boshqa yo'l yo'q.
+    `/auth/password/reset` POCHTA bilan ishlaydi — pochtasiz hisobda yozadigan
+    manzil yo'q, ya'ni u web'ga umuman kira olmasdi. `/auth/bot/password`
+    kaliti `telegram_id`: uni bot Telegram'dan oladi, foydalanuvchi yozmaydi.
+
+    Parol botda SO'RALMAYDI va YUBORILMAYDI (qaror D) — havola beriladi,
+    parolni talaba web'da o'zi qo'yadi.
     """
     import uuid as _uuid
 
+    from sqlalchemy import select
+
+    from app.core.database import AsyncSessionLocal
+    from app.models.enums import EmploymentStatus
+    from app.models.user import User
+    from app.schemas.student import StudentOnboarding
+    from app.services import student_service
+
+    from _helpers import program_id
+
     tag = _uuid.uuid4().hex[:8]
-    email, tg = f"pw.{tag}@turin.uz", 5200
+    tg = 5_200_000 + int(_uuid.uuid4().int % 100_000)
+    sid = f"M10{tag.upper()}"
     try:
         async with await _client() as c:
-            await c.post(
-                "/auth/bot/register/start",
-                json={"email": email, "telegram_id": tg},
+            r = await c.post(
+                "/auth/bot/register",
+                json={"telegram_id": tg, "language": "UZ"},
                 headers=_bot_headers(),
             )
-            code = await _pending_code(email, tg)
-            await c.post(
-                "/auth/bot/register/verify",
-                json={"email": email, "telegram_id": tg, "code": code},
-                headers=_bot_headers(),
-            )
+            assert r.status_code == 200, r.text
+
+            # Profil — LOGIN NOMI aynan shu yerda beriladi (talaba ID).
+            async with AsyncSessionLocal() as db:
+                user = (
+                    await db.execute(
+                        select(User).where(User.telegram_id == tg)
+                    )
+                ).scalar_one()
+                await student_service.onboard(
+                    db, user,
+                    StudentOnboarding(
+                        student_id_number=sid, first_name="A", last_name="B",
+                        program_id=await program_id(db), current_gpa=3.0,
+                        graduation_year=2029,
+                        employment_status=EmploymentStatus.SEEKING,
+                    ),
+                )
+                await db.commit()
+
+            # Parollar literal emas: GitGuardian test qiymatlarini sir deb belgilardi.
+            new_pw = f"t-{_uuid.uuid4().hex}"
 
             # Parolsiz kirish — 401
             no_pw = await c.post(
-                "/auth/login", json={"identifier": email, "password": "nimadir"}
+                "/auth/login", json={"identifier": sid, "password": _uuid.uuid4().hex}
             )
             assert no_pw.status_code == 401
 
-            # Tiklashni boshlaymiz — har doim 202
-            reset = await c.post("/auth/password/reset", json={"email": email})
-            assert reset.status_code == 202
-
-            tok = await _find_pw_token(email)
-            # Qaror Q: boshqa telegram_id tasdiqlay olmaydi
-            wrong = await c.post(
-                "/auth/password/confirm",
-                json={"token": tok, "telegram_id": tg + 1},
-                headers=_bot_headers(),
+            link = await c.post(
+                "/auth/bot/password", json={"telegram_id": tg}, headers=_bot_headers()
             )
-            assert wrong.status_code == 403
-
-            good = await c.post(
-                "/auth/password/confirm",
-                json={"token": tok, "telegram_id": tg},
-                headers=_bot_headers(),
-            )
-            assert good.status_code == 200
-            assert "set-password" in good.json()["detail"]
+            assert link.status_code == 200, link.text
+            token = link.json()["link"].rsplit("token=", 1)[1]
 
             done = await c.post(
                 "/auth/set-password",
-                json={"token": tok, "new_password": "yangi-parol-123"},
+                json={"token": token, "new_password": new_pw},
             )
-            assert done.status_code == 200
+            assert done.status_code == 200, done.text
 
-            # Token bir martalik
+            # Token BIR MARTALIK
             again = await c.post(
                 "/auth/set-password",
-                json={"token": tok, "new_password": "boshqa-parol-123"},
+                json={"token": token, "new_password": _uuid.uuid4().hex},
             )
             assert again.status_code == 400
 
-            # Endi kirish ishlaydi
+            # Endi TALABA ID bilan kirish ishlaydi — pochta umuman yo'q.
             ok = await c.post(
-                "/auth/login", json={"identifier": email, "password": "yangi-parol-123"}
+                "/auth/login", json={"identifier": sid, "password": new_pw}
             )
             assert ok.status_code == 200, ok.text
+            # Kichik harf bilan ham (identifikator normallashtiriladi).
+            lower = await c.post(
+                "/auth/login",
+                json={"identifier": sid.lower(), "password": new_pw},
+            )
+            assert lower.status_code == 200
     finally:
-        await tokens.drop_code(tokens.PURPOSE_EMAIL_CODE, _subject(email, tg))
-        await tokens._client().delete(
-            f"code:issued:{tokens.PURPOSE_EMAIL_CODE}:{_subject(email, tg)}"
-        )
-        await _purge_user(email)
+        await _purge_by_telegram(tg)
 
 
+async def _purge_by_telegram(tg: int) -> None:
+    """Shu Telegram hisobi bilan yaratilgan qatorlarni tozalaydi."""
+    from sqlalchemy import text as _text
+
+    from app.core.database import AsyncSessionLocal
+
+    async with AsyncSessionLocal() as db:
+        for q in (
+            "DELETE FROM employment_surveys WHERE student_id IN (SELECT id FROM"
+            " students WHERE user_id IN (SELECT id FROM users WHERE telegram_id = :t))",
+            "DELETE FROM notification_outbox WHERE recipient_user_id IN"
+            " (SELECT id FROM users WHERE telegram_id = :t)",
+            "DELETE FROM students WHERE user_id IN (SELECT id FROM users WHERE telegram_id = :t)",
+            "DELETE FROM audit_log WHERE actor_id IN (SELECT id FROM users WHERE telegram_id = :t)",
+            "DELETE FROM users WHERE telegram_id = :t",
+        ):
+            await db.execute(_text(q), {"t": tg})
+        await db.commit()
 async def _find_pw_token(email: str) -> str:
     """Redis'dan shu foydalanuvchining parol-o'rnatish tokenini topadi.
 
@@ -682,6 +676,7 @@ async def test_survey_is_append_only_and_idempotent() -> None:
                 _text("DELETE FROM employment_surveys WHERE student_id = :s"), {"s": sid}
             )
             await db.execute(_text("DELETE FROM students WHERE id = :s"), {"s": sid})
+            await db.execute(_text("DELETE FROM notification_outbox WHERE recipient_user_id IN (SELECT id FROM users WHERE id = :u)"), {"u": uid})
             await db.execute(_text("DELETE FROM users WHERE id = :u"), {"u": uid})
             await db.commit()
 
@@ -882,6 +877,7 @@ async def test_onboarding_creates_registration_survey() -> None:
                       " (SELECT id FROM students WHERE user_id = :u)"), {"u": uid}
             )
             await db.execute(_text("DELETE FROM students WHERE user_id = :u"), {"u": uid})
+            await db.execute(_text("DELETE FROM notification_outbox WHERE recipient_user_id IN (SELECT id FROM users WHERE id = :u)"), {"u": uid})
             await db.execute(_text("DELETE FROM users WHERE id = :u"), {"u": uid})
             await db.commit()
 

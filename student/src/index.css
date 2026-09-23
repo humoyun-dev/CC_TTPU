@@ -1,44 +1,180 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap");
+/* IBM Plex Sans — bitta oila, to'rt og'irlik.
+ *
+ * NEGA Inter EMAS: Inter har Tailwind shablonining standarti. Plex
+ * muhandislik korporatsiyasi uchun chizilgan — o'lchovli, biroz mexanik;
+ * politexnika universitetiga mos. Kirillchasi jiddiy ishlangan (ru lokali). */
+@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap");
 @import "tailwindcss";
+/* shadcn/ui ishlatadigan `animate-in` / `animate-out` yordamchilari.
+   Radix `data-[state]` atributlarini shular bilan bog'laymiz. */
+@import "tw-animate-css";
 
-@theme {
-  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+/*
+ * shadcn/ui token qatlami (Tailwind v4 uslubi), TTPU palitrasiga moslangan.
+ *
+ * Ikki qatlam ataylab: `:root` — SEMANTIK nomlar (`--primary`, `--border`),
+ * `@theme inline` esa ularni Tailwind sinflariga ulaydi (`bg-primary`,
+ * `border-border`). Komponent kodida faqat semantik nom ishlatiladi, ya'ni
+ * butun palitrani BITTA joydan o'zgartirish mumkin.
+ */
+:root {
+  --radius: 0.5rem;
 
-  /* Turin (TTPU) institutional blue — core = turin.uz #003576 */
-  --color-brand-50: #e7eef7;
-  --color-brand-100: #c4d7ea;
-  --color-brand-200: #93b3d5;
-  --color-brand-300: #5e8bbd;
-  --color-brand-400: #316aa6;
-  --color-brand-500: #12508f;
-  --color-brand-600: #003576;
-  --color-brand-700: #002c62;
-  --color-brand-800: #00224c;
-  --color-brand-900: #001835;
+  /* Ish yuzasi va matn. Fon biroz kulrang — oq kartalar undan ajralib
+     tursin; matn esa institutsional ko'kdan olingan, "deyarli qora" emas. */
+  --background: #eef1f4;
+  --foreground: #10202f;
+  --card: #ffffff;
+  --card-foreground: #10202f;
+  --popover: #ffffff;
+  --popover-foreground: #10202f;
 
-  /* Turin action accent — turin.uz #ff7c11 (links, key CTAs, chrome rule) */
-  --color-accent-400: #ff9540;
-  --color-accent-500: #ff7c11;
-  --color-accent-600: #e06806;
+  /* Asosiy — turin.uz ko'ki. Hokimiyat rangi: asosiy amal, faol element. */
+  --primary: #003576;
+  --primary-foreground: #ffffff;
 
-  --color-ink: #141b24;
-  --color-muted: #5b6b7f;
-  --color-line: #e3e8ef;
-  --color-surface: #ffffff;
-  --color-canvas: #f3f6fb;
+  --secondary: #e7ecf3;
+  --secondary-foreground: #002a5e;
+  --muted: #f1f4f7;
+  --muted-foreground: #5a6b80;
+  --accent: #e7ecf3;
+  --accent-foreground: #002a5e;
 
-  --radius-lg: 0.75rem;
-  --radius-xl: 1rem;
-  --shadow-card: 0 1px 2px 0 rgb(15 23 42 / 0.04), 0 1px 3px 0 rgb(15 23 42 / 0.08);
-  --shadow-pop: 0 10px 30px -12px rgb(15 23 42 / 0.25);
+  --destructive: #ab2318;
+  --destructive-foreground: #ffffff;
+  /* Ogohlantirish va muvaffaqiyat — xatodan ALOHIDA: "Telegramga
+     yetkazilmadi" xato emas, e'tibor talab qiladigan holat. */
+  --warning: #8a4b06;
+  --success: #0f6b4f;
+  /* Signal — TTPU to'q sarig'i. FAQAT "hozir amal qiling" uchun; bezak
+     sifatida ishlatilmaydi, aks holda ma'nosini yo'qotadi. */
+  --signal: #c2500a;
+  --signal-foreground: #ffffff;
+
+  --border: #d5dbe3;
+  --input: #c9d1db;
+  --ring: #003576;
+
+  /* Xodim konsolining to'q ustuni (admin). Talaba portalida yon ustun oq —
+     u `--card` dan foydalanadi. */
+  --sidebar: #00152f;
+  --sidebar-foreground: #c8d4e6;
+  --sidebar-primary: #003576;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #001f45;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #002a5e;
+  --sidebar-ring: #3f6ba4;
+
+  /* Institutsional ko'k pog'onalari — muhr, to'q panellar, diagrammalar. */
+  --brand-50: #eef2f8;
+  --brand-100: #d5e0ee;
+  --brand-200: #a9bfdb;
+  --brand-300: #7396c1;
+  --brand-400: #3f6ba4;
+  --brand-500: #1a4a87;
+  --brand-600: #003576;
+  --brand-700: #002a5e;
+  --brand-800: #001f45;
+  --brand-900: #00152f;
+}
+
+@theme inline {
+  --font-sans:
+    "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-warning: var(--warning);
+  --color-success: var(--success);
+  --color-signal: var(--signal);
+  --color-signal-foreground: var(--signal-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --color-brand-50: var(--brand-50);
+  --color-brand-100: var(--brand-100);
+  --color-brand-200: var(--brand-200);
+  --color-brand-300: var(--brand-300);
+  --color-brand-400: var(--brand-400);
+  --color-brand-500: var(--brand-500);
+  --color-brand-600: var(--brand-600);
+  --color-brand-700: var(--brand-700);
+  --color-brand-800: var(--brand-800);
+  --color-brand-900: var(--brand-900);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  /* Sahifa va ro'yxat elementlarining KIRISHI. Radix o'z komponentlarini
+     `data-[state]` bilan animatsiya qiladi; bu uchtasi esa marshrut
+     almashganda, qator chizilganda va shkala o'sganda ishlaydi. */
+  --animate-page-in: page-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-row-in: row-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-bar-grow: bar-grow 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Bosqich shkalasi — son bilan birga o'sadi. */
+@keyframes bar-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
 }
 
 @layer base {
-  /* Tailwind v4 defaults `border`/`divide` to currentColor — restore a sane line color globally. */
-  *,
-  ::before,
-  ::after {
-    border-color: var(--color-line);
+  * {
+    border-color: var(--color-border);
   }
 
   html {
@@ -48,28 +184,55 @@
   body {
     margin: 0;
     min-height: 100dvh;
-    background: var(--color-canvas);
-    color: var(--color-ink);
+    background: var(--color-background);
+    color: var(--color-foreground);
     font-family: var(--font-sans);
+    /* Raqamlar ustun bo'lib tizilsin: GPA, sana, son — bu ilovaning asosiy
+       mazmuni jadval ma'lumoti. */
+    font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
 
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.012em;
+  }
+
+  /* Klaviatura fokusi — butun ilovada BITTA ko'rsatkich. */
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
   ::selection {
-    background: var(--color-brand-200);
+    background: var(--brand-100);
   }
 }
 
-/* Slim, unobtrusive scrollbars */
+/* Tizim sozlamasi hurmat qilinadi: harakat o'chirilsa hech narsa
+   sakramaydi, lekin interfeys ishlashda davom etadi. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 * {
   scrollbar-width: thin;
-  scrollbar-color: #cbd5e1 transparent;
+  scrollbar-color: var(--color-border) transparent;
 }
 *::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
 }
 *::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: var(--color-border);
   border-radius: 9999px;
 }

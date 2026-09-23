@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import pytest  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
-from _helpers import program_id  # noqa: E402
+from _helpers import program_id, verified  # noqa: E402
 
 from app.core import tokens  # noqa: E402
 from app.core.database import AsyncSessionLocal  # noqa: E402
@@ -72,6 +72,7 @@ async def _purge(tag: str) -> None:
             " (SELECT id FROM users WHERE corporate_email LIKE :u))",
             "DELETE FROM students WHERE user_id IN"
             " (SELECT id FROM users WHERE corporate_email LIKE :u)",
+            "DELETE FROM notification_outbox WHERE recipient_user_id IN (SELECT id FROM users WHERE corporate_email LIKE :u)",
             "DELETE FROM users WHERE corporate_email LIKE :u",
         ):
             await db.execute(text(q), {"u": f"%{tag}@turin.uz", "p": f"M24 {tag}%"})
@@ -162,14 +163,14 @@ async def test_request_notification_has_no_raw_enum() -> None:
             u = User(corporate_email=f"m24.{tag}@turin.uz", email_verified=True)
             db.add(u)
             await db.flush()
-            st = await student_service.onboard(
+            st = await verified(db, await student_service.onboard(
                 db, u,
                 StudentOnboarding(
                     student_id_number=f"M24{tag}", first_name="A", last_name="B",
                     program_id=await program_id(db), current_gpa=3.0,
                     graduation_year=2027, employment_status=EmploymentStatus.SEEKING,
                 ),
-            )
+            ))
             await request_service.submit(
                 db, st,
                 RequestSubmitIn(type=RequestType.INTERNSHIP, interests="Dasturlash"),
@@ -184,6 +185,8 @@ async def test_request_notification_has_no_raw_enum() -> None:
                     text(
                         "SELECT template_key, payload FROM notification_outbox"
                         " WHERE recipient_user_id = :u"
+                        # Reestr xabari (0016) — boshqa oqim.
+                        " AND template_key <> 'notify.registry_unverified'"
                     ),
                     {"u": str(uid)},
                 )
@@ -223,14 +226,14 @@ async def test_job_feed_marks_applied() -> None:
         db.add_all([u1, u2])
         await db.flush()
         for i, u in enumerate((u1, u2)):
-            await student_service.onboard(
+            await verified(db, await student_service.onboard(
                 db, u,
                 StudentOnboarding(
                     student_id_number=f"M24{tag}{i}", first_name="A", last_name="B",
                     program_id=await program_id(db), current_gpa=3.0,
                     graduation_year=2027, employment_status=EmploymentStatus.SEEKING,
                 ),
-            )
+            ))
         job = Job(
             created_by=u1.id, company_name=f"M24 {tag}", title=f"Ish-{tag}",
             target_program_id=await program_id(db), description="tavsif",
@@ -290,14 +293,14 @@ async def test_peek_draft_does_not_create() -> None:
         u = User(corporate_email=f"m24.p.{tag}@turin.uz", email_verified=True)
         db.add(u)
         await db.flush()
-        st = await student_service.onboard(
+        st = await verified(db, await student_service.onboard(
             db, u,
             StudentOnboarding(
                 student_id_number=f"M24P{tag}", first_name="A", last_name="B",
                 program_id=await program_id(db), current_gpa=3.0,
                 graduation_year=2027, employment_status=EmploymentStatus.SEEKING,
             ),
-        )
+        ))
         await db.commit()
         tok = create_access_token(str(u.id), "STUDENT")
         sid = st.id

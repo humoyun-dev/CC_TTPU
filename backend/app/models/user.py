@@ -15,8 +15,13 @@ if TYPE_CHECKING:
 class User(UUIDMixin, TimestampMixin, Base):
     __tablename__ = "users"
 
-    corporate_email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
-    # Xodim/administrator login nomi (talabalarda odatda NULL — ular pochta bilan kiradi).
+    # IXTIYORIY (migratsiya 0017): botdan ro'yxatdan o'tgan talabada pochta
+    # YO'Q. Shaxsni Telegram tasdiqlaydi, pochta esa keyin profildan
+    # qo'shiladigan ZAXIRA kanal (parol tiklash).
+    corporate_email: Mapped[str | None] = mapped_column(String(255), unique=True)
+    # LOGIN NOMI. Xodimda — qo'lda berilgan nom; TALABADA — normallashtirilgan
+    # talaba ID (`u14088`), migratsiya 0017 dan keyin. Ya'ni web'ga kirish
+    # identifikatori shu ustunda va `classify_identifier` uni taniydi.
     username: Mapped[str | None] = mapped_column(String(50), unique=True)
     # Argon2id xesh. NULL = parol o'rnatilmagan -> KIRISH MUMKIN EMAS.
     password_hash: Mapped[str | None] = mapped_column(String(255))

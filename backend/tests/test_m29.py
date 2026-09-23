@@ -53,6 +53,7 @@ async def _purge(tag: str) -> None:
             " corporate_email LIKE :u))",
             "DELETE FROM students WHERE user_id IN (SELECT id FROM users WHERE"
             " corporate_email LIKE :u)",
+            "DELETE FROM notification_outbox WHERE recipient_user_id IN (SELECT id FROM users WHERE corporate_email LIKE :u)",
             "DELETE FROM users WHERE corporate_email LIKE :u",
         ):
             await db.execute(text(q), {"u": f"%{tag}@turin.uz"})

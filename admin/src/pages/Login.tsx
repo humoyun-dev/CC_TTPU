@@ -30,28 +30,45 @@ export function Login() {
   const canSubmit = identifier.trim().length > 0 && password.length > 0;
 
   return (
-    <div className="relative grid min-h-dvh place-items-center overflow-hidden bg-brand-900 px-4">
-      <div className="absolute inset-x-0 top-0 h-1 bg-accent-500" />
-      <div className="pointer-events-none absolute -top-40 left-1/2 h-[32rem] w-[32rem] -translate-x-1/2 rounded-full bg-brand-600/30 blur-3xl" />
-      <div className="absolute right-4 top-4">
-        <LangSwitcher />
-      </div>
+    /*
+     * Xodim kirishi — talaba portali bilan BIR XIL tuzilma, boshqa matn.
+     * Ikki ilova bitta muassasaning ikki eshigi; ular bir oilaga o'xshashi
+     * kerak, lekin xodim qayerga kirayotganini ham bilishi kerak.
+     */
+    <div className="grid min-h-dvh lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      {/* Muhr to'q fonda oq bosiladi — talaba portali bilan bir xil
+          kompozitsiya, boshqa matn. */}
+      <aside className="flex items-center bg-brand-900 px-6 py-10 text-white lg:px-12">
+        <div className="w-full max-w-[26rem]">
+          <img
+            src="/logo.png"
+            alt=""
+            aria-hidden="true"
+            className="h-16 w-16 object-contain lg:h-28 lg:w-28"
+            style={{ filter: "brightness(0) invert(1)" }}
+          />
+          {/* "TTPU" qisqartmasi olib tashlandi: muhrning o'zida ham, pastdagi
+              to'liq nomda ham u bor edi — uchinchi takror ortiqcha. */}
+          <p className="mt-5 text-sm leading-snug text-brand-200 lg:text-[15px]">
+            {t("login.institution")}
+          </p>
+          <hr className="my-5 border-0 border-t border-brand-700 lg:my-6" />
+          <p className="text-[26px] font-semibold leading-tight lg:text-[34px]">
+            {t("login.platform")}
+          </p>
+        </div>
+      </aside>
 
-      <div className="relative w-full max-w-sm">
-        <div className="mb-6 flex flex-col items-center gap-3 text-center">
-          <span className="grid h-16 w-16 place-items-center rounded-full bg-white p-2 shadow-[var(--shadow-pop)]">
-            <img src="/logo.png" alt="TTPU" className="h-full w-full object-contain" />
-          </span>
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight text-white">
-              {t("login.title")}
-            </h1>
-            <p className="mt-1 text-sm text-brand-200/70">TTPU · Boshqaruv paneli</p>
-          </div>
+      <main className="relative flex flex-col items-center justify-center px-4 py-10 sm:px-8">
+        <div className="absolute right-4 top-4 sm:right-8 sm:top-6">
+          <LangSwitcher />
         </div>
 
-        <div className="rounded-xl border border-line bg-surface p-6 shadow-[var(--shadow-pop)]">
-          <div className="space-y-4">
+        <div className="w-full max-w-sm">
+          <h1 className="border-b border-border pb-2.5 text-lg font-semibold text-foreground">
+            {t("login.title")}
+          </h1>
+          <div className="space-y-4 pt-5">
             <div>
               <Label>{t("login.identifier")}</Label>
               <Input
@@ -75,10 +92,10 @@ export function Login() {
             <Button className="w-full" size="lg" onClick={signIn} disabled={busy || !canSubmit}>
               {t("login.verify")}
             </Button>
-            {msg && <p className="text-center text-xs text-muted">{msg}</p>}
+            {msg && <p className="text-xs text-signal">{msg}</p>}
           </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

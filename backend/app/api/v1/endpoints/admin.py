@@ -385,6 +385,9 @@ async def search_students(
     min_gpa: Annotated[float | None, Query(ge=0, le=5)] = None,
     skill: Annotated[str | None, Query()] = None,
     verified_skills_only: Annotated[bool, Query()] = False,
+    registry_verified: Annotated[
+        bool | None, Query(description="universitet ro'yxatida tasdiqlanganmi")
+    ] = None,
 ) -> list[StudentSearchRow]:
     """Talaba qidiruvi — nomzodlar ro'yxatini yig'ish uchun (reja §8).
 
@@ -405,6 +408,7 @@ async def search_students(
         min_gpa=min_gpa,
         skill=skill,
         verified_skills_only=verified_skills_only,
+        registry_verified=registry_verified,
         limit=pg.limit,
         offset=pg.offset,
     )
@@ -420,6 +424,7 @@ async def search_students(
             language_level=s.language_level,
             verified_skills=[k.skill_name for k in s.skills if k.is_verified],
             unverified_skills=[k.skill_name for k in s.skills if not k.is_verified],
+            registry_verified=s.registry_matched_at is not None,
         )
         for s in rows
     ]

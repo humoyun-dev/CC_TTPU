@@ -2,13 +2,34 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, ApiError } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
+import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
-import { Label, Select } from "@/components/ui/input";
-import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { FileCheck2, Upload } from "lucide-react";
+import { Label } from "@/components/ui/input";
+import { SelectField } from "@/components/ui/select";
+import {
+  Badge,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Register,
+  RegisterRow,
+} from "@/components/ui/card";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Empty } from "@/components/ui/empty";
+import { Skeleton } from "@/components/ui/skeleton";
+import { toast } from "@/components/ui/sonner";
 
 const TYPES = ["LANGUAGE_CERTIFICATE", "ENGINEERING_CERTIFICATE", "RESUME_CV"];
 const badge = (s: string) =>
-  s === "AI_VERIFIED" ? "green" : s === "REJECTED" ? "red" : s === "NEEDS_REVIEW" ? "yellow" : "default";
+  s === "AI_VERIFIED"
+    ? "success"
+    : s === "REJECTED"
+      ? "destructive"
+      : s === "NEEDS_REVIEW"
+        ? "warning"
+        : "default";
 
 export function Documents() {
   const { t } = useTranslation();
@@ -27,8 +48,11 @@ export function Documents() {
       await api.uploadDocument(type, file);
       if (fileRef.current) fileRef.current.value = "";
       await reload();
+      toast.success(t("documents.uploaded"));
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : t("common.error"));
+      const m = e instanceof ApiError ? e.message : t("common.error");
+      setErr(m);
+      toast.error(m);
     } finally {
       setBusy(false);
     }
@@ -36,6 +60,7 @@ export function Documents() {
 
   return (
     <div className="space-y-4">
+      <PageHeader title={t("documents.title")} />
       <Card>
         <CardHeader>
           <CardTitle>{t("documents.upload")}</CardTitle>
@@ -43,53 +68,61 @@ export function Documents() {
         <CardContent className="space-y-3">
           <div>
             <Label>{t("documents.type")}</Label>
-            <Select value={type} onChange={(e) => setType(e.target.value)}>
-              {TYPES.map((v) => (
-                <option key={v} value={v}>
-                  {t(`doctype.${v}`)}
-                </option>
-              ))}
-            </Select>
+            <SelectField
+              value={type}
+              onValueChange={setType}
+              options={TYPES.map((v) => ({ value: v, label: t(`doctype.${v}`) }))}
+            />
           </div>
           <input
             ref={fileRef}
             type="file"
             accept="image/*,application/pdf"
             capture="environment"
-            className="block w-full rounded-lg border border-dashed border-line bg-canvas p-3 text-sm text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-brand-600 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-white hover:file:bg-brand-700"
+            className="block w-full cursor-pointer rounded-md border border-dashed bg-muted/50 p-4 text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:bg-muted file:mr-3 file:rounded-md file:border-0 file:bg-primary file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-primary-foreground"
           />
-          {err && <p className="text-xs text-red-600">{err}</p>}
-          <Button size="sm" onClick={upload} disabled={busy}>
+          {err && (
+            <Alert variant="destructive">
+              <AlertDescription>{err}</AlertDescription>
+            </Alert>
+          )}
+          <Button onClick={upload} disabled={busy}>
+            <Upload />
             {t("documents.send")}
           </Button>
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("documents.title")}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2 text-sm">
-          {loading && <p className="text-slate-500">{t("common.loading")}</p>}
-          {!loading && (data?.length ?? 0) === 0 && (
-            <p className="text-slate-400">{t("documents.empty")}</p>
-          )}
-          {data?.map((d) => (
-            <div key={d.id} className="flex items-center justify-between border-b py-2 last:border-0">
-              <div>
-                <div>{t(`doctype.${d.doc_type}`)}</div>
+      {loading && <Skeleton className="h-24 w-full" />}
+      {!loading && (data?.length ?? 0) === 0 && (
+        <Empty
+          icon={<FileCheck2 />}
+          title={t("documents.empty")}
+          description={t("documents.emptyHint")}
+        />
+      )}
+      {data && data.length > 0 && (
+        <Register>
+          {data.map((d, i) => (
+            <RegisterRow
+              key={d.id}
+              index={i}
+              className="flex items-center justify-between gap-3 text-sm"
+            >
+              <div className="min-w-0">
+                <div className="font-medium">{t(`doctype.${d.doc_type}`)}</div>
                 {d.review_notes && (
-                  <div className="text-xs text-slate-500">{d.review_notes}</div>
+                  <div className="mt-0.5 text-xs text-muted-foreground">{d.review_notes}</div>
                 )}
               </div>
               {/* XOM ENUM EMAS: talaba "NEEDS_REVIEW" nimani anglatishini
                   bilmaydi. Applications.tsx da bu qoida bor, shu ekranda
                   tushib qolgan edi (brauzer sinovida aniqlandi). */}
               <Badge variant={badge(d.status)}>{t(`doc.status.${d.status}`)}</Badge>
-            </div>
+            </RegisterRow>
           ))}
-        </CardContent>
-      </Card>
+        </Register>
+      )}
     </div>
   );
 }

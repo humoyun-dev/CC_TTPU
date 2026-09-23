@@ -1,18 +1,20 @@
-import type { ReactNode } from "react";
-import { NavLink } from "react-router-dom";
+import { useState, type ReactNode } from "react";
+import { NavLink, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { LucideIcon } from "lucide-react";
 import {
   Activity,
   BarChart3,
-  ClipboardList,
-  Bell, BellRing,
+  Bell,
+  BellRing,
   Briefcase,
   Building2,
+  LayoutDashboard,
   GitBranch,
   Inbox,
   ListTree,
   LogOut,
+  Menu,
   ShieldCheck,
   Users,
 } from "lucide-react";
@@ -20,8 +22,26 @@ import { api } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
 import { LangSwitcher } from "@/components/LangSwitcher";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
+import { cn } from "@/lib/utils";
 
-export type NavItem = { to: string; label: string; icon: LucideIcon; perm: string };
+export type NavItem = {
+  to: string;
+  label: string;
+  icon: LucideIcon;
+  perm: string;
+  count?: number;
+};
 
 /**
  * Navigatsiya — har bandda kerakli RUXSAT yozilgan va ro'yxat shunga qarab
@@ -29,30 +49,24 @@ export type NavItem = { to: string; label: string; icon: LucideIcon; perm: strin
  *
  * `perm` qiymati o'sha sahifaning backend qo'riqchisidan olingan, taxmin
  * emas. Aks holda rahbar (`DEPARTMENT_HEAD`) menyuda "Vakansiyalar" ni
- * ko'rib, forma ochib, har saqlashda 403 olardi — `App.tsx` dagi izoh aynan
- * shu holatdan ogohlantiradi.
+ * ko'rib, forma ochib, har saqlashda 403 olardi.
  */
 export function useNavItems(): NavItem[] {
   const { t } = useTranslation();
   const { me } = useAuth();
-  // O'QILMAGANLAR SONI YORLIQDA. Nishon (badge) o'rniga yorliq matni:
-  // navigatsiya IKKI joyda renderlanadi (desktop rail + mobil panel), ya'ni
-  // nishon uchun ikki joyni o'zgartirish kerak bo'lardi. Yorliq esa shu
-  // yerda bir marta quriladi va ikkalasida ham ko'rinadi.
-  //
-  // Nega umuman kerak: Telegram bog'lamagan foydalanuvchi uchun ilova
-  // ichidagi ro'yxat YAGONA kanal. Sonsiz u yangi xabar borligini
-  // BILMAYDI va sahifani o'zi ochib ko'rishi kerak bo'lardi.
+  // O'qilmaganlar soni — yorliq matnida emas, alohida `count` maydonida
+  // (nishon `NavRow` ichida bir marta chiziladi).
   const { data: unread } = useApi(() => api.unreadCount(), []);
-  const notifLabel = unread?.unread
-    ? `${t("nav.notifications")} (${unread.unread})`
-    : t("nav.notifications");
   const items: NavItem[] = [
     // BIRINCHI: `home` shu ro'yxatning birinchi elementidan olinadi, ya'ni
-    // koordinator kirgach darhol "bugungi ish" ekranini ko'radi. Ilgari
-    // bosh sahifa "pipeline" edi — u holat ko'rinishi, VAZIFA ro'yxati emas.
+    // koordinator kirgach darhol "bugungi ish" ekranini ko'radi.
     // GET /admin/workbench -> REQUEST_REVIEW (arizalar navbati bilan bir xil)
-    { to: "/workbench", label: t("nav.workbench"), icon: ClipboardList, perm: "REQUEST_REVIEW" },
+    // BOSH SAHIFA — ruxsat TALAB QILMAYDI: panel ichidagi har bo'lim o'z
+    // ruxsatini alohida tekshiradi (navbat `REQUEST_REVIEW`, diagrammalar
+    // `REPORT_READ`, tizim holati `AUDIT_READ`). Ilgari bu band
+    // `REQUEST_REVIEW` ostida edi va rahbar bosh sahifani UMUMAN
+    // ko'rmasdi — garchi unga ko'rsatadigan ma'lumot bo'lsa ham.
+    { to: "/workbench", label: t("nav.dashboard"), icon: LayoutDashboard, perm: "" },
     // GET /admin/pipeline -> REPORT_READ
     { to: "/pipeline", label: t("nav.pipeline"), icon: GitBranch, perm: "REPORT_READ" },
     // GET /admin/jobs -> CANDIDATE_READ (yozish JOB_WRITE, forma ichida)
@@ -73,7 +87,13 @@ export function useNavItems(): NavItem[] {
     // Bildirishnomalar -> RUXSAT KERAK EMAS: har kim FAQAT o'zining
     // xabarini ko'radi (`recipient_user_id = user.id`). Ruxsat matritsasi
     // ROLLARGA tegishli, bu esa egalikка — shuning uchun `perm` bo'sh.
-    { to: "/notifications", label: notifLabel, icon: Bell, perm: "" },
+    {
+      to: "/notifications",
+      label: t("nav.notifications"),
+      icon: Bell,
+      perm: "",
+      count: unread?.unread,
+    },
     // Katalog -> CATALOG_WRITE (rahbar + texnik admin)
     { to: "/catalog", label: t("nav.catalog"), icon: ListTree, perm: "CATALOG_WRITE" },
   ];
@@ -88,109 +108,158 @@ export function useNavItems(): NavItem[] {
   return visible;
 }
 
+/** Muhr to'q fonda — oq doira ichida (belgi ko'k rangda chizilgan). */
 function Brand({ compact = false }: { compact?: boolean }) {
   return (
     <div className="flex items-center gap-2.5">
-      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white p-1 shadow-sm">
-        <img src="/logo-mark.png" alt="TTPU" className="h-full w-full object-contain" />
+      <span className="grid size-8 shrink-0 place-items-center rounded-full bg-white p-0.5">
+        <img src="/logo-mark.png" alt="TTPU" className="size-full object-contain" />
       </span>
       {!compact && (
-        <span className="flex flex-col leading-tight">
-          <span className="text-sm font-semibold tracking-tight text-white">TTPU</span>
-          <span className="text-[11px] text-brand-200/70">Boshqaruv paneli</span>
+        <span className="flex flex-col justify-center border-l border-sidebar-border pl-2.5 leading-tight">
+          <span className="text-[13px] font-semibold text-white">TTPU</span>
+          <span className="text-[11px] text-sidebar-foreground">Boshqaruv paneli</span>
         </span>
       )}
     </div>
   );
 }
 
-const linkBase =
-  "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors";
+/** Desktop ustuni va mobil panel uchun YAGONA navigatsiya qatori. */
+function NavRow({ item, onNavigate }: { item: NavItem; onNavigate?: () => void }) {
+  const { to, label, icon: Icon, count } = item;
+  return (
+    <NavLink
+      to={to}
+      onClick={onNavigate}
+      className={({ isActive }) =>
+        cn(
+          "group flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium transition-colors",
+          isActive
+            ? "bg-sidebar-primary text-sidebar-primary-foreground"
+            : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+        )
+      }
+    >
+      {({ isActive }) => (
+        <>
+          <Icon
+            className={cn(
+              "size-4 shrink-0 transition-transform duration-200",
+              !isActive && "group-hover:scale-110",
+            )}
+            strokeWidth={1.75}
+          />
+          <span className="truncate">{label}</span>
+          {count ? (
+            <Badge variant="signal" className="ml-auto tabular-nums">
+              {count}
+            </Badge>
+          ) : null}
+        </>
+      )}
+    </NavLink>
+  );
+}
+
+function AccountMenu({ email, onLogout }: { email?: string | null; onLogout: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          className="h-auto w-full justify-start gap-2 px-2 py-1.5 text-left font-normal text-sidebar-foreground hover:bg-sidebar-accent hover:text-white"
+        >
+          <span className="grid size-6 shrink-0 place-items-center rounded-full bg-sidebar-accent text-[11px] font-semibold text-white">
+            {(email ?? "?").slice(0, 1).toUpperCase()}
+          </span>
+          <span className="truncate text-[11px]">{email}</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-56">
+        <DropdownMenuLabel className="truncate">{email}</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem variant="destructive" onSelect={onLogout}>
+          <LogOut />
+          {t("nav.logout")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { me, logout } = useAuth();
   const items = useNavItems();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const { pathname } = useLocation();
 
   return (
-    <div className="min-h-dvh md:grid md:grid-cols-[15rem_1fr]">
-      {/* Desktop rail — dark console */}
-      <aside className="sticky top-0 hidden h-dvh flex-col border-t-[3px] border-t-accent-500 bg-brand-900 px-3 py-4 md:flex">
-        <div className="px-2 pb-4">
+    <div className="min-h-dvh md:grid md:grid-cols-[16rem_1fr]">
+      {/* Xodim konsoli — to'q ko'k ustun. Bu talaba portalidan AJRATADI:
+          xodim ikkala ilovani ham ochadi va qayerdaligini bilishi kerak. */}
+      <aside className="sticky top-0 hidden h-dvh flex-col border-r border-sidebar-border bg-sidebar px-2.5 py-3 md:flex">
+        <div className="border-b border-sidebar-border px-1 pb-3">
           <Brand />
         </div>
-        <nav className="flex flex-1 flex-col gap-1">
-          {items.map(({ to, label, icon: Icon }) => (
-            <NavLink
-              key={to}
-              to={to}
-              className={({ isActive }) =>
-                linkBase +
-                (isActive
-                  ? " bg-brand-600 text-white"
-                  : " text-brand-200/70 hover:bg-brand-800 hover:text-white")
-              }
-            >
-              <Icon className="h-4 w-4 shrink-0" strokeWidth={2} />
-              {label}
-            </NavLink>
+        <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto pt-3">
+          {items.map((item) => (
+            <NavRow key={item.to} item={item} />
           ))}
         </nav>
-        <div className="mt-3 space-y-3 border-t border-brand-800 pt-3">
-          <LangSwitcher />
-          <div className="flex items-center justify-between gap-2 px-1">
-            <span
-              className="truncate text-xs text-brand-200/70"
-              title={me?.corporate_email}
-            >
-              {me?.corporate_email}
-            </span>
-            <button
-              onClick={logout}
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-brand-200/70 hover:bg-brand-800 hover:text-white"
-              aria-label="logout"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
-          </div>
+        <div className="mt-3 space-y-2 border-t border-sidebar-border pt-3">
+          <LangSwitcher tone="dark" />
+          <AccountMenu email={me?.corporate_email} onLogout={logout} />
         </div>
       </aside>
 
-      {/* Mobile top bar */}
-      <div className="flex flex-col">
-        <header className="sticky top-0 z-20 border-t-[3px] border-t-accent-500 bg-brand-900 md:hidden">
-          <div className="flex h-14 items-center justify-between px-4">
-            <Brand compact />
-            <div className="flex items-center gap-2">
-              <LangSwitcher />
-              <button
-                onClick={logout}
-                className="grid h-8 w-8 place-items-center rounded-lg text-brand-200/70 hover:bg-brand-800"
-                aria-label="logout"
+      <div className="flex min-w-0 flex-col">
+        {/* Mobil sarlavha — o'n bir band gorizontal tasmaga sig'masdi. */}
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-2 bg-sidebar px-3 py-2 md:hidden">
+          <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+            <SheetTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="menu"
+                className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-white"
               >
-                <LogOut className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-          <nav className="flex gap-1 overflow-x-auto px-3 pb-2">
-            {items.map(({ to, label, icon: Icon }) => (
-              <NavLink
-                key={to}
-                to={to}
-                className={({ isActive }) =>
-                  "flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium " +
-                  (isActive
-                    ? "bg-brand-600 text-white"
-                    : "text-brand-200/70 hover:bg-brand-800")
-                }
-              >
-                <Icon className="h-3.5 w-3.5" />
-                {label}
-              </NavLink>
-            ))}
-          </nav>
+                <Menu />
+              </Button>
+            </SheetTrigger>
+            <SheetContent side="left" className="border-sidebar-border bg-sidebar p-0">
+              <div className="border-b border-sidebar-border p-4">
+                <Brand />
+              </div>
+              <nav className="flex flex-col gap-0.5 overflow-y-auto p-2">
+                {items.map((item) => (
+                  <NavRow
+                    key={`${item.to}-${pathname}`}
+                    item={item}
+                    onNavigate={() => setMenuOpen(false)}
+                  />
+                ))}
+              </nav>
+              <div className="mt-auto space-y-2 border-t border-sidebar-border p-3">
+                <LangSwitcher tone="dark" />
+                <AccountMenu email={me?.corporate_email} onLogout={logout} />
+              </div>
+            </SheetContent>
+          </Sheet>
+          <Brand compact />
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={logout}
+            aria-label="logout"
+            className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-white"
+          >
+            <LogOut />
+          </Button>
         </header>
 
-        <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 md:px-8 md:py-8">
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 md:px-8 md:py-7">
           {children}
         </main>
       </div>
@@ -198,6 +267,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
+/** Sahifa sarlavhasi — nom, tavsif va amallar, ostidan chiziq. */
 export function PageHeader({
   title,
   subtitle,
@@ -208,10 +278,12 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-ink">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
+    <div className="mb-5 flex flex-wrap items-end justify-between gap-x-4 gap-y-2 border-b pb-3">
+      <div className="min-w-0">
+        <h1 className="text-lg font-semibold">{title}</h1>
+        {subtitle && (
+          <p className="mt-0.5 max-w-[68ch] text-[13px] text-muted-foreground">{subtitle}</p>
+        )}
       </div>
       {actions}
     </div>

@@ -238,6 +238,7 @@ async def _purge(tag: str) -> None:
             " (SELECT id FROM students WHERE student_id_number LIKE :s)",
             "DELETE FROM students WHERE student_id_number LIKE :s",
             "DELETE FROM audit_log WHERE actor_email LIKE :u",
+            "DELETE FROM notification_outbox WHERE recipient_user_id IN (SELECT id FROM users WHERE corporate_email LIKE :u)",
             "DELETE FROM users WHERE corporate_email LIKE :u",
             "DELETE FROM companies WHERE name LIKE :p",
         ):
@@ -625,6 +626,7 @@ async def _purge_requests(tag: str) -> None:
             "DELETE FROM employment_surveys WHERE student_id IN"
             " (SELECT id FROM students WHERE student_id_number LIKE :s)",
             "DELETE FROM students WHERE student_id_number LIKE :s",
+            "DELETE FROM notification_outbox WHERE recipient_user_id IN (SELECT id FROM users WHERE corporate_email LIKE :u)",
             "DELETE FROM users WHERE corporate_email LIKE :u",
         ):
             await db.execute(text(stmt), {"s": f"%{tag}", "u": f"%{tag}@turin.uz"})

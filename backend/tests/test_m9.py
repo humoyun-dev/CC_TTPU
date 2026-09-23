@@ -371,6 +371,10 @@ async def test_migration_preserves_old_data() -> None:
                 text("DELETE FROM students WHERE id = ANY(:ids)"), {"ids": student_ids}
             )
             await c.execute(
+                text("DELETE FROM notification_outbox WHERE recipient_user_id IN (SELECT id FROM users WHERE corporate_email LIKE :p)"),
+                {"p": f"%{tag}@turin.uz"},
+            )
+            await c.execute(
                 text("DELETE FROM users WHERE corporate_email LIKE :p"),
                 {"p": f"%{tag}@turin.uz"},
             )
@@ -532,6 +536,7 @@ async def test_db_constraints_enforce_plan_rules() -> None:
                 text("DELETE FROM employment_requests WHERE student_id = :s"), {"s": sid}
             )
             await c.execute(text("DELETE FROM students WHERE id = :s"), {"s": sid})
+            await c.execute(text("DELETE FROM notification_outbox WHERE recipient_user_id IN (SELECT id FROM users WHERE id = :u)"), {"u": uid})
             await c.execute(text("DELETE FROM users WHERE id = :u"), {"u": uid})
     finally:
         await engine.dispose()
@@ -600,6 +605,7 @@ async def test_internal_candidacy_hidden_from_student() -> None:
             )
             await db.execute(text("DELETE FROM jobs WHERE id = :j"), {"j": job_id})
             await db.execute(text("DELETE FROM students WHERE id = :s"), {"s": student_id})
+            await db.execute(text("DELETE FROM notification_outbox WHERE recipient_user_id IN (SELECT id FROM users WHERE id = :u)"), {"u": user_id})
             await db.execute(text("DELETE FROM users WHERE id = :u"), {"u": user_id})
             await db.commit()
 
@@ -639,6 +645,7 @@ async def test_private_job_hidden_from_student_feed() -> None:
             await db.execute(
                 text("DELETE FROM jobs WHERE id = ANY(:ids)"), {"ids": job_ids}
             )
+            await db.execute(text("DELETE FROM notification_outbox WHERE recipient_user_id IN (SELECT id FROM users WHERE id = :u)"), {"u": user_id})
             await db.execute(text("DELETE FROM users WHERE id = :u"), {"u": user_id})
             await db.commit()
 
@@ -780,6 +787,7 @@ async def test_catalog_row_in_use_cannot_be_deleted() -> None:
     finally:
         async with AsyncSessionLocal() as db:
             await db.execute(text("DELETE FROM students WHERE id = :s"), {"s": student_id})
+            await db.execute(text("DELETE FROM notification_outbox WHERE recipient_user_id IN (SELECT id FROM users WHERE id = :u)"), {"u": user_id})
             await db.execute(text("DELETE FROM users WHERE id = :u"), {"u": user_id})
             await db.execute(text("DELETE FROM catalog_items WHERE id = :i"), {"i": item_id})
             await db.commit()
@@ -855,6 +863,10 @@ async def test_candidate_row_carries_program_ref() -> None:
             )
             await db.execute(text("DELETE FROM jobs WHERE id = :j"), {"j": job_id})
             await db.execute(text("DELETE FROM students WHERE id = :s"), {"s": student_id})
+            await db.execute(
+                text("DELETE FROM notification_outbox WHERE recipient_user_id IN (SELECT id FROM users WHERE corporate_email LIKE :p)"),
+                {"p": f"cr%{tag}@turin.uz"},
+            )
             await db.execute(
                 text("DELETE FROM users WHERE corporate_email LIKE :p"),
                 {"p": f"cr%{tag}@turin.uz"},
@@ -939,6 +951,7 @@ async def test_student_can_fix_program_until_staff_verifies() -> None:
     finally:
         async with AsyncSessionLocal() as db:
             await db.execute(text("DELETE FROM students WHERE user_id = :u"), {"u": user_id})
+            await db.execute(text("DELETE FROM notification_outbox WHERE recipient_user_id IN (SELECT id FROM users WHERE id = :u)"), {"u": user_id})
             await db.execute(text("DELETE FROM users WHERE id = :u"), {"u": user_id})
             await db.commit()
 

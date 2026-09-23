@@ -30,7 +30,7 @@ import pytest  # noqa: E402
 from fastapi import HTTPException  # noqa: E402
 from sqlalchemy import select, text  # noqa: E402
 
-from _helpers import program_id  # noqa: E402
+from _helpers import program_id, verified  # noqa: E402
 from app.core import tokens  # noqa: E402
 from app.core.database import AsyncSessionLocal  # noqa: E402
 from app.models.enums import (  # noqa: E402
@@ -63,7 +63,7 @@ async def _make_student(db, tag: str, suffix: str = "") -> Student:
     user = User(corporate_email=f"m11.{suffix}{tag}@turin.uz", email_verified=True)
     db.add(user)
     await db.flush()
-    return await student_service.onboard(
+    return await verified(db, await student_service.onboard(
         db,
         user,
         StudentOnboarding(
@@ -75,7 +75,7 @@ async def _make_student(db, tag: str, suffix: str = "") -> Student:
             graduation_year=2027,
             employment_status=EmploymentStatus.SEEKING,
         ),
-    )
+    ))
 
 
 async def _make_officer(db, tag: str, role: UserRole = UserRole.PLACEMENT_OFFICER) -> User:
@@ -117,6 +117,7 @@ async def _purge(tag: str) -> None:
             "  (SELECT id FROM users WHERE corporate_email LIKE :p))",
             "DELETE FROM students WHERE user_id IN"
             " (SELECT id FROM users WHERE corporate_email LIKE :p)",
+            "DELETE FROM notification_outbox WHERE recipient_user_id IN (SELECT id FROM users WHERE corporate_email LIKE :p)",
             "DELETE FROM users WHERE corporate_email LIKE :p",
         ):
             await db.execute(text(stmt), {"p": f"%{tag}@turin.uz"})
@@ -268,11 +269,15 @@ async def test_double_submit_creates_one_request_and_one_outbox_row() -> None:
             ).scalar_one()
             assert n_req == 1, f"arizalar soni {n_req}"
 
+            # Ro'yxatdan o'tish paytidagi reestr xabari (0016) SANALMAYDI: u
+            # shu oqimga tegishli emas va sinov talabasi reestrda bo'lmagani
+            # uchun HAR testda chiqadi.
             outbox = list(
                 (
                     await db.execute(
                         select(NotificationOutbox).where(
-                            NotificationOutbox.recipient_user_id == user.id
+                            NotificationOutbox.recipient_user_id == user.id,
+                            NotificationOutbox.template_key != "notify.registry_unverified",
                         )
                     )
                 ).scalars()

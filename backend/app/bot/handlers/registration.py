@@ -1,20 +1,20 @@
 """Botda ro'yxatdan o'tish — bot asosiy kanal (qaror A).
 
-Oqim (spec §5):
-    til -> pochta -> pochtaga 6 xonali kod -> kod -> hisob yaratiladi
-    -> 7 majburiy savol -> profil yaratiladi -> asosiy menyu
+Oqim (0017 dan keyin):
+    til -> hisob YARATILADI -> 7 majburiy savol -> profil -> asosiy menyu
 
-QAROR C (tartib): `telegram_id` faqat kod tasdiqlangandan KEYIN bog'lanadi.
-Undan oldin bog'lasak, begona odam istalgan `@turin.uz` pochtani kiritib o'z
-Telegramini o'sha hisobga band qilib qo'yardi.
+POCHTA SO'RALMAYDI. Ilgari oqim `pochta -> 6 xonali kod` dan boshlanardi va
+kodning vazifasi bitta edi: "bu odam TTPU'da" ni isbotlash, chunki talabalar
+reestri yo'q edi. Migratsiya 0016 reestrni keltirdi, 0017 esa pochtani
+ixtiyoriy qildi — endi shaxsni `telegram_id` isbotlaydi (uni bot Telegram'dan
+oladi, foydalanuvchi yozmaydi). Pochtasi bo'lmagan yoki uni ishlatmaydigan
+talaba endi tizimdan tashqarida qolmaydi; xohlasa profil bo'limidan pochta
+qo'shadi va u parol tiklash zaxira kanali bo'ladi.
 
-QAROR D: parol SO'RALMAYDI — u Telegram chat tarixida qolib ketardi. Hisob
-parolsiz yaratiladi; web'ga kirish uchun talaba keyin
-`parolni tiklash -> botda tasdiqlash` orqali parol o'rnatadi.
-
-QAROR N: pochta band bo'lsa backend BIR XIL javob qaytaradi va kod yubormaydi.
-Bot ham hech qanday farq ko'rsatmasligi kerak — aks holda bu tizimda kimning
-hisobi borligini bilish uchun orakul bo'lib qolardi.
+QAROR D O'ZGARMADI: parol SO'RALMAYDI — u Telegram chat tarixida qolib
+ketardi. Hisob parolsiz yaratiladi; web'ga kirish uchun talaba
+`parolni tiklash -> botda tasdiqlash` orqali parol o'rnatadi, login esa
+uning TALABA ID si bo'ladi.
 
 Bu router dispetcherga BIRINCHI ulanadi (`bot_instance.build_dispatcher`):
 `auth.router` dagi `CommandStart()` har qanday `/start` ni o'ziga oladi, ya'ni
@@ -25,7 +25,7 @@ from __future__ import annotations
 import logging
 
 from aiogram import F, Router
-from aiogram.filters import Command, CommandStart
+from aiogram.filters import CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message, ReplyKeyboardRemove
@@ -54,15 +54,13 @@ _EMPLOYMENT = (
 class Reg(StatesGroup):
     """Ro'yxatdan o'tish bosqichlari.
 
-    1-4 (til, pochta, kod) FAQAT FSM'da yashaydi: hisob hali yo'q, ya'ni
-    serverda ularni saqlaydigan qator ham yo'q (`employment_surveys.student_id`
-    va `employment_requests.student_id` — NOT NULL). Shu sababli ular qisqa va
-    qayta so'rash arzon.
+    Til FAQAT FSM'da yashaydi: u so'ralganda hisob hali yo'q. Qolganlari
+    hisob yaratilgandan keyin to'ldiriladi, lekin ular ham FSM'da yig'iladi
+    va PROFIL oxirida bitta so'rov bilan yaratiladi — yarim to'ldirilgan
+    profil `employment_surveys.student_id` (NOT NULL) ni buzardi.
     """
 
     language = State()
-    email = State()
-    code = State()
     # ── Hisob yaratilgandan keyingi 7 majburiy savol (qarorlar J + M) ──
     full_name = State()
     student_id = State()
@@ -76,11 +74,6 @@ class Reg(StatesGroup):
 
 def _lang(data: dict) -> str:
     return data.get("language", "UZ")
-
-
-async def _ask_email(target: Message, lang: str, state: FSMContext) -> None:
-    await state.set_state(Reg.email)
-    await target.answer(tr("reg.ask_email", lang), reply_markup=_NO_KB)
 
 
 # ── Kirish nuqtasi ─────────────────────────────────────────────────────────
@@ -109,64 +102,34 @@ async def start(msg: Message, state: FSMContext) -> None:
 
     await state.clear()
     lang = me.get("language", "UZ")
-    await msg.answer(tr("reg.already", lang, email=me["corporate_email"]),
-                     reply_markup=MENU(lang))
+    email = me.get("corporate_email")
+    await msg.answer(
+        tr("reg.already", lang, email=email) if email
+        else tr("reg.already_no_email", lang),
+        reply_markup=MENU(lang),
+    )
 
 
 @router.callback_query(Reg.language, F.data.startswith("reg:lang:"))
 async def pick_language(cb: CallbackQuery, state: FSMContext) -> None:
+    """Til tanlandi -> hisob DARHOL yaratiladi (pochtasiz, 0017).
+
+    Hisob shu yerda yaratiladi, oxirida emas: keyingi savollarning hammasi
+    (yo'nalishlar ro'yxati ham) autentifikatsiyalangan chaqiruv talab qiladi.
+    Chaqiruv idempotent, ya'ni talaba `/start` ni qayta bossa ikkinchi hisob
+    paydo bo'lmaydi.
+    """
     lang = cb.data.rsplit(":", 1)[1]
     await state.update_data(language=lang)
     await cb.answer()
-    await _ask_email(cb.message, lang, state)
-
-
-@router.message(Reg.email, F.text)
-async def take_email(msg: Message, state: FSMContext) -> None:
-    lang = _lang(await state.get_data())
-    email = (msg.text or "").strip().lower()
     try:
-        await api.register_start(email, msg.from_user.id, lang)
+        await api.bot_register(cb.from_user.id, lang)
     except api.BackendError as exc:
-        # 400 = domen mos emas. Boshqa holatlarda backend BIR XIL 202 beradi,
-        # ya'ni bu yerda "band" degan tarmoq YO'Q (qaror N).
-        await msg.answer(exc.detail)
+        await cb.message.answer(exc.detail)
         return
-    await state.update_data(email=email)
-    await state.set_state(Reg.code)
-    await msg.answer(tr("reg.code_sent", lang, email=email))
-
-
-@router.message(Reg.code, Command("qayta"))
-async def resend_code(msg: Message, state: FSMContext) -> None:
-    data = await state.get_data()
-    lang = _lang(data)
-    try:
-        await api.register_start(data["email"], msg.from_user.id, lang)
-    except api.BackendError as exc:
-        await msg.answer(exc.detail)
-        return
-    await msg.answer(tr("reg.code_sent", lang, email=data["email"]))
-
-
-@router.message(Reg.code, F.text)
-async def take_code(msg: Message, state: FSMContext) -> None:
-    data = await state.get_data()
-    lang = _lang(data)
-    code = (msg.text or "").strip()
-    if not (len(code) == 6 and code.isdigit()):
-        await msg.answer(tr("reg.code_format", lang))
-        return
-    try:
-        await api.register_verify(data["email"], msg.from_user.id, code, lang)
-    except api.BackendError as exc:
-        await msg.answer(exc.detail)
-        return
-
-    # Hisob yaratildi va telegram_id bog'landi. Endi profil savollari.
     await state.set_state(Reg.full_name)
-    await msg.answer(tr("reg.account_ready", lang))
-    await msg.answer(tr("reg.ask_full_name", lang))
+    await cb.message.answer(tr("reg.account_ready", lang), reply_markup=_NO_KB)
+    await cb.message.answer(tr("reg.ask_full_name", lang))
 
 
 # ── 7 majburiy savol ───────────────────────────────────────────────────────

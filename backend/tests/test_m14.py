@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import pytest  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
-from _helpers import program_id  # noqa: E402
+from _helpers import program_id, verified  # noqa: E402
 from app.core import tokens  # noqa: E402
 from app.core.database import AsyncSessionLocal  # noqa: E402
 from app.models.application import Application  # noqa: E402
@@ -80,14 +80,14 @@ async def _build(db, *, two_jobs: bool = False, shared: bool = True) -> _World:
     db.add(w.company)
     await db.flush()
 
-    w.student = await student_service.onboard(
+    w.student = await verified(db, await student_service.onboard(
         db, w.student_user,
         StudentOnboarding(
             student_id_number=f"M14{w.tag}", first_name="Ali", last_name="Valiyev",
             program_id=await program_id(db), current_gpa=3.7, graduation_year=2027,
             employment_status=EmploymentStatus.SEEKING,
         ),
-    )
+    ))
     db.add(
         StudentSkill(
             student_id=w.student.id, skill_name="Python",
@@ -173,6 +173,7 @@ async def _purge(tag: str) -> None:
             " (SELECT id FROM students WHERE student_id_number LIKE :s)",
             "DELETE FROM students WHERE student_id_number LIKE :s",
             "DELETE FROM audit_log WHERE actor_email LIKE :u",
+            "DELETE FROM notification_outbox WHERE recipient_user_id IN (SELECT id FROM users WHERE corporate_email LIKE :u)",
             "DELETE FROM users WHERE corporate_email LIKE :u",
             "DELETE FROM companies WHERE name LIKE :c",
         ):
@@ -483,7 +484,10 @@ async def _outbox_rows(student_user_id) -> list[tuple[str, str]]:
             await db.execute(
                 text(
                     "SELECT template_key, dedup_key FROM notification_outbox"
-                    " WHERE recipient_user_id = :u ORDER BY created_at"
+                    " WHERE recipient_user_id = :u"
+                    # Reestr xabari (0016) shu oqimga tegishli emas.
+                    " AND template_key <> 'notify.registry_unverified'"
+                    " ORDER BY created_at"
                 ),
                 {"u": str(student_user_id)},
             )

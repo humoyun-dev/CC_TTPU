@@ -117,7 +117,7 @@ async def test_progress_counts_failed_candidates(monkeypatch) -> None:
         "uz",
         lambda d, tot: seen.append(d),
     )
-    assert [s for _, s, _ in out] == [None, None, None], "xato yutilmadi"
+    assert [s for _, s, _, _ in out] == [None, None, None], "xato yutilmadi"
     assert sorted(seen) == [1, 2, 3], "xato bergan nomzod sanalmadi"
 
 
@@ -393,6 +393,10 @@ async def test_status_endpoint_reports_percent() -> None:
     finally:
         celery_app.backend.forget(tid)
         async with AsyncSessionLocal() as db:
+            await db.execute(
+                text("DELETE FROM notification_outbox WHERE recipient_user_id IN (SELECT id FROM users WHERE corporate_email LIKE :u)"),
+                {"u": f"%{tag}@turin.uz"},
+            )
             await db.execute(
                 text("DELETE FROM users WHERE corporate_email LIKE :u"),
                 {"u": f"%{tag}@turin.uz"},

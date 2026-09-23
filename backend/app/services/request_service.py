@@ -42,7 +42,7 @@ from app.models.placement import EmploymentRequest
 from app.models.student import Student
 from app.models.user import User
 from app.schemas.request import RequestStaffReplyIn, RequestSubmitIn
-from app.services import outbox_service
+from app.services import outbox_service, registry_service
 
 logger = logging.getLogger("ttpu.request")
 
@@ -442,6 +442,10 @@ async def submit(
     # arizani "tahrirlab bo'lmaydi" deb 409 bilan rad etadi, ya'ni takroriy
     # yuborish xato bo'lib chiqardi. Tarmoq uzilib mijoz qayta yuborsa, talaba
     # arizasi O'TGAN bo'lsa ham xato ko'rardi — bu aynan idempotency yo'qligi.
+    # Tasdiqlanmagan talaba arizani YUBORMAYDI (0017). Qoralama esa ochiq
+    # qoladi: uni to'ldirish hech kimga zarar bermaydi va talaba tasdiqlangach
+    # darhol yuboradi.
+    await registry_service.require_verified(db, student, detail_key="registry.readonly_student")
     existing = await _find_open(db, student.id, payload.type)
     if existing is not None and existing.status is RequestStatus.SUBMITTED:
         logger.info("request: takroriy submit e'tiborsiz qoldirildi (%s)", existing.id)

@@ -2,9 +2,13 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, ApiError, catalogLabel } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
+import { Briefcase, Check } from "lucide-react";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge, Register, RegisterRow } from "@/components/ui/card";
+import { Empty } from "@/components/ui/empty";
+import { SkeletonRows } from "@/components/ui/skeleton";
+import { toast } from "@/components/ui/sonner";
 
 export function Jobs() {
   const { t, i18n } = useTranslation();
@@ -18,50 +22,81 @@ export function Jobs() {
     try {
       await api.apply(id);
       setApplied((p) => ({ ...p, [id]: "ok" }));
+      // Tasdiq TOAST bilan: qator o'zgaradi, lekin uzun ro'yxatda
+      // o'zgarish ko'zdan qochishi mumkin.
+      toast.success(t("jobs.appliedToast"));
     } catch (e) {
-      setApplied((p) => ({ ...p, [id]: e instanceof ApiError ? e.message : "error" }));
+      const m = e instanceof ApiError ? e.message : "error";
+      setApplied((p) => ({ ...p, [id]: m }));
+      toast.error(m);
     }
   };
 
   return (
     <div className="space-y-4">
-      <PageHeader title={t("jobs.title")} />
-      {loading && <p className="text-sm text-muted">{t("common.loading")}</p>}
+      {/* Son sarlavha chizig'ining o'ng uchida — so'zsiz: raqamning yonida
+          "ta" yozish uch tilda uch xil bo'ladi va hech narsa qo'shmaydi. */}
+      <PageHeader
+        title={t("jobs.title")}
+        actions={
+          data ? <span className="text-sm text-muted-foreground">{data.length}</span> : undefined
+        }
+      />
+      {loading && <SkeletonRows rows={4} />}
       {!loading && (data?.length ?? 0) === 0 && (
-        <p className="rounded-xl border border-dashed border-line bg-surface/50 p-8 text-center text-sm text-muted">
-          {t("jobs.empty")}
-        </p>
+        <Empty icon={<Briefcase />} title={t("jobs.empty")} description={t("jobs.emptyHint")} />
       )}
-      {data?.map((j) => (
-        <Card key={j.id}>
-          <CardHeader>
-            <CardTitle>{j.title}</CardTitle>
-            <p className="text-sm text-slate-500">
-              {j.company_name} · {catalogLabel(j.target_program, i18n.language)}
-            </p>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            <p className="text-sm text-slate-700">{j.description}</p>
-            <p className="text-xs text-slate-500">
-              {t("jobs.minGpa")}: {j.min_gpa}
-              {j.min_language_level ? ` · ${j.min_language_level}` : ""}
-              {j.required_skills.length ? ` · ${j.required_skills.join(", ")}` : ""}
-            </p>
-            <Button
-              size="sm"
-              disabled={j.applied || applied[j.id] === "ok"}
-              onClick={() => apply(j.id)}
-            >
-              {j.applied || applied[j.id] === "ok"
-                ? t("jobs.applied")
-                : t("jobs.apply")}
-            </Button>
-            {applied[j.id] && applied[j.id] !== "ok" && (
-              <span className="ml-2 text-xs text-red-600">{applied[j.id]}</span>
-            )}
-          </CardContent>
-        </Card>
-      ))}
+
+      {/* Registr: N ta suzuvchi karta emas, chiziq bilan ajratilgan qatorlar.
+          Talaba vakansiyalarni SOLISHTIRADI — qatorlar buni osonlashtiradi,
+          alohida kartalar esa har birini alohida "voqea" qilib ko'rsatadi. */}
+      {data && data.length > 0 && (
+        <Register>
+          {data.map((j, i) => {
+            const done = j.applied || applied[j.id] === "ok";
+            const error = applied[j.id] && applied[j.id] !== "ok" ? applied[j.id] : null;
+            return (
+              <RegisterRow
+                key={j.id}
+                index={i}
+                className="flex flex-wrap items-start gap-x-4 gap-y-2"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-foreground">{j.title}</p>
+                  <p className="mt-0.5 text-[13px] text-muted-foreground">
+                    {j.company_name} — {catalogLabel(j.target_program, i18n.language)}
+                  </p>
+                  {j.description && (
+                    <p className="mt-1.5 line-clamp-2 max-w-[68ch] text-[13px] text-foreground/80">
+                      {j.description}
+                    </p>
+                  )}
+                  {/* Talablar — spetsifikatsiya qatori: har fakt alohida,
+                      nuqtalar zanjiri emas. */}
+                  <p className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
+                    <span>GPA ≥ {j.min_gpa}</span>
+                    {j.min_language_level && <span>{j.min_language_level}</span>}
+                    {j.required_skills.length > 0 && <span>{j.required_skills.join(", ")}</span>}
+                  </p>
+                </div>
+                <div className="shrink-0 text-right">
+                  {done ? (
+                    <Badge variant="success">
+                      <Check />
+                      {t("jobs.applied")}
+                    </Badge>
+                  ) : (
+                    <Button size="sm" onClick={() => apply(j.id)}>
+                      {t("jobs.apply")}
+                    </Button>
+                  )}
+                  {error && <p className="mt-1 max-w-[20ch] text-xs text-destructive">{error}</p>}
+                </div>
+              </RegisterRow>
+            );
+          })}
+        </Register>
+      )}
     </div>
   );
 }

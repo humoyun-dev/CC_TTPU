@@ -1,0 +1,189 @@
+"""Talabalar reestri — izlash va normallashtirish (migratsiya 0016).
+
+Reestr universitet ro'yxatining nusxasi. Bu yerda BITTA savol hal
+qilinadi: "ro'yxatdan o'tayotgan odam shu ro'yxatda bormi?".
+
+TO'SIQ EMAS. Topilmagan talaba ham ro'yxatdan o'tadi — unga xabar ketadi
+va u shaxsan kelib tasdiqlaydi. Sababi manba faylning o'zida: unda ismsiz
+qatorlar, guruhsiz (chetlatilgan/tiklanayotgan) talabalar bor, keyingi
+yil qabuli alohida varaqda. Qattiq to'siq haqiqiy talabani butun tizimdan
+chiqarib tashlardi.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from fastapi import HTTPException
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.i18n import t
+from app.models.registry import StudentRegistryEntry
+from app.models.student import Student
+
+# Talaba ID: harflar + raqamlar. Manba faylda ular turli registrda
+# (`ba16008` va `BA16008`), ba'zan bo'sh joy va ko'rinmas belgilar bilan
+# keladi — solishtirish ULARNING HECH BIRIGA bog'liq bo'lmasligi kerak.
+_NOT_ALNUM = re.compile(r"[^A-Za-z0-9]+")
+
+
+def normalize_id(value: str | None) -> str:
+    """Solishtirish uchun yagona shakl: faqat harf/raqam, KATTA harfda.
+
+    `" ba16008 "`, `"BA-16008"` va `"BA16008"` — bitta talaba. Import ham,
+    izlash ham SHU funksiyadan o'tadi, aks holda ular jimgina turli
+    kalitlar yasab, reestr hech qachon mos kelmasdi.
+    """
+    return _NOT_ALNUM.sub("", (value or "")).upper()
+
+
+def normalize_name(value: str | None) -> str:
+    """Ketma-ket bo'sh joylarni siqadi va chetlarini tozalaydi."""
+    return re.sub(r"\s+", " ", (value or "")).strip()
+
+
+@dataclass(frozen=True)
+class RegistryMatch:
+    """Izlash natijasi.
+
+    UCH holat, ikkitasi emas:
+      `entry` bor        — aniq bitta qator topildi, tasdiqlandi;
+      `ambiguous=True`   — BIR NECHTA qator mos keldi (manba faylda bitta
+                           ID ikki xil odamda uchraydi) — tasdiqlab
+                           BO'LMAYDI, chunki qaysi biri ekani noma'lum;
+      ikkalasi ham yo'q  — topilmadi.
+
+    Ikkinchi holatni "topilmadi" bilan qo'shib yuborish mumkin edi, lekin
+    xodim uchun farq muhim: birinchisida REESTRNI tuzatish kerak,
+    ikkinchisida talabani qo'shish kerak.
+    """
+
+    entry: StudentRegistryEntry | None = None
+    ambiguous: bool = False
+
+    @property
+    def verified(self) -> bool:
+        return self.entry is not None and not self.ambiguous
+
+
+async def lookup(db: AsyncSession, student_id_number: str | None) -> RegistryMatch:
+    """Talaba ID bo'yicha FAOL reestr qatorlarini izlaydi."""
+    key = normalize_id(student_id_number)
+    if not key:
+        return RegistryMatch()
+    rows = list(
+        (
+            await db.execute(
+                select(StudentRegistryEntry).where(
+                    StudentRegistryEntry.student_id_number == key,
+                    StudentRegistryEntry.is_active.is_(True),
+                )
+                # Ikkitadan ortig'i kerak emas: bizga faqat "bittami yoki
+                # ko'pmi" degan javob kerak.
+                .limit(2)
+            )
+        ).scalars()
+    )
+    if not rows:
+        return RegistryMatch()
+    if len(rows) > 1:
+        return RegistryMatch(ambiguous=True)
+    return RegistryMatch(entry=rows[0])
+
+
+async def stats(db: AsyncSession) -> dict:
+    """Reestr holati — `ops/health` va import xulosasi uchun."""
+    total = (
+        await db.execute(
+            select(func.count())
+            .select_from(StudentRegistryEntry)
+            .where(StudentRegistryEntry.is_active.is_(True))
+        )
+    ).scalar_one()
+    archived = (
+        await db.execute(
+            select(func.count())
+            .select_from(StudentRegistryEntry)
+            .where(StudentRegistryEntry.is_active.is_(False))
+        )
+    ).scalar_one()
+    # Takroriy ID — manba faylning xatosi. Uni KO'RSATAMIZ: shu qatorlarga
+    # tushgan talabalarni hech qachon avtomatik tasdiqlab bo'lmaydi.
+    dup = (
+        await db.execute(
+            select(func.count()).select_from(
+                select(StudentRegistryEntry.student_id_number)
+                .where(StudentRegistryEntry.is_active.is_(True))
+                .group_by(StudentRegistryEntry.student_id_number)
+                .having(func.count() > 1)
+                .subquery()
+            )
+        )
+    ).scalar_one()
+    # Tasdiqlanmagan talabalar — XODIM ishi (chaqirib tasdiqlash), tizim
+    # nosozligi emas, shuning uchun `needs_attention` ga KIRMAYDI.
+    unverified = (
+        await db.execute(
+            select(func.count())
+            .select_from(Student)
+            .where(Student.registry_matched_at.is_(None), Student.archived_at.is_(None))
+        )
+    ).scalar_one()
+    return {
+        "active": total,
+        "archived": archived,
+        "duplicate_ids": dup,
+        "unverified_students": unverified,
+        # BO'SH reestr — haqiqiy nosozlik: import ishlamagan va bu holatda
+        # HAR BIR yangi talaba "tasdiqlab bo'lmadi" xabarini oladi.
+        "needs_attention": 1 if total == 0 else 0,
+    }
+
+
+async def has_data(db: AsyncSession) -> bool:
+    """Reestrda umuman ma'lumot bormi.
+
+    BO'SH reestr "hech kim talaba emas" DEGANI EMAS — u "ro'yxat hali
+    yuklanmagan" degani. Farqi hal qiluvchi: bo'shni "hech kim" deb olsak,
+    yangi o'rnatilgan tizim birinchi importgacha butunlay o'lik bo'lardi —
+    hech kim ariza bera olmasdi va xodim ham hech kimni ro'yxatga qo'sha
+    olmasdi. Pilot paytida ro'yxat kechikishi esa oddiy hol.
+
+    Shuning uchun tekshiruv reestr TO'LDIRILGANDA yoqiladi. Bo'sh holat
+    jimgina o'tmaydi: `stats()` uni `needs_attention` qilib ko'rsatadi.
+    """
+    return (
+        await db.execute(
+            select(StudentRegistryEntry.id)
+            .where(StudentRegistryEntry.is_active.is_(True))
+            .limit(1)
+        )
+    ).scalar_one_or_none() is not None
+
+
+async def require_verified(
+    db: AsyncSession, student: Student, *, detail_key: str
+) -> None:
+    """Tasdiqlanmagan talaba uchun YOZISH yo'lini to'sadi.
+
+    Tasdiqlanmagan hisob tizimda QOLADI va o'qiy oladi: profilini to'ldiradi,
+    vakansiyalarni ko'radi, botdan foydalanadi. To'silgani — o'zini
+    KORXONAGA yetkazadigan uchta amal: ariza topshirish, bandlik arizasini
+    yuborish va nomzodlar ro'yxatiga qo'shilish.
+
+    NEGA AYNAN SHU UCHTASI: ro'yxatdan o'tishda pochta so'ralmaydi (0017),
+    ya'ni talaba ID ni kiritgan har kim hisob ocha oladi va ID sir emas.
+    Tekshiruvsiz odam korxonaga TTPU talabasi sifatida ketib qolardi —
+    tuzatib bo'lmaydigan zarar universitetning obro'siga tegadi. Profilni
+    to'ldirish esa hech kimga zarar bermaydi va tasdiqlashni osonlashtiradi.
+
+    `detail_key` chaqiruvchida: talabaga va xodimga BOSHQA gap aytiladi —
+    biri "kelib tasdiqlang", ikkinchisi "bu talaba tasdiqlanmagan".
+    """
+    if student.registry_matched_at is not None:
+        return
+    if not await has_data(db):
+        # Reestr hali yuklanmagan — solishtiradigan narsa yo'q (`has_data`).
+        return
+    raise HTTPException(status_code=403, detail=t(detail_key))

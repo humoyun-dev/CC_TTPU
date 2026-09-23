@@ -131,6 +131,7 @@ async def _purge(tag: str) -> None:
             " (SELECT id FROM students WHERE student_id_number LIKE :s)",
             "DELETE FROM students WHERE student_id_number LIKE :s",
             "DELETE FROM audit_log WHERE actor_email LIKE :u",
+            "DELETE FROM notification_outbox WHERE recipient_user_id IN (SELECT id FROM users WHERE corporate_email LIKE :u)",
             "DELETE FROM users WHERE corporate_email LIKE :u",
             "DELETE FROM companies WHERE name LIKE :p",
         ):
@@ -159,7 +160,10 @@ async def _outbox(user_id) -> list[tuple[str, str, list]]:
             await db.execute(
                 text(
                     "SELECT template_key, dedup_key, buttons FROM notification_outbox"
-                    " WHERE recipient_user_id = :u ORDER BY created_at"
+                    " WHERE recipient_user_id = :u"
+                    # Reestr xabari (0016) kuzatuv oqimiga tegishli emas.
+                    " AND template_key <> 'notify.registry_unverified'"
+                    " ORDER BY created_at"
                 ),
                 {"u": str(user_id)},
             )

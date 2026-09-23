@@ -11,6 +11,12 @@ import {
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Badge, Card, CardContent } from "@/components/ui/card";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Empty } from "@/components/ui/empty";
+import { SkeletonRows } from "@/components/ui/skeleton";
+import { toast } from "@/components/ui/sonner";
+import { FileText } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 
 export function Applications() {
@@ -43,15 +49,17 @@ export function Applications() {
         </div>
       )}
 
-      {loading && <p className="text-sm text-muted">{t("common.loading")}</p>}
+      {loading && <SkeletonRows rows={3} />}
       {!loading && (data?.length ?? 0) === 0 && (
-        <p className="rounded-xl border border-dashed border-line bg-surface/50 p-8 text-center text-sm text-muted">
-          {t("applications.empty")}
-        </p>
+        <Empty icon={<FileText />} title={t("applications.empty")} />
       )}
-      {data?.map((a) => (
-        <Row key={a.id} app={a} onChanged={reload} />
-      ))}
+      {data && data.length > 0 && (
+        <div className="space-y-3">
+          {data.map((a) => (
+            <Row key={a.id} app={a} onChanged={reload} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -84,8 +92,8 @@ function Question({
   };
 
   return (
-    <Card className="border-accent-500/40 bg-accent-500/5">
-      <CardContent className="space-y-2 py-3">
+    <Card className="border-signal/40 bg-signal/5">
+      <CardContent className="space-y-2.5">
         <p className="text-sm font-medium">
           {t(`followup.ask_${q.stage.toLowerCase()}`, {
             company: q.company,
@@ -100,7 +108,11 @@ function Question({
             {t("followup.no")}
           </Button>
         </div>
-        {err && <p className="text-xs text-red-600">{err}</p>}
+        {err && (
+          <Alert variant="destructive">
+            <AlertDescription>{err}</AlertDescription>
+          </Alert>
+        )}
       </CardContent>
     </Card>
   );
@@ -149,9 +161,12 @@ function Row({ app, onChanged }: { app: MyApplication; onChanged: () => void }) 
       // Rad etishda hujjat YUBORILMAYDI: tanlov qoldiq bo'lib qolgan
       // bo'lsa ham, "yo'q" degan javob bilan hujjat ulashish mantiqsiz.
       await api.respondConsent(app.id, accept, undefined, accept ? pickedDocs : []);
+      toast.success(accept ? t("consent.acceptedToast") : t("consent.declinedToast"));
       onChanged();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "error");
+      const m = e instanceof ApiError ? e.message : "error";
+      setErr(m);
+      toast.error(m);
     } finally {
       setBusy(false);
     }
@@ -167,9 +182,9 @@ function Row({ app, onChanged }: { app: MyApplication; onChanged: () => void }) 
         <div className="flex items-center justify-between">
           <div>
             <div className="font-medium">{app.job_title}</div>
-            <div className="text-sm text-slate-500">{app.company_name}</div>
+            <div className="text-sm text-muted-foreground">{app.company_name}</div>
             {app.match_score != null && (
-              <div className="text-xs text-slate-500">
+              <div className="text-xs text-muted-foreground">
                 {t("applications.match")}: {app.match_score}%
               </div>
             )}
@@ -177,7 +192,9 @@ function Row({ app, onChanged }: { app: MyApplication; onChanged: () => void }) 
           {/* Xom enum EMAS: "SHARED" talabaga hech qanday aniq ma'no bermaydi
               va u buni "korxona ko'rdi" deb tushunishi mumkin — aslida faqat
               yuborilgan. Reja §9 aynan shu aralashtirishni taqiqlaydi. */}
-          <Badge>{t(`candidacy.${app.candidacy_status}`)}</Badge>
+          <Badge variant={awaitingAnswer ? "signal" : "default"}>
+            {t(`candidacy.${app.candidacy_status}`)}
+          </Badge>
         </div>
 
         <Button size="sm" variant="outline" onClick={() => setOpen((v) => !v)}>
@@ -185,32 +202,31 @@ function Row({ app, onChanged }: { app: MyApplication; onChanged: () => void }) 
         </Button>
 
         {awaitingAnswer && (
-          <div className="space-y-2 rounded-lg border border-accent-500/40 bg-accent-500/5 p-3">
+          <div className="space-y-2 rounded-lg border border-signal/40 bg-signal/5 p-3">
             <p className="text-sm font-medium">{t("consent.askTitle")}</p>
-            <p className="text-xs text-slate-600">
+            <p className="text-xs text-muted-foreground">
               {t("consent.fieldsTitle")}: {t("consent.fieldsList")}
             </p>
             {/* Bekor qilish kafolati CHEGARASI shu yerda aytiladi — keyin
                 emas: talaba nimaga rozi bo'layotganini oldin bilishi kerak. */}
-            <p className="text-xs text-slate-500">{t("consent.revokeWarning")}</p>
+            <p className="text-xs text-muted-foreground">{t("consent.revokeWarning")}</p>
             {/* HUJJAT TANLASH — ataylab alohida va ataylab BO'SH boshlanadi.
                 Ilgari hujjat ro'yxati hech qachon to'ldirilmasdi, ya'ni
                 korxona ko'rinishidagi "hujjatlar" bo'limi HAMISHA bo'sh
                 chiqardi: e'lon qilingan imkoniyat aslida ishlamasdi. */}
             {docs != null && docs.length > 0 && (
-              <div className="space-y-1 rounded border border-line bg-surface p-2">
+              <div className="space-y-1.5 rounded-md border bg-card p-2.5">
                 <p className="text-xs font-medium">{t("consent.docsTitle")}</p>
                 {docs.map((d) => (
                   <label key={d.id} className="flex items-center gap-2 text-xs">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={pickedDocs.includes(d.id)}
-                      onChange={() => toggleDoc(d.id)}
+                      onCheckedChange={() => toggleDoc(d.id)}
                     />
                     {t(`doctype.${d.doc_type}`)}
                   </label>
                 ))}
-                <p className="text-xs text-slate-500">{t("consent.docsHint")}</p>
+                <p className="text-xs text-muted-foreground">{t("consent.docsHint")}</p>
               </div>
             )}
             <div className="flex gap-2">
@@ -221,23 +237,23 @@ function Row({ app, onChanged }: { app: MyApplication; onChanged: () => void }) 
                 {t("consent.decline")}
               </Button>
             </div>
-            {err && <p className="text-xs text-red-600">{err}</p>}
+            {err && <p className="text-xs text-destructive">{err}</p>}
           </div>
         )}
 
-        {open && loading && <p className="text-xs text-muted">{t("common.loading")}</p>}
+        {open && loading && <p className="text-xs text-muted-foreground">{t("common.loading")}</p>}
         {/* Vakansiya yopilgan yoki taklif bekor qilingan bo'lsa server 404
             beradi — xatoni yashirmaymiz, aks holda bo'sh blok ochilib qolardi. */}
-        {open && error && <p className="text-xs text-red-600">{error}</p>}
+        {open && error && <p className="text-xs text-destructive">{error}</p>}
         {open && job && (
-          <div className="space-y-1 rounded-lg bg-canvas p-3">
+          <div className="space-y-1 rounded-md border border-border bg-muted p-3">
             {job.target_program && (
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-muted-foreground">
                 {catalogLabel(job.target_program, i18n.language)}
               </p>
             )}
-            <p className="text-sm text-slate-700">{job.description}</p>
-            <p className="text-xs text-slate-500">
+            <p className="text-sm text-foreground/80">{job.description}</p>
+            <p className="text-xs text-muted-foreground">
               {t("jobs.minGpa")}: {job.min_gpa}
               {job.min_language_level ? ` · ${job.min_language_level}` : ""}
               {job.required_skills.length ? ` · ${job.required_skills.join(", ")}` : ""}

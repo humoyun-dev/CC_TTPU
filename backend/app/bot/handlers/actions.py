@@ -14,7 +14,7 @@ from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.bot import api_client as api
-from app.bot.texts import MENU, lang_of, menu_btn, tr
+from app.bot.texts import MENU, lang_of, menu_btn, send_secret_link, tr
 from app.core.config import settings
 
 _CHAT_WINDOW = settings.CHAT_HISTORY_LIMIT * 2  # user+model juftliklari
@@ -518,6 +518,25 @@ async def chat_turn(msg: Message, state: FSMContext) -> None:
     history.append({"role": "assistant", "content": reply})
     await state.update_data(history=history[-_CHAT_WINDOW:])
     await msg.answer(reply)
+
+
+# ── Web uchun parol (0017) ───────────────────────────────────────────
+
+@router.message(menu_btn("menu.web_password"))
+async def web_password(msg: Message, state: FSMContext) -> None:
+    """Web'ga kirish uchun parol o'rnatish havolasi.
+
+    Parol BOTDA so'ralmaydi va yuborilmaydi (qaror D) — havola beriladi,
+    parolni talaba web'da o'zi qo'yadi. Login esa uning TALABA ID si.
+    """
+    try:
+        result = await api.bot_password_link(msg.from_user.id)
+    except api.BackendError as exc:
+        await msg.answer(exc.detail)
+        return
+    await send_secret_link(
+        msg, result["detail"], result["link"], await lang_of(state, msg.from_user.id)
+    )
 
 
 # ── Til ──────────────────────────────────────────────────────────────

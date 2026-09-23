@@ -28,6 +28,7 @@ from app.models.enums import (
 from app.models.job import Job
 from app.models.student import Student
 from app.models.user import User
+from app.services import registry_service
 from app.schemas.job import (
     CandidateRow,
     JobCreate,
@@ -93,10 +94,14 @@ async def _safe_embed(text: str) -> list[float] | None:
         return None
 
 
+async def embedding_text(db: AsyncSession, job: Job) -> str:
+    """Vektor quriladigan MATN — worker uni izlash uchun ham ishlatadi."""
+    return _job_text(job, await _program_name(db, job.target_program_id))
+
+
 async def build_embedding(db: AsyncSession, job: Job) -> list[float] | None:
     """Vektorni HISOBLAYDI — faqat WORKER chaqiradi (`embedding_tasks`)."""
-    name = await _program_name(db, job.target_program_id)
-    return await _safe_embed(_job_text(job, name))
+    return await _safe_embed(await embedding_text(db, job))
 
 
 def _refresh_embedding(job: Job) -> None:
@@ -374,6 +379,10 @@ async def apply(db: AsyncSession, viewer: User, student: Student, job_id) -> App
     `visible_jobs` `student` ni OLMAYDI: ariza topshirish yo'lida taklif
     istisnosi qo'llanilmaydi — aks holda halqa hosil bo'lardi.
     """
+    # Reestrda tasdiqlanmagan talaba ariza BERMAYDI (0017): pochta so'ralmay
+    # qolgach, ID ni bilgan har kim hisob ocha oladi — tekshiruvsiz odam
+    # korxonaga TTPU talabasi sifatida ketib qolardi.
+    await registry_service.require_verified(db, student, detail_key="registry.readonly_student")
     job = await get_or_404(db, job_id, viewer=viewer)
     if job.visibility is not Visibility.PUBLIC:
         # Mavjud bo'lmagan vakansiya bilan BIR XIL javob — orakul bo'lmasin.

@@ -85,6 +85,14 @@ def test_picker_keeps_fitting_with_many_documents() -> None:
         "req:region:{uuid}",
         "fu:y:{token}",
         "fu:n:{token}",
+        # 0017: brauzer boshlagan oqimlarni botda tasdiqlash. Token BU YERDA
+        # uzunroq (`tokens.issue` -> `token_urlsafe(32)`), shuning uchun
+        # alohida o'rin egasi — qisqa token bilan sinasak chegara sinovi
+        # yolg'on xotirjamlik berardi.
+        "rg:y:{link_token}",
+        "rg:n:{link_token}",
+        "lg:y:{link_token}",
+        "lg:n:{link_token}",
     ],
 )
 def test_dynamic_callback_templates_fit_the_limit(template: str) -> None:
@@ -99,6 +107,8 @@ def test_dynamic_callback_templates_fit_the_limit(template: str) -> None:
     data = template.format(
         uuid=uuid.uuid4(),
         token=secrets.token_urlsafe(24),
+        # `core/tokens.issue` aynan shuncha bayt beradi.
+        link_token=secrets.token_urlsafe(32),
         sid=secrets.token_urlsafe(6),
     )
     assert len(data.encode()) <= LIMIT, f"{len(data.encode())} bayt: {data}"
@@ -116,6 +126,7 @@ def test_no_new_dynamic_callback_escapes_the_guard() -> None:
     known = {
         "apply:", "cons:y:", "cons:n:", "cdoc:", "cdok:", "crev:",
         "reg:prog:", "req:region:", "fu:y:", "fu:n:",
+        "rg:y:", "rg:n:", "lg:y:", "lg:n:",
         # Qiymatlari QISQA va QOTIRILGAN (enum/til kodi/qadam nomi) —
         # ular o'sib ketmaydi.
         "ut:", "lang:", "reg:lang:", "reg:emp:", "req:mode:", "req:type:",

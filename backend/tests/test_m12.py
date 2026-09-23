@@ -30,7 +30,7 @@ import pytest  # noqa: E402
 from fastapi import HTTPException  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
-from _helpers import program_id  # noqa: E402
+from _helpers import program_id, verified  # noqa: E402
 from app.core import tokens  # noqa: E402
 from app.core.database import AsyncSessionLocal  # noqa: E402
 from app.models.application import Application  # noqa: E402
@@ -77,7 +77,7 @@ async def _build(db) -> tuple:
     )
     db.add_all([student_user, officer, admin])
     await db.flush()
-    student = await student_service.onboard(
+    student = await verified(db, await student_service.onboard(
         db,
         student_user,
         StudentOnboarding(
@@ -85,7 +85,7 @@ async def _build(db) -> tuple:
             program_id=await program_id(db), current_gpa=3.0, graduation_year=2027,
             employment_status=EmploymentStatus.SEEKING,
         ),
-    )
+    ))
     pid = await program_id(db)
     public = Job(
         created_by=officer.id, company_name=f"Pub {tag}", title=f"PUBLIC-{tag}",
@@ -119,6 +119,7 @@ async def _purge(tag: str) -> None:
             "  (SELECT id FROM users WHERE corporate_email LIKE :p))",
             "DELETE FROM students WHERE user_id IN"
             " (SELECT id FROM users WHERE corporate_email LIKE :p)",
+            "DELETE FROM notification_outbox WHERE recipient_user_id IN (SELECT id FROM users WHERE corporate_email LIKE :p)",
             "DELETE FROM users WHERE corporate_email LIKE :p",
         ):
             await db.execute(text(stmt), {"p": f"%{tag}@turin.uz"})

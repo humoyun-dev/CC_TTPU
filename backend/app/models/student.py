@@ -110,6 +110,26 @@ class Student(UUIDMixin, TimestampMixin, Base):
     # tranzaksiyasida belgilanadi, `embedding_tasks` worker'i tozalaydi —
     # AI chaqiruvi HTTP so'rovi ichida bo'lmasligi uchun.
     embedding_stale_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Vektor qurilgan MATNNING barmoq izi (migratsiya 0015). Worker matnni
+    # quradi va iz mos kelsa AI'ga UMUMAN chiqmaydi — bulutli xizmatda
+    # har chaqiruv pul turadi.
+    embedding_hash: Mapped[str | None] = mapped_column(String(64))
+
+    # ── Reestr mosligi (migratsiya 0016) ───────────────────────────────
+    #
+    # `data_source` dan ALOHIDA: u "kim aytdi" degan savolga javob beradi
+    # va korxonaga nima ko'rsatilishini hal qiladi (qaror I). Reestr
+    # mosligi esa boshqa fakt — "bu odam universitet ro'yxatida bor".
+    # Aralashtirsak, reestrdan topilgan talabaning GPA'si ham tasdiqlangan
+    # bo'lib ko'rinardi — GPA reestrda UMUMAN yo'q.
+    #
+    # `NULL` = tasdiqlanmagan: talaba ro'yxatdan o'tgan, lekin ro'yxatda
+    # topilmagan yoki bir nechta qatorga mos kelgan. U bloklanmaydi —
+    # unga "shaxsan kelib tasdiqlang" xabari ketadi.
+    registry_matched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    registry_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("student_registry.id", ondelete="SET NULL")
+    )
 
     # `foreign_keys` MAJBURIY: `students` dan `users` ga ikki yo'l bor
     # (`user_id` — egasi, `verified_by` — tasdiqlagan xodim).

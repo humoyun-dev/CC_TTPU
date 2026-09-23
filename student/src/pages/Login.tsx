@@ -1,12 +1,27 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, type OnboardingBody } from "@/lib/api";
+import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
 import { LangSwitcher } from "@/components/LangSwitcher";
+import { ProfileForm, emptyProfile } from "@/components/ProfileForm";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 
-type Mode = "login" | "register" | "sent" | "verifying" | "reset" | "resetSent" | "setPassword";
+/**
+ * `register` — profil formasi (POCHTA SO'RALMAYDI, 0017).
+ * `waitBot` — "botda tasdiqlang": ro'yxatdan o'tish ham, Telegram orqali
+ *   kirish ham shu ekranga tushadi, chunki ikkalasi ham bir xil kutish:
+ *   havolani ochib, botda tugmani bosish.
+ */
+type Mode =
+  | "login"
+  | "register"
+  | "waitBot"
+  | "verifying"
+  | "reset"
+  | "resetSent"
+  | "setPassword";
 
 // Tasdiqlash havolasi: <origin>/#/verify-email?token=...
 // Shell `me` bo'lmaganda Routes'ni umuman ko'rsatmaydi, shuning uchun hash'ni
@@ -31,11 +46,25 @@ export function Login() {
     if (setPasswordTokenFromHash()) return "setPassword";
     return "login";
   });
-  const [pwToken] = useState<string | null>(() => setPasswordTokenFromHash());
+  const [pwToken, setPwToken] = useState<string | null>(() => setPasswordTokenFromHash());
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [profile, setProfile] = useState<OnboardingBody>(emptyProfile);
+  // Botda tasdiqlash: `kind` qaysi oqim ekanini aytadi, `link` — deep-link.
+  const [wait, setWait] = useState<{ kind: "register" | "login"; token: string; link: string } | null>(
+    null,
+  );
+
+  // Yo'nalishlar ro'yxati ANONIM olinadi: forma autentifikatsiyadan OLDIN
+  // to'ldiriladi (0017), ya'ni bu so'rov token bilan ketmaydi.
+  const { data: programs, loading: programsLoading } = useApi(() => api.registerPrograms(), []);
+  useEffect(() => {
+    if (programs?.length && !profile.program_id) {
+      setProfile((p) => ({ ...p, program_id: programs[0].id }));
+    }
+  }, [programs]);
 
   // Telegram Mini App — initData bo'lsa parolsiz kirish
   useEffect(() => {
@@ -88,13 +117,15 @@ export function Login() {
   });
 
   const doRegister = run(async () => {
-    await api.register(identifier.trim(), password, i18n.language.toUpperCase());
-    setMode("sent");
+    const r = await api.registerWeb(profile, i18n.language.toUpperCase());
+    setWait({ kind: "register", token: r.token, link: r.deep_link });
+    setMode("waitBot");
   });
 
-  const doResend = run(async () => {
-    await api.resendVerification(identifier.trim(), i18n.language.toUpperCase());
-    setMsg(t("login.emailSent"));
+  const doTelegramSignIn = run(async () => {
+    const r = await api.telegramSignInStart();
+    setWait({ kind: "login", token: r.token, link: r.deep_link });
+    setMode("waitBot");
   });
 
   const doResetRequest = run(async () => {
@@ -109,46 +140,161 @@ export function Login() {
     await setToken(r.access_token);
   });
 
+  /*
+   * Botdagi tasdiqni kutish. Har 2 soniyada so'raladi — odam botga o'tib
+   * tugmani bosguncha shuncha vaqt ketadi, tezroq so'rash serverni bekorga
+   * band qilardi. `expired` holatida to'xtaymiz: havola muddati o'tgan va
+   * cheksiz so'rash hech narsa o'zgartirmaydi.
+   */
+  useEffect(() => {
+    if (!wait) return;
+    let live = true;
+    const tick = async () => {
+      try {
+        if (wait.kind === "register") {
+          const r = await api.registerStatus(wait.token);
+          if (!live || r.status === "pending") return;
+          if (r.status === "ready" && r.password_token) {
+            setPwToken(r.password_token);
+            setWait(null);
+            setMode("setPassword");
+          } else {
+            setWait(null);
+            setMode("register");
+            setMsg(t("login.linkExpired"));
+          }
+        } else {
+          const r = await api.telegramSignInStatus(wait.token);
+          if (!live || r.status === "pending") return;
+          if (r.access_token) {
+            setWait(null);
+            await setToken(r.access_token);
+          } else {
+            setWait(null);
+            setMode("login");
+            setMsg(t("login.linkExpired"));
+          }
+        }
+      } catch {
+        /* tarmoq uzilishi — keyingi tikda qayta urinamiz */
+      }
+    };
+    const id = window.setInterval(tick, 2000);
+    return () => {
+      live = false;
+      window.clearInterval(id);
+    };
+  }, [wait, setToken, t]);
+
   const canSubmit = identifier.trim().length > 0 && password.length > 0;
+  const canRegister =
+    profile.student_id_number.trim().length > 0 &&
+    profile.first_name.trim().length > 0 &&
+    profile.last_name.trim().length > 0 &&
+    profile.program_id.length > 0;
 
   return (
-    <div className="relative grid min-h-dvh place-items-center overflow-hidden px-4">
-      <div className="absolute inset-x-0 top-0 h-1 bg-accent-500" />
-      <div className="pointer-events-none absolute -top-40 left-1/2 h-[32rem] w-[32rem] -translate-x-1/2 rounded-full bg-brand-200/40 blur-3xl" />
-      <div className="absolute right-4 top-4">
-        <LangSwitcher />
-      </div>
+    /*
+     * Kirish ekrani — muassasa ustuni va ish yuzasi.
+     *
+     * Ilgari bu markazlashtirilgan karta + orqa fonda xiralashgan dog' edi:
+     * har qanday ilovaning kirish ekrani shunday ko'rinadi va universitet
+     * tizimi ekani bilinmasdi. Endi chap ustun muassasani AYTADI — muhr,
+     * to'liq nom, tizim nomi — o'ng tomon esa faqat ish qiladi.
+     */
+    <div className="grid min-h-dvh lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      {/* Muhr — bu dunyoning eng xarakterli buyumi, shuning uchun u
+          ekranning birinchi elementi. To'q fonda u oq bosiladi (filtr):
+          universitetlar o'z belgisini to'q blankada aynan shunday chop
+          etadi. Xiralashgan gradient dog' o'rniga haqiqiy buyum. */}
+      <aside className="flex items-center bg-brand-900 px-6 py-10 text-white lg:px-12">
+        <div className="w-full max-w-[26rem]">
+          <img
+            src="/logo.png"
+            alt=""
+            aria-hidden="true"
+            className="h-16 w-16 object-contain lg:h-28 lg:w-28"
+            style={{ filter: "brightness(0) invert(1)" }}
+          />
+          {/* "TTPU" qisqartmasi olib tashlandi: muhrning o'zida ham, pastdagi
+              to'liq nomda ham u bor edi — uchinchi takror ortiqcha. */}
+          <p className="mt-5 text-sm leading-snug text-brand-200 lg:text-[15px]">
+            {t("login.institution")}
+          </p>
+          <hr className="my-5 border-0 border-t border-brand-700 lg:my-6" />
+          <p className="text-[26px] font-semibold leading-tight lg:text-[34px]">
+            {t("login.platform")}
+          </p>
+        </div>
+      </aside>
 
-      <div className="relative w-full max-w-sm">
-        <div className="mb-6 flex flex-col items-center gap-3 text-center">
-          <span className="grid h-16 w-16 place-items-center rounded-full bg-white p-2 shadow-[var(--shadow-pop)] ring-1 ring-black/5">
-            <img src="/logo.png" alt="TTPU" className="h-full w-full object-contain" />
-          </span>
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight text-ink">
-              {mode === "register"
-                ? t("login.registerTitle")
-                : mode === "setPassword"
-                  ? t("login.setPasswordTitle")
-                  : mode === "reset" || mode === "resetSent"
-                    ? t("login.resetTitle")
-                    : t("login.title")}
-            </h1>
-            <p className="mt-1 text-sm text-muted">TTPU · Talabalar bandligi platformasi</p>
-          </div>
+      <main className="relative flex flex-col items-center justify-center px-4 py-10 sm:px-8">
+        <div className="absolute right-4 top-4 sm:right-8 sm:top-6">
+          <LangSwitcher />
         </div>
 
-        <div className="rounded-xl border border-line bg-surface p-6 shadow-[var(--shadow-card)]">
+        <div className="w-full max-w-sm">
+          <h1 className="border-b border-border pb-2.5 text-lg font-semibold text-foreground">
+            {mode === "register" || (mode === "waitBot" && wait?.kind === "register")
+              ? t("login.registerTitle")
+              : mode === "setPassword"
+                ? t("login.setPasswordTitle")
+                : mode === "reset" || mode === "resetSent"
+                  ? t("login.resetTitle")
+                  : t("login.title")}
+          </h1>
+
+          <div className="pt-5">
           {mode === "verifying" && (
-            <p className="py-4 text-center text-sm text-muted">{t("login.verifying")}</p>
+            <p className="py-4 text-center text-sm text-muted-foreground">{t("login.verifying")}</p>
           )}
 
-          {mode === "sent" && (
+          {mode === "waitBot" && wait && (
             <div className="space-y-4 text-center">
-              <p className="text-sm text-ink">{t("login.emailSent")}</p>
-              <p className="text-xs text-muted">{identifier}</p>
-              <Button variant="outline" className="w-full" onClick={doResend} disabled={busy}>
-                {t("login.resend")}
+              {/* Havola YANGI oynada ochiladi: shu sahifa TIRIK qolishi kerak,
+                  chunki tasdiqni aynan u kutib turibdi. */}
+              <p className="text-sm text-foreground">
+                {wait.kind === "register" ? t("login.waitRegister") : t("login.waitLogin")}
+              </p>
+              <Button asChild className="w-full" size="lg">
+                <a href={wait.link} target="_blank" rel="noreferrer">
+                  {t("login.openBot")}
+                </a>
+              </Button>
+              <p className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
+                <span className="size-1.5 animate-pulse rounded-full bg-signal" />
+                {t("login.waitingConfirm")}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setWait(null);
+                  setMode(wait.kind === "register" ? "register" : "login");
+                  setMsg("");
+                }}
+                className="w-full text-center text-xs text-muted-foreground hover:text-foreground"
+              >
+                ← {t("login.cancel")}
+              </button>
+            </div>
+          )}
+
+          {mode === "register" && (
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">{t("login.registerHint")}</p>
+              <ProfileForm
+                value={profile}
+                onChange={(k, v) => setProfile((prev) => ({ ...prev, [k]: v }))}
+                programs={programs}
+                programsLoading={programsLoading}
+              />
+              <Button
+                className="w-full"
+                size="lg"
+                onClick={doRegister}
+                disabled={busy || !canRegister}
+              >
+                {t("login.register")}
               </Button>
               <button
                 type="button"
@@ -156,16 +302,16 @@ export function Login() {
                   setMode("login");
                   setMsg("");
                 }}
-                className="w-full text-center text-xs text-muted hover:text-ink"
+                className="w-full text-center text-xs text-muted-foreground hover:text-foreground"
               >
-                ← {t("login.signIn")}
+                {t("login.haveAccount")}
               </button>
             </div>
           )}
 
           {mode === "setPassword" && (
             <div className="space-y-4">
-              <p className="text-sm text-muted">{t("login.setPasswordHint")}</p>
+              <p className="text-sm text-muted-foreground">{t("login.setPasswordHint")}</p>
               <div>
                 <Label>{t("login.newPassword")}</Label>
                 <Input
@@ -190,9 +336,11 @@ export function Login() {
             <div className="space-y-4">
               {/* Bot orqali ro'yxatdan o'tgan talabada parol UMUMAN yo'q, ya'ni
                   bu forma "tiklash" ham, "birinchi marta o'rnatish" ham. */}
-              <p className="text-sm text-muted">{t("login.resetHint")}</p>
+              <p className="text-sm text-muted-foreground">{t("login.resetHint")}</p>
               <div>
-                <Label>{t("login.email")}</Label>
+                {/* Kirish formasidagi AYNAN SHU maydon (`identifier`) —
+                    yorlig'i ham bitta kalitdan keladi. */}
+                <Label>{t("login.identifier")}</Label>
                 <Input
                   value={identifier}
                   autoComplete="username"
@@ -215,7 +363,7 @@ export function Login() {
                   setMode("login");
                   setMsg("");
                 }}
-                className="w-full text-center text-xs text-muted hover:text-ink"
+                className="w-full text-center text-xs text-muted-foreground hover:text-foreground"
               >
                 ← {t("login.signIn")}
               </button>
@@ -226,28 +374,28 @@ export function Login() {
             <div className="space-y-4 text-center">
               {/* Javob band va bo'sh pochta uchun BIR XIL — mavjudlik oshkor
                   bo'lmaydi. Shuning uchun matn ham shartli emas. */}
-              <p className="text-sm text-ink">{t("login.resetSent")}</p>
+              <p className="text-sm text-foreground">{t("login.resetSent")}</p>
               <button
                 type="button"
                 onClick={() => {
                   setMode("login");
                   setMsg("");
                 }}
-                className="w-full text-center text-xs text-muted hover:text-ink"
+                className="w-full text-center text-xs text-muted-foreground hover:text-foreground"
               >
                 ← {t("login.signIn")}
               </button>
             </div>
           )}
 
-          {(mode === "login" || mode === "register") && (
+          {mode === "login" && (
             <div className="space-y-4">
               <div>
                 <Label>{t("login.identifier")}</Label>
                 <Input
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="ism.familiya@turin.uz"
+                  placeholder="U14088"
                   autoComplete="username"
                   autoFocus
                 />
@@ -258,56 +406,63 @@ export function Login() {
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  onKeyDown={(e) =>
-                    e.key === "Enter" &&
-                    canSubmit &&
-                    (mode === "login" ? doLogin() : doRegister())
-                  }
-                  autoComplete={mode === "login" ? "current-password" : "new-password"}
+                  onKeyDown={(e) => e.key === "Enter" && canSubmit && doLogin()}
+                  autoComplete="current-password"
                 />
-                {mode === "register" && (
-                  <p className="mt-1 text-[11px] text-muted">{t("login.passwordHint")}</p>
-                )}
               </div>
 
+              <Button className="w-full" size="lg" onClick={doLogin} disabled={busy || !canSubmit}>
+                {t("login.signIn")}
+              </Button>
+
+              {/* Telegram orqali kirish — parolsiz yo'l. Botdan ro'yxatdan
+                  o'tgan talabada parol umuman bo'lmasligi mumkin (qaror D),
+                  ya'ni ko'pchilik uchun bu ASOSIY yo'l. */}
+              <div className="flex items-center gap-3 pt-1">
+                <span className="h-px flex-1 bg-border" />
+                <span className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                  {t("login.or")}
+                </span>
+                <span className="h-px flex-1 bg-border" />
+              </div>
               <Button
+                variant="outline"
                 className="w-full"
                 size="lg"
-                onClick={mode === "login" ? doLogin : doRegister}
-                disabled={busy || !canSubmit}
+                onClick={doTelegramSignIn}
+                disabled={busy}
               >
-                {mode === "login" ? t("login.signIn") : t("login.register")}
+                {t("login.viaTelegram")}
               </Button>
 
               <button
                 type="button"
                 onClick={() => {
-                  setMode(mode === "login" ? "register" : "login");
+                  setMode("register");
                   setMsg("");
                 }}
-                className="w-full text-center text-xs text-muted hover:text-ink"
+                className="w-full text-center text-xs text-muted-foreground hover:text-foreground"
               >
-                {mode === "login" ? t("login.noAccount") : t("login.haveAccount")}
+                {t("login.noAccount")}
               </button>
 
-              {mode === "login" && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode("reset");
-                    setMsg("");
-                  }}
-                  className="w-full text-center text-xs text-muted hover:text-ink"
-                >
-                  {t("login.forgot")}
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("reset");
+                  setMsg("");
+                }}
+                className="w-full text-center text-xs text-muted-foreground hover:text-foreground"
+              >
+                {t("login.forgot")}
+              </button>
             </div>
           )}
 
-          {msg && <p className="mt-3 text-center text-xs text-muted">{msg}</p>}
+            {msg && <p className="mt-3 text-xs text-signal">{msg}</p>}
+          </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

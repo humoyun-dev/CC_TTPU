@@ -11,7 +11,13 @@ import {
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
-import { Input, Label, Select, Textarea } from "@/components/ui/input";
+import { SkeletonRows } from "@/components/ui/skeleton";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input, Label, Textarea } from "@/components/ui/input";
+import { SelectField } from "@/components/ui/select";
+
+/* Radix `Select` bo'sh satrni qiymat deb qabul qilmaydi. */
+const NONE = "__none__";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 const empty: CompanyBody = {
@@ -77,49 +83,41 @@ export function Companies() {
           </div>
           <div>
             <Label>{t("companies.industry")}</Label>
-            <Select
-              value={form.industry_id ?? ""}
-              onChange={(e) => set({ industry_id: e.target.value || null })}
-            >
-              <option value="">—</option>
-              {industries?.map((i) => (
-                <option key={i.id} value={i.id}>
-                  {i.label}
-                </option>
-              ))}
-            </Select>
+            <SelectField
+              value={form.industry_id ?? NONE}
+              onValueChange={(v) => set({ industry_id: v === NONE ? null : v })}
+              options={[
+                { value: NONE, label: "—" },
+                ...(industries ?? []).map((i) => ({ value: i.id, label: i.label })),
+              ]}
+            />
             {/* Katalog bo'sh bo'lsa aytamiz: jimgina bo'sh tanlov xodimni
                 chalkashtirardi (soha ro'yxati hali to'ldirilmagan). */}
             {industries && !industries.length && (
-              <p className="mt-1 text-xs text-muted">{t("companies.catalogEmpty")}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{t("companies.catalogEmpty")}</p>
             )}
           </div>
           <div>
             <Label>{t("companies.region")}</Label>
-            <Select
-              value={form.region_id ?? ""}
-              onChange={(e) => set({ region_id: e.target.value || null })}
-            >
-              <option value="">—</option>
-              {regions?.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.label}
-                </option>
-              ))}
-            </Select>
+            <SelectField
+              value={form.region_id ?? NONE}
+              onValueChange={(v) => set({ region_id: v === NONE ? null : v })}
+              options={[
+                { value: NONE, label: "—" },
+                ...(regions ?? []).map((r) => ({ value: r.id, label: r.label })),
+              ]}
+            />
           </div>
           <div>
             <Label>{t("companies.status")}</Label>
-            <Select
+            <SelectField
               value={form.partnership_status}
-              onChange={(e) => set({ partnership_status: e.target.value })}
-            >
-              {PARTNERSHIP_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {t(`companies.status_${s}`)}
-                </option>
-              ))}
-            </Select>
+              onValueChange={(v) => set({ partnership_status: v })}
+              options={PARTNERSHIP_STATUSES.map((s) => ({
+                value: s,
+                label: t(`companies.status_${s}`),
+              }))}
+            />
           </div>
           <div>
             <Label>{t("companies.website")}</Label>
@@ -134,9 +132,9 @@ export function Companies() {
               value={form.internal_notes ?? ""}
               onChange={(e) => set({ internal_notes: e.target.value })}
             />
-            <p className="mt-1 text-xs text-muted">{t("companies.internalHint")}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{t("companies.internalHint")}</p>
           </div>
-          {err && <p className="col-span-2 text-xs text-danger">{err}</p>}
+          {err && <p className="col-span-2 text-xs text-destructive">{err}</p>}
           <Button
             className="col-span-2"
             onClick={create}
@@ -153,19 +151,15 @@ export function Companies() {
             <Label>{t("companies.search")}</Label>
             <Input value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
-          <label className="flex items-center gap-2 pb-2 text-sm text-ink">
-            <input
-              type="checkbox"
-              checked={showArchived}
-              onChange={(e) => setShowArchived(e.target.checked)}
-            />
+          <label className="flex items-center gap-2 pb-2 text-sm text-foreground">
+<Checkbox checked={showArchived} onCheckedChange={(v) => setShowArchived(v === true)} />
             {t("companies.showArchived")}
           </label>
         </CardContent>
       </Card>
 
-      {loading && <p className="text-sm text-muted">{t("common.loading")}</p>}
-      {!loading && !data?.length && <p className="text-sm text-muted">{t("companies.empty")}</p>}
+      {loading && <SkeletonRows rows={4} />}
+      {!loading && !data?.length && <p className="text-sm text-muted-foreground">{t("companies.empty")}</p>}
 
       {data?.map((c) => (
         <CompanyCard key={c.id} company={c} onChange={reload} />
@@ -195,7 +189,7 @@ function CompanyCard({ company, onChange }: { company: Company; onChange: () => 
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           {company.name}
-          <span className="font-normal text-muted">
+          <span className="font-normal text-muted-foreground">
             {catalogLabel(company.industry, i18n.language)}
             {company.region ? ` · ${catalogLabel(company.region, i18n.language)}` : ""}
           </span>
@@ -206,13 +200,13 @@ function CompanyCard({ company, onChange }: { company: Company; onChange: () => 
             qayerda chizilmasdi — xodim kiritgan ma'lumotni qayta
             ko'rmasdi (brauzer sinovida aniqlandi). */}
         {company.legal_name && (
-          <p className="text-xs text-muted">{company.legal_name}</p>
+          <p className="text-xs text-muted-foreground">{company.legal_name}</p>
         )}
       </CardHeader>
       <CardContent className="space-y-2 text-sm">
-        {company.website && <p className="text-muted">{company.website}</p>}
+        {company.website && <p className="text-muted-foreground">{company.website}</p>}
         {company.internal_notes && (
-          <p className="rounded bg-canvas p-2 text-xs text-muted">
+          <p className="rounded bg-muted p-2 text-xs text-muted-foreground">
             🔒 {company.internal_notes}
           </p>
         )}
@@ -220,14 +214,14 @@ function CompanyCard({ company, onChange }: { company: Company; onChange: () => 
         <div className="space-y-1">
           {company.contacts.map((ct) => (
             <div key={ct.id} className="flex items-center gap-2 text-xs">
-              <span className="font-medium text-ink">{ct.full_name}</span>
-              <span className="text-muted">
+              <span className="font-medium text-foreground">{ct.full_name}</span>
+              <span className="text-muted-foreground">
                 {ct.position} {ct.phone} {ct.email}
               </span>
               {ct.is_primary && <Badge>{t("companies.primary")}</Badge>}
               <button
                 type="button"
-                className="ml-auto text-muted hover:text-danger"
+                className="ml-auto text-muted-foreground hover:text-destructive"
                 onClick={act(() => api.deleteContact(company.id, ct.id))}
               >
                 ×
@@ -271,7 +265,7 @@ function CompanyCard({ company, onChange }: { company: Company; onChange: () => 
           </Button>
         )}
 
-        {err && <p className="text-xs text-danger">{err}</p>}
+        {err && <p className="text-xs text-destructive">{err}</p>}
         <div className="flex gap-2 pt-1">
           {company.archived_at ? (
             <Button size="sm" variant="outline" onClick={act(() => api.restoreCompany(company.id))}>
