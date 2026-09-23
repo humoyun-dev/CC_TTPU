@@ -16,13 +16,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.ai_pipeline.factory import get_ai_provider
+from app.core.config import settings
 from app.models.catalog import CatalogItem
-from app.models.enums import CatalogItemType, DataSource, SurveySource
+from app.models.enums import (
+    CatalogItemType,
+    DataSource,
+    NotificationChannel,
+    SurveySource,
+)
 from app.models.student import Student, StudentSkill
 from app.models.user import User
 from app.schemas.student import SkillIn, StudentOnboarding, StudentProfileUpdate
 from app.schemas.survey import SurveyIn
-from app.services import survey_service
+from app.services import outbox_service, registry_service, survey_service
 
 logger = logging.getLogger("ttpu.student")
 
@@ -67,10 +73,14 @@ async def _safe_embed(text: str) -> list[float] | None:
         return None
 
 
+async def embedding_text(db: AsyncSession, student: Student) -> str:
+    """Vektor quriladigan MATN — worker uni izlash uchun ham ishlatadi."""
+    return _profile_text(student, await _program_name(db, student.program_id))
+
+
 async def build_embedding(db: AsyncSession, student: Student) -> list[float] | None:
     """Vektorni HISOBLAYDI — faqat WORKER chaqiradi (`embedding_tasks`)."""
-    name = await _program_name(db, student.program_id)
-    return await _safe_embed(_profile_text(student, name))
+    return await _safe_embed(await embedding_text(db, student))
 
 
 def _refresh_embedding(student: Student) -> None:
@@ -108,6 +118,31 @@ async def get_by_user(db: AsyncSession, user_id, *, required: bool = True) -> St
     if student is None and required:
         raise HTTPException(status_code=404, detail="Talaba profili to'ldirilmagan")
     return student
+
+
+async def _notify_registry_unverified(
+    db: AsyncSession, user: User, student: Student
+) -> None:
+    """Reestrda tasdiqlanmagan talabaga "shaxsan kelib tasdiqlang" xabari.
+
+    Topilmadi va "bir nechta mos qator" uchun BITTA matn: talabaning amali
+    ikkalasida ham bir xil — kelib tasdiqlash. Farq XODIMGA kerak, unga esa
+    reestr izlashi ko'rsatadi, bildirishnoma emas.
+    """
+    channel = (
+        NotificationChannel.TELEGRAM if user.telegram_id else NotificationChannel.EMAIL
+    )
+    await outbox_service.enqueue(
+        db,
+        channel=channel,
+        recipient_user_id=user.id,
+        template_key="notify.registry_unverified",
+        # Talaba bo'yicha BITTA xabar: profil bir marta yaratiladi, lekin
+        # tranzaksiya qayta urinishi ikkinchi qator yozmasin.
+        dedup_key=f"registry:{student.id}:unverified",
+        payload={"office": settings.REGISTRY_VERIFY_OFFICE},
+        language=user.language,
+    )
 
 
 async def onboard(db: AsyncSession, user: User, payload: StudentOnboarding) -> Student:
@@ -152,7 +187,45 @@ async def onboard(db: AsyncSession, user: User, payload: StudentOnboarding) -> S
         bio=payload.bio,
     )
     student.skills = []
+
+    # ── Reestr tekshiruvi (migratsiya 0016) ────────────────────────────
+    #
+    # SHU YERDA, endpointda emas: bot ham, web ham `onboard()` dan
+    # o'tadi. Endpointga qo'ysak, ikki kanalning biri tekshiruvsiz
+    # qolardi — bot birlamchi kanal bo'lgani uchun aynan u.
+    #
+    # To'siq YO'Q: topilmagan talaba ham ro'yxatdan o'tadi. Uning o'rniga
+    # pastda xabar navbatga qo'yiladi — "shaxsan kelib tasdiqlang".
+    match = await registry_service.lookup(db, payload.student_id_number)
+    if match.verified and match.entry is not None:
+        student.registry_entry_id = match.entry.id
+        student.registry_matched_at = datetime.now(UTC)
+        # Kurs REESTRDAN olinadi, agar talaba aytmagan bo'lsa. Ismni
+        # ALMASHTIRMAYMIZ: reestrda u bitta satr ("FAMILIYA ISM OTASINING
+        # ISMI") va uni ism/familiyaga bo'lish taxmin bo'lardi — bir
+        # nechta so'zli familiyalarda xato beradi.
+        if student.course_year is None and match.entry.course_year:
+            student.course_year = match.entry.course_year
+
     db.add(student)
+    # WEB'GA KIRISH NOMI = talaba ID (migratsiya 0017). Shu yerda, chunki
+    # `student_id_number` aynan shu paytda tekshiriladi va u boshqa
+    # o'zgarmaydi (`StudentProfileUpdate` ga kirmaydi).
+    #
+    # Xodimning `username` i bilan to'qnashsa TEGILMAYDI: begona hisobning
+    # login nomini o'g'irlagandan ko'ra talabani pochta/Telegram bilan
+    # qoldirgan ma'qul. Bu juda kam uchraydi va xodim ko'radi.
+    login_name = registry_service.normalize_id(payload.student_id_number).lower()
+    taken = (
+        await db.execute(select(User.id).where(User.username == login_name))
+    ).scalar_one_or_none()
+    if user.username is None and taken is None:
+        user.username = login_name[:50]
+    elif taken is not None:
+        logger.warning(
+            "talaba ID login nomi band, tegilmadi: %s (talaba %s)",
+            login_name, payload.student_id_number,
+        )
     await db.flush()
 
     # Qaror K: so'rovnoma ro'yxatdan o'tish javoblaridan AVTOMATIK yaratiladi —
@@ -170,6 +243,19 @@ async def onboard(db: AsyncSession, user: User, payload: StudentOnboarding) -> S
         ),
         source=SurveySource.REGISTRATION,
     )
+
+    # Tasdiqlanmagan talabaga XABAR. Jim qoldirsak, u o'zini to'liq
+    # ro'yxatdan o'tgan deb hisoblar va nega ro'yxatlarga tushmayotganini
+    # bilmasdi. `dedup_key` talaba bo'yicha — qayta urinishda takroriy
+    # xabar ketmaydi.
+    #
+    # REESTR BO'SH bo'lsa xabar KETMAYDI: hech kim solishtirilmagan, ya'ni
+    # "sizni tasdiqlab bo'lmadi" degani YOLG'ON bo'lardi va yangi
+    # o'rnatilgan tizim birinchi importgacha HAR talabani 213-xonaga
+    # yuborib, markazni bosib ketardi. To'siq bilan bir xil qoida
+    # (`require_verified`) — ikkalasi ham reestr to'ldirilganda yoqiladi.
+    if student.registry_matched_at is None and await registry_service.has_data(db):
+        await _notify_registry_unverified(db, user, student)
 
     _refresh_embedding(student)
     await db.flush()
@@ -246,6 +332,7 @@ async def staff_search(
     min_gpa: float | None = None,
     skill: str | None = None,
     verified_skills_only: bool = False,
+    registry_verified: bool | None = None,
     include_archived: bool = False,
     limit: int = 50,
     offset: int = 0,
@@ -276,6 +363,14 @@ async def staff_search(
                 Student.last_name.ilike(pattern),
                 Student.student_id_number.ilike(pattern),
             )
+        )
+    if registry_verified is not None:
+        # Tasdiqlanmaganlar NAVBATI — xodim ularni chaqirib tasdiqlaydi.
+        # `idx_students_unmatched` (0016) shu so'rov uchun qurilgan.
+        stmt = stmt.where(
+            Student.registry_matched_at.isnot(None)
+            if registry_verified
+            else Student.registry_matched_at.is_(None)
         )
     if program_id is not None:
         stmt = stmt.where(Student.program_id == program_id)

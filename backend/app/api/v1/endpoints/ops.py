@@ -17,7 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.permissions import Perm, require_perm
 from app.models.user import User
-from app.services import ops_service
+from app.ai_pipeline import budget as ai_budget
+from app.services import ops_service, registry_service
 
 router = APIRouter()
 
@@ -37,14 +38,25 @@ async def ops_health(reader: OpsReader, db: DB) -> dict:
     # Embedding navbati: AI xizmati o'lsa foydalanuvchi ko'rmaydi (vektor
     # so'rovdan tashqarida hisoblanadi), lekin KIMDIR ko'rishi kerak.
     embeddings = await ops_service.embedding_health(db)
+    # AI sarfi: pul QAYERGA ketayotganini bilmasdan optimizatsiya qilib
+    # bo'lmaydi. Chegara 80% ga yetganda `needs_attention` yonadi — "tugadi"
+    # xabari allaqachon kechikkan xabar.
+    ai = await ai_budget.usage()
+    # Talabalar reestri (0016): bo'sh bo'lsa HAR yangi talaba
+    # "tasdiqlab bo'lmadi" xabarini oladi — bu jim nosozlik.
+    registry = await registry_service.stats(db)
     return {
         "outbox": outbox,
         "followups": followups,
         "embeddings": embeddings,
+        "ai": ai,
+        "registry": registry,
         "needs_attention": (
             outbox["needs_attention"]
             + followups["needs_attention"]
             + embeddings["needs_attention"]
+            + ai["needs_attention"]
+            + registry["needs_attention"]
         ),
     }
 

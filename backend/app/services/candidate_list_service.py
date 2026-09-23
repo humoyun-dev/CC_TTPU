@@ -40,7 +40,12 @@ from app.models.job import Job
 from app.models.placement import CandidateList, CandidateListMember
 from app.models.student import Student
 from app.models.user import User
-from app.services import consent_service, followup_service, outbox_service
+from app.services import (
+    consent_service,
+    followup_service,
+    outbox_service,
+    registry_service,
+)
 
 logger = logging.getLogger("ttpu.candidate_list")
 
@@ -198,6 +203,10 @@ async def add_member(
     student = await db.get(Student, student_id)
     if student is None:
         raise HTTPException(status_code=422, detail="Talaba topilmadi")
+    # Ro'yxat KORXONAGA taqdim etiladi, ya'ni bu tizimning tashqariga
+    # qaraydigan chekkasi. Tasdiqlanmagan talaba bu yerdan o'tmaydi (0017) —
+    # xodim uni avval tasdiqlashi kerak.
+    await registry_service.require_verified(db, student, detail_key="registry.readonly_staff")
 
     for existing in clist.members:
         if existing.student_id == student_id and existing.removed_at is None:

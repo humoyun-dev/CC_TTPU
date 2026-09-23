@@ -1,11 +1,20 @@
-import type { HTMLAttributes } from "react";
+import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
-export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+/**
+ * Karta — shadcn/ui tuzilmasi (Header / Title / Description / Action /
+ * Content / Footer).
+ *
+ * Soya ATAYLAB juda past (`shadow-xs`): bu ish tizimi, kartalar suzmasligi
+ * kerak. Lekin butunlay tekis ham emas — chegara va mayin soya birgalikda
+ * "yuza" hissini beradi, aks holda ekran chizmaga o'xshab qoladi.
+ */
+export function Card({ className, ...props }: ComponentProps<"div">) {
   return (
     <div
+      data-slot="card"
       className={cn(
-        "rounded-xl border border-line bg-surface shadow-[var(--shadow-card)]",
+        "flex flex-col gap-4 rounded-lg border bg-card py-4 text-card-foreground shadow-xs",
         className,
       )}
       {...props}
@@ -13,43 +22,102 @@ export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   );
 }
 
-export function CardHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("space-y-1 p-5 pb-3", className)} {...props} />;
-}
-
-export function CardTitle({ className, ...props }: HTMLAttributes<HTMLHeadingElement>) {
+export function CardHeader({ className, ...props }: ComponentProps<"div">) {
   return (
-    <h3
-      className={cn("text-[15px] font-semibold leading-tight tracking-tight text-ink", className)}
+    <div
+      data-slot="card-header"
+      className={cn(
+        "@container/card-header grid auto-rows-min grid-rows-[auto_auto] items-start gap-1 px-4 has-data-[slot=card-action]:grid-cols-[1fr_auto] [.border-b]:pb-4",
+        className,
+      )}
       {...props}
     />
   );
 }
 
-export function CardContent({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("p-5 pt-2", className)} {...props} />;
+export function CardTitle({ className, ...props }: ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="card-title"
+      className={cn("text-sm font-semibold leading-none", className)}
+      {...props}
+    />
+  );
 }
 
-export function Badge({
+export function CardDescription({ className, ...props }: ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="card-description"
+      className={cn("text-[13px] text-muted-foreground", className)}
+      {...props}
+    />
+  );
+}
+
+/** Sarlavha qatorining O'NG chetidagi amal (shadcn `card-action`). */
+export function CardAction({ className, ...props }: ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="card-action"
+      className={cn("col-start-2 row-span-2 row-start-1 self-start justify-self-end", className)}
+      {...props}
+    />
+  );
+}
+
+export function CardContent({ className, ...props }: ComponentProps<"div">) {
+  return <div data-slot="card-content" className={cn("px-4", className)} {...props} />;
+}
+
+export function CardFooter({ className, ...props }: ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="card-footer"
+      className={cn("flex items-center px-4 [.border-t]:pt-4", className)}
+      {...props}
+    />
+  );
+}
+
+/*
+ * Registr — ro'yxat uchun BITTA karta ichidagi chiziqli qatorlar.
+ *
+ * Nega alohida komponent: ro'yxat elementlarini alohida kartaga solish
+ * ularni "voqea"ga aylantiradi va solishtirishni qiyinlashtiradi.
+ * Foydalanuvchi esa aynan solishtiradi (qaysi vakansiya, qaysi ariza).
+ */
+export function Register({ className, ...props }: ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="register"
+      className={cn("overflow-hidden rounded-lg border bg-card shadow-xs", className)}
+      {...props}
+    />
+  );
+}
+
+export function RegisterRow({
   className,
-  variant = "default",
+  index = 0,
   ...props
-}: HTMLAttributes<HTMLSpanElement> & { variant?: "default" | "brand" | "green" | "yellow" | "red" }) {
-  const styles = {
-    default: "bg-slate-100 text-slate-700 ring-slate-200",
-    brand: "bg-brand-50 text-brand-700 ring-brand-200",
-    green: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-    yellow: "bg-amber-50 text-amber-700 ring-amber-200",
-    red: "bg-red-50 text-red-700 ring-red-200",
-  }[variant];
+}: ComponentProps<"div"> & { index?: number }) {
   return (
-    <span
+    <div
+      data-slot="register-row"
+      /* Qatorlar KETMA-KET chiziladi (har biri 22 ms kechikish bilan):
+         ro'yxat "paydo bo'ladi", birdan tashlanmaydi. Kechikish 8 qatordan
+         keyin to'xtaydi — aks holda uzun ro'yxatning oxiri kutib qolardi. */
+      style={{ animationDelay: `${Math.min(index, 8) * 22}ms` }}
       className={cn(
-        "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset",
-        styles,
+        "animate-row-in border-b px-4 py-3 transition-colors last:border-b-0 hover:bg-muted/60",
         className,
       )}
       {...props}
     />
   );
 }
+
+/* Eski import yo'llari buzilmasin: `Badge` ko'p sahifada shu fayldan
+   olinadi, lekin shadcn'da u alohida faylda turadi. */
+export { Badge, badgeVariants } from "./badge";

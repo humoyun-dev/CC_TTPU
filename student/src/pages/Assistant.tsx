@@ -55,15 +55,22 @@ export function Assistant() {
           </div>
         }
       />
-      <div className="flex-1 space-y-2 overflow-y-auto rounded-xl border border-line bg-surface p-4 shadow-[var(--shadow-card)]">
+      <div className="flex-1 space-y-2 overflow-y-auto rounded-md border border-border bg-card p-4">
+        {/* Bo'sh ekran — taklif, bo'shliq emas: nimadan boshlashni
+            aytmasa talaba oq maydonga qarab turadi. */}
+        {history.length === 0 && !busy && (
+          <p className="mx-auto max-w-[46ch] py-16 text-center text-sm text-muted-foreground">
+            {t(`assistant.empty_${mode}`)}
+          </p>
+        )}
         {history.map((m, i) => (
           <div
             key={i}
             className={
-              "max-w-[85%] rounded-2xl px-3.5 py-2 text-sm " +
+              "max-w-[85%] rounded-md px-3.5 py-2 text-sm " +
               (m.role === "user"
                 ? "ml-auto whitespace-pre-wrap rounded-br-sm bg-brand-600 text-white"
-                : "rounded-bl-sm bg-slate-100 text-slate-800")
+                : "rounded-bl-sm bg-muted text-foreground")
             }
           >
             {/* Talaba xabari ODDIY MATN (whitespace-pre-wrap bilan) — u
@@ -72,7 +79,7 @@ export function Assistant() {
             {m.role === "user" ? m.content : <Markdown text={m.content} />}
           </div>
         ))}
-        {busy && <div className="text-xs text-slate-400">…</div>}
+        {busy && <div className="text-xs text-muted-foreground/70">…</div>}
       </div>
       <div className="mt-3 flex gap-2">
         <Input

@@ -4,6 +4,8 @@ import { api, ApiError, type StaffFollowUp } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
+import { SkeletonRows } from "@/components/ui/skeleton";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Badge, Card, CardContent } from "@/components/ui/card";
 
@@ -33,22 +35,18 @@ export function Followups() {
       <PageHeader title={t("followup.title")} />
 
       <div className="flex flex-wrap items-center gap-3 text-xs">
-        <label className="flex items-center gap-2 text-muted">
-          <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />
+        <label className="flex items-center gap-2 text-muted-foreground">
+          <Checkbox checked={mine} onCheckedChange={(v) => setMine(v === true)} />
           {t("followup.mine")}
         </label>
-        <label className="flex items-center gap-2 text-muted">
-          <input
-            type="checkbox"
-            checked={overdue}
-            onChange={(e) => setOverdue(e.target.checked)}
-          />
+        <label className="flex items-center gap-2 text-muted-foreground">
+<Checkbox checked={overdue} onCheckedChange={(v) => setOverdue(v === true)} />
           {t("followup.overdueOnly")}
         </label>
       </div>
 
-      {loading && <p className="text-sm text-muted">{t("common.loading")}</p>}
-      {data && !data.length && <p className="text-sm text-muted">{t("followup.empty")}</p>}
+      {loading && <SkeletonRows rows={3} />}
+      {data && !data.length && <p className="text-sm text-muted-foreground">{t("followup.empty")}</p>}
 
       {data?.map((row) => (
         <Row key={row.id} row={row} onChanged={reload} />
@@ -86,12 +84,12 @@ function Row({ row, onChanged }: { row: StaffFollowUp; onChanged: () => void }) 
         : t("followup.answeredNo");
 
   return (
-    <Card className={row.overdue ? "border-danger/40" : undefined}>
+    <Card className={row.overdue ? "border-destructive/40" : undefined}>
       <CardContent className="space-y-2 py-3 text-sm">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium text-ink">{row.student_name}</span>
-          <span className="text-xs text-muted">{row.student_id_number}</span>
-          <span className="text-xs text-muted">
+          <span className="font-medium text-foreground">{row.student_name}</span>
+          <span className="text-xs text-muted-foreground">{row.student_id_number}</span>
+          <span className="text-xs text-muted-foreground">
             {row.company} · {row.position}
           </span>
           <Badge>{t(`followup.stage_${row.stage}`)}</Badge>
@@ -101,14 +99,14 @@ function Row({ row, onChanged }: { row: StaffFollowUp; onChanged: () => void }) 
         </div>
 
         {row.flag_reason && (
-          <p className="rounded bg-canvas p-2 text-xs text-slate-700">{row.flag_reason}</p>
+          <p className="rounded bg-muted p-2 text-xs text-foreground/80">{row.flag_reason}</p>
         )}
-        <p className="text-xs text-muted">
+        <p className="text-xs text-muted-foreground">
           {t("followup.attempts")}: {row.attempt}
           {row.due_at ? ` · ${t("followup.due")}: ${new Date(row.due_at).toLocaleDateString()}` : ""}
         </p>
 
-        {err && <p className="text-xs text-danger">{err}</p>}
+        {err && <p className="text-xs text-destructive">{err}</p>}
         <div className="flex flex-wrap gap-2">
           <Input
             className="max-w-md"

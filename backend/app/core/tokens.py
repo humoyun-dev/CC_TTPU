@@ -38,6 +38,18 @@ PURPOSE_EMAIL_CODE = "email_code"
 # mexanizm: botda parol so'ralmagani uchun hisob parolsiz yaratiladi.
 PURPOSE_PASSWORD_SET = "pw_set"
 
+# ── Brauzer boshlaydi, bot tasdiqlaydi (0017) ──────────────────────────────
+#
+# Ikkala oqim bir xil shaklda: web token oladi -> talaba botda tasdiqlaydi ->
+# web o'sha token bilan natijani so'raydi. Token qiymatida KUTILAYOTGAN ish
+# turadi (ro'yxatdan o'tish ma'lumoti yoki "kirish kutilmoqda"), natija esa
+# `_READY` maydonida — ya'ni "tasdiqlandimi?" degan savolga javob berish
+# uchun alohida jadval kerak emas.
+PURPOSE_REGISTER_PENDING = "reg_pending"
+PURPOSE_REGISTER_READY = "reg_ready"
+PURPOSE_TG_LOGIN_PENDING = "tglogin_pending"
+PURPOSE_TG_LOGIN_READY = "tglogin_ready"
+
 _TOK = "tok:"
 _CODE = "code:"
 _FAIL = "login:fail:"
@@ -77,6 +89,16 @@ async def consume(purpose: str, token: str) -> str | None:
     if not token:
         return None
     return await _client().getdel(f"{_TOK}{purpose}:{token}")
+
+
+async def put(purpose: str, token: str, value: str, *, ttl_seconds: int) -> None:
+    """Qiymatni MA'LUM token ostiga yozadi (`issue` yangi token yasaydi).
+
+    Kerak, chunki tasdiqlash oqimida token BRAUZERDA allaqachon bor: bot
+    tasdiqlaganda natija o'SHA token ostiga yozilishi kerak, aks holda
+    brauzer uni qaysi kalitdan izlashni bilmasdi.
+    """
+    await _client().set(f"{_TOK}{purpose}:{token}", value, ex=ttl_seconds)
 
 
 async def peek(purpose: str, token: str) -> str | None:

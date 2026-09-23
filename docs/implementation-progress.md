@@ -1,6 +1,7 @@
 # Bandlik CRM — bajarilgan ish va keyingi qadam
 
-> Reja: `docs/TTPU_AI_Agent_Ish_Rejasi.md` · Spetsifikatsiya: `docs/employment-crm-spec.md`
+> Reja: `docs/TTPU_AI_Agent_Ish_Rejasi.md` (bosqich 0–9) va `docs/12-haftalik-reja.md`
+> · Spetsifikatsiya: `docs/employment-crm-spec.md`
 >
 > Qoida: **tekshirilmagan narsa "ishlaydi" deb yozilmaydi.** Har bandda qanday
 > tekshirilgani va haqiqiy natija ko'rsatiladi.
@@ -11,6 +12,30 @@
 
 | Bosqich | Nomi | Holat |
 |---|---|---|
+| 0 | Joriy tizim auditi | ✅ bajarildi (2026-09-18) |
+| 1 | Ma'lumotlar modeli, rollar, audit | ✅ bajarildi (2026-09-18) |
+| 2 | Profil, so'rovnoma, ariza | ✅ bajarildi (2026-09-18) |
+| 3 | Korxonalar va yopiq vakansiyalar | ✅ bajarildi (2026-09-18) |
+| 4 | Nomzodlar ro'yxati va rozilik | ✅ bajarildi (2026-09-19) |
+| 5 | Xabarnoma + qo'lda natija — **Reliz 1** | ✅ bajarildi (2026-09-19) |
+| 6 | Korxona uchun maxsus havola | ✅ bajarildi (2026-09-20) |
+| 7 | Avtomatik kuzatuv va xodim vazifalari | ✅ bajarildi (2026-09-20) |
+| 8 | Hisobotlar va eksport | ✅ bajarildi (2026-09-20) |
+| 9 | AI va operatsion mustahkamlash | ✅ bajarildi (2026-09-20) |
+
+**12 haftalik reja** (`docs/12-haftalik-reja.md`):
+
+| Bosqich | Nomi | Holat |
+|---|---|---|
+| 1 | Pilotga tayyorlash | ✅ bajarildi (2026-09-21, PR #12–#13) |
+| 2 | Koordinator ish joyi | 🟡 ommaviy amallar va muddat eslatmasi ✅ (PR #15); korxonalar bilan aloqa tarixi ⬜ |
+| 3 | Muhandislik profili va izohli saralash | ⬜ |
+| 4 | Korxona bilan ishga olish jarayoni | ⬜ |
+| 5 | Talaba uchun karyera yordami | ⬜ |
+| 6 | Bandlik analitikasi va pilot bahosi | ⬜ |
+| — | Parallel: AI rejimi (bulutli, xarajat cheklovlari), talabalar reestri | ✅ (2026-09-23) |
+
+---|---|---|
 | 0 | Joriy tizim auditi | ✅ **bajarildi** (2026-09-18) |
 | 1 | Ma'lumotlar modeli, rollar, audit | ✅ **bajarildi** (2026-09-18) |
 | 2 | Profil, so'rovnoma, ariza | ✅ **bajarildi** (2026-09-18) |
@@ -2347,6 +2372,65 @@ yopildi.
 - ruff, ikkala frontend build, uchala locale to'plamining pariteti;
 - `scripts/pilot.py` — **41 qadam**, bo'shatish oqimi ham ichida;
 - nginx maskalashi ishlab turgan nginx ustida jonli tekshirildi.
+
+## Parallel yo'nalishlar — AI xarajati, talabalar reestri, parolsiz kirish, yangi dizayn (2026-09-23)
+
+Reja "maxfiylik va integratsiyalar parallel olib boriladi" deydi. Shu
+yo'nalishdagi to'rt ish bitta PR'da: ular bir xil fayllarga (sozlama,
+locale, auth, talaba servisi) tegadi va alohida-alohida sinab bo'lmaydi.
+Qarorlar: spetsifikatsiya §4, **HJ–IJ**.
+
+### AI xarajati (migratsiya 0015) — qarorlar HJ–HQ
+
+AI uchun alohida server yo'q (loyiha egasi, 2026-09-21), ya'ni bulutli xizmat va
+har chaqiruv pul. Optimizatsiya — chaqiruvlar SONI:
+- embedding matn izi bilan keshlanadi (`embedding_hash`): telefon o'zgarsa
+  vektor qayta so'ralmaydi;
+- saralash bahosi `ai_score_cache` da (vakansiya + nomzod konteksti izi) —
+  vakansiya matni tahrirlanmasa qayta ishga tushirish LLM'ga chiqmaydi;
+- kunlik chegara `AI_DAILY_CALL_LIMIT` fabrikada; oshsa tizim to'xtamaydi,
+  saralash qoidalar bo'yicha ishlaydi; sarf `ops/health` da, 80% da ogohlantirish.
+
+### Talabalar reestri (migratsiya 0016) — qarorlar HR–HZ, II
+
+Dekanat Excel'i (2979 talaba, 7 varaq) `scripts/import_registry.py` bilan
+yuklanadi (standart holda QURUQ ISH). Reestr to'siq emas, bayroq: topilgan
+talaba `registry_matched_at` oladi, topilmaganiga "Karyera markaziga kelib
+tasdiqlang" xabari ketadi. Pasport/JSHSHIR/telefon import qilinmaydi.
+
+### Parolsiz kirish, pochta ixtiyoriy (migratsiya 0017) — qarorlar IA–IJ
+
+Shaxsni `telegram_id` tasdiqlaydi, web login — talaba ID. Web'da ro'yxatdan
+o'tish: forma → botda tasdiq → parol havolasi. Tasdiqlanmagan talaba faqat
+o'qiydi (ariza bermaydi, ro'yxatga tushmaydi).
+
+2026-09-24 tuzatish: parol havolasi matnda yalang'och URL bo'lib kelardi
+(Telegram `localhost` ni havola deb tanimaydi). Endi u **"Ochish" tugmasi**
+ichida (`protect_content` — forward yopiq); dev'da `localhost` → `127.0.0.1`.
+Veb'dan boshlangan tiklashda bot "Ha" bosilganda havolani UMUMAN yubormasdi
+(locale'da `{link}` o'rni yo'q edi) — endi ikkala yo'l bitta yordamchidan
+o'tadi. Telegram Web'da jonli tekshirildi: tugma keldi, bosilganda
+`set-password` sahifasi brauzerda ochildi.
+
+### Yangi dizayn
+
+Ikkala frontend shadcn/ui (Radix) komponentlariga o'tdi: dialog, jadval,
+tab, toast (`sonner`), admin bosh sahifasida grafiklar (`recharts`).
+Mantiq o'zgarmadi — sahifalar o'sha API'ni chaqiradi.
+
+### Tekshiruv
+
+CI qadamlari lokal takrorlandi: ruff, compileall, bo'sh bazada
+`upgrade head` → `downgrade -1` → `upgrade head`, seed ×2, **372 test
+yashil**, `prune` quruq ish, ikkala frontend `npm ci` + `npm run build`.
+
+### Operatsion eslatma
+
+`supervisord` dagi `api` buyrug'i `sh -c` orqali ishlardi va `exec`
+qilmasdi: `supervisorctl restart api` shell'ni to'xtatar, uvicorn esa
+8000-portni ushlab ESKI kod bilan ishlashda davom etardi (yangi jarayon
+`Address already in use` bilan FATAL). `exec` qo'shildi — image qayta
+build qilingandan keyin kuchga kiradi.
 
 ## 12 haftalik reja — 2-bosqich: koordinator ish joyi (2026-09-21)
 

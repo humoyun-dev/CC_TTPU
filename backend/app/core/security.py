@@ -23,6 +23,23 @@ from app.core.database import get_db
 from app.models.enums import UserRole
 from app.models.user import User
 
+def identity_confirmed(user: User) -> bool:
+    """Hisob egasi ISBOTLANGANMI (migratsiya 0017).
+
+    Ikki yo'ldan biri yetarli:
+      - pochta tasdiqlangan — xodim va eski hisoblarning yo'li;
+      - Telegram bog'langan — botdan ro'yxatdan o'tgan talabaning yo'li.
+        Bog'lash faqat bot orqali bo'ladi, ya'ni bu ham ISBOT.
+
+    BITTA joyda, chunki shart uchta kirish yo'lida tekshiriladi (parol bilan
+    login, Telegram initData, bir martalik kirish tasdig'i). Uchta joyda
+    alohida yozilsa, bittasi yangilanmay qolib jim teshik bo'lardi — pochtasiz
+    talabani o'z hisobiga kirgizmaslik yoki aksincha, tasdiqlanmagan hisobni
+    ichkariga qo'yib yuborish.
+    """
+    return user.email_verified or user.telegram_id is not None
+
+
 # ── Parollar (Argon2id) ─────────────────────────────────────────────────────
 # DIQQAT: bu funksiyalar ataylab SEKIN va CPU'ni band qiladi (~50–100 ms).
 # Asinxron handlerdan TO'G'RIDAN-TO'G'RI chaqirmang — `run_in_threadpool` bilan

@@ -14,7 +14,15 @@ import {
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
-import { Input, Label, Select } from "@/components/ui/input";
+import { Users } from "lucide-react";
+import { Empty } from "@/components/ui/empty";
+import { SkeletonRows } from "@/components/ui/skeleton";
+import { Input, Label } from "@/components/ui/input";
+import { SelectField } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
+
+/* Radix `Select` bo'sh satrni qiymat deb qabul qilmaydi. */
+const NONE = "__none__";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 /**
@@ -71,37 +79,31 @@ export function Lists() {
         <CardContent className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <div>
             <Label>{t("lists.company")}</Label>
-            <Select
-              value={form.company_id}
-              onChange={(e) => setForm({ ...form, company_id: e.target.value })}
-            >
-              <option value="">—</option>
-              {companies?.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </Select>
+            <SelectField
+              value={form.company_id || NONE}
+              onValueChange={(v) => setForm({ ...form, company_id: v === NONE ? "" : v })}
+              options={[
+                { value: NONE, label: "—" },
+                ...(companies ?? []).map((c) => ({ value: c.id, label: c.name })),
+              ]}
+            />
           </div>
           <div>
             <Label>{t("lists.job")}</Label>
-            <Select
-              value={form.job_id}
-              onChange={(e) => setForm({ ...form, job_id: e.target.value })}
-            >
-              <option value="">{t("lists.jobOptional")}</option>
-              {jobs
-                ?.filter((j) => !form.company_id || j.company_id === form.company_id)
-                .map((j) => (
-                  <option key={j.id} value={j.id}>
-                    {j.title}
-                  </option>
-                ))}
-            </Select>
+            <SelectField
+              value={form.job_id || NONE}
+              onValueChange={(v) => setForm({ ...form, job_id: v === NONE ? "" : v })}
+              options={[
+                { value: NONE, label: t("lists.jobOptional") },
+                ...(jobs ?? [])
+                  .filter((j) => !form.company_id || j.company_id === form.company_id)
+                  .map((j) => ({ value: j.id, label: j.title })),
+              ]}
+            />
             {/* Vakansiyasiz ro'yxat tuzilishi mumkin, lekin rozilik so'rash
                 uchun u SHART — server 409 beradi. Xodim buni oldin bilsin. */}
             {!form.job_id && (
-              <p className="mt-1 text-xs text-muted">{t("lists.jobNeededForConsent")}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{t("lists.jobNeededForConsent")}</p>
             )}
           </div>
           <div>
@@ -120,24 +122,25 @@ export function Lists() {
               {t("lists.create")}
             </Button>
           </div>
-          {err && <p className="col-span-full text-xs text-danger">{err}</p>}
+          {err && <p className="col-span-full text-xs text-destructive">{err}</p>}
         </CardContent>
       </Card>
 
       <div className="flex items-center gap-2">
-        <span className="text-xs font-medium text-slate-600">{t("lists.status")}</span>
-        <Select value={status} onChange={(e) => setStatus(e.target.value)} className="w-40">
-          <option value="">{t("common.all")}</option>
-          {LIST_STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {t(`lists.status_${s}`)}
-            </option>
-          ))}
-        </Select>
+        <span className="text-xs font-medium text-muted-foreground">{t("lists.status")}</span>
+        <SelectField
+          className="w-40"
+          value={status || NONE}
+          onValueChange={(v) => setStatus(v === NONE ? "" : v)}
+          options={[
+            { value: NONE, label: t("common.all") },
+            ...LIST_STATUSES.map((s) => ({ value: s, label: t(`lists.status_${s}`) })),
+          ]}
+        />
       </div>
 
-      {loading && <p className="text-sm text-muted">{t("common.loading")}</p>}
-      {data && !data.length && <p className="text-sm text-muted">{t("lists.empty")}</p>}
+      {loading && <SkeletonRows rows={3} />}
+      {data && !data.length && <Empty icon={<Users />} title={t("lists.empty")} />}
 
       {data?.map((l) => (
         <ListCard
@@ -190,7 +193,7 @@ function ListCard({
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2 text-base">
           {list.title}
-          <span className="font-normal text-muted">
+          <span className="font-normal text-muted-foreground">
             {list.company_name}
             {list.job_title ? ` · ${list.job_title}` : ""}
           </span>
@@ -202,12 +205,12 @@ function ListCard({
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
         {list.shared_at && (
-          <p className="text-xs text-muted">
+          <p className="text-xs text-muted-foreground">
             {t("lists.sharedAt")}: {new Date(list.shared_at).toLocaleString()}
           </p>
         )}
         {list.closure_reason && (
-          <p className="text-xs text-muted">
+          <p className="text-xs text-muted-foreground">
             {t("lists.closedReason")}: {list.closure_reason}
           </p>
         )}
@@ -215,18 +218,18 @@ function ListCard({
         <div className="space-y-1">
           {active.map((m) => (
             <div key={m.id} className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="font-medium text-ink">{m.full_name}</span>
-              <span className="text-muted">{m.student_id_number}</span>
+              <span className="font-medium text-foreground">{m.full_name}</span>
+              <span className="text-muted-foreground">{m.student_id_number}</span>
               {m.candidacy_status && <Badge>{m.candidacy_status}</Badge>}
               {m.has_active_consent ? (
-                <Badge>✅ {t("lists.consentActive")}</Badge>
+                <Badge variant="success">{t("lists.consentActive")}</Badge>
               ) : (
                 <Badge>⏳ {t("lists.consentMissing")}</Badge>
               )}
               {list.status !== "SHARED" && list.status !== "CLOSED" && (
                 <button
                   type="button"
-                  className="ml-auto text-muted hover:text-danger"
+                  className="ml-auto text-muted-foreground hover:text-destructive"
                   onClick={async () => {
                     const reason = window.prompt(t("lists.removeReason") ?? "");
                     if (!reason) return;
@@ -242,14 +245,14 @@ function ListCard({
           {list.members
             .filter((m) => m.removed_at)
             .map((m) => (
-              <div key={m.id} className="flex items-center gap-2 text-xs text-muted">
+              <div key={m.id} className="flex items-center gap-2 text-xs text-muted-foreground">
                 <span className="line-through">{m.full_name}</span>
                 <span>{m.removal_reason}</span>
               </div>
             ))}
         </div>
 
-        {err && <p className="text-xs text-danger">{err}</p>}
+        {err && <p className="text-xs text-destructive">{err}</p>}
         {msg && <p className="text-xs text-brand-700">{msg}</p>}
 
         <div className="flex flex-wrap gap-2">
@@ -355,9 +358,9 @@ function LinkPanel({ listId }: { listId: string }) {
   };
 
   return (
-    <div className="space-y-2 rounded-lg border border-line bg-canvas p-3">
+    <div className="space-y-2 rounded-lg border border-border bg-muted p-3">
       <div className="flex items-center gap-2">
-        <span className="text-xs font-medium text-slate-600">{t("link.title")}</span>
+        <span className="text-xs font-medium text-muted-foreground">{t("link.title")}</span>
         <Button size="sm" variant="outline" onClick={act(() => api.issueEmployerLink(listId))}>
           + {t("link.issue")}
         </Button>
@@ -365,7 +368,7 @@ function LinkPanel({ listId }: { listId: string }) {
 
       {/* Xom token — BIR MARTALIK. Bu blok ataylab ko'zga tashlanadi. */}
       {fresh && (
-        <div className="rounded border border-accent-500/50 bg-accent-500/10 p-2">
+        <div className="rounded border border-signal/50 bg-signal/10 p-2">
           <p className="text-xs font-medium">{t("link.copyOnce")}</p>
           <code className="mt-1 block break-all text-xs">{fresh}</code>
           <Button
@@ -379,9 +382,9 @@ function LinkPanel({ listId }: { listId: string }) {
         </div>
       )}
 
-      {err && <p className="text-xs text-danger">{err}</p>}
-      {loading && <p className="text-xs text-muted">{t("common.loading")}</p>}
-      {data && !data.length && <p className="text-xs text-muted">{t("link.none")}</p>}
+      {err && <p className="text-xs text-destructive">{err}</p>}
+      {loading && <p className="text-xs text-muted-foreground">{t("common.loading")}</p>}
+      {data && !data.length && <p className="text-xs text-muted-foreground">{t("link.none")}</p>}
 
       {data?.map((l) => (
         <LinkRow
@@ -394,24 +397,24 @@ function LinkPanel({ listId }: { listId: string }) {
       ))}
 
       {logsFor && logs && (
-        <div className="space-y-1 border-t border-line pt-2">
+        <div className="space-y-1 border-t border-border pt-2">
           {/* Reja §10: jurnal havola OCHILGANINI bildiradi, aniq shaxsning
               ko'rganini TASDIQLAMAYDI. Bu matn hisobotda noto'g'ri talqin
               qilinmasligi uchun shu yerda turadi. */}
-          <p className="text-xs text-muted">{t("link.logsDisclaimer")}</p>
-          {!logs.length && <p className="text-xs text-muted">{t("link.noLogs")}</p>}
+          <p className="text-xs text-muted-foreground">{t("link.logsDisclaimer")}</p>
+          {!logs.length && <p className="text-xs text-muted-foreground">{t("link.noLogs")}</p>}
           {logs.map((g) => (
             <div key={g.id} className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="text-slate-400">
+              <span className="text-muted-foreground/70">
                 {new Date(g.created_at).toLocaleString()}
               </span>
               <Badge>{g.action}</Badge>
               {g.outcome && g.outcome !== "ok" ? (
                 <Badge>⛔ {g.outcome}</Badge>
               ) : (
-                <span className="text-muted">ok</span>
+                <span className="text-muted-foreground">ok</span>
               )}
-              {g.ip && <span className="text-muted">{g.ip}</span>}
+              {g.ip && <span className="text-muted-foreground">{g.ip}</span>}
             </div>
           ))}
         </div>
@@ -437,22 +440,22 @@ function LinkRow({
 
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs">
-      <code className="rounded bg-surface px-1.5 py-0.5">{link.token_prefix}…</code>
-      <span className="text-muted">
+      <code className="rounded bg-card px-1.5 py-0.5">{link.token_prefix}…</code>
+      <span className="text-muted-foreground">
         {t("link.until")} {new Date(link.expires_at).toLocaleDateString()}
       </span>
       {link.revoked_at && <Badge>{t("link.revoked")}</Badge>}
       {!link.revoked_at && expired && <Badge>{t("link.expired")}</Badge>}
       {link.rotated_from_id && <Badge>{t("link.rotated")}</Badge>}
-      <button type="button" className="text-muted underline" onClick={onLogs}>
+      <button type="button" className="text-muted-foreground underline" onClick={onLogs}>
         {t("link.logs")}
       </button>
       {!dead && (
         <>
-          <button type="button" className="text-muted underline" onClick={onRotate}>
+          <button type="button" className="text-muted-foreground underline" onClick={onRotate}>
             {t("link.rotate")}
           </button>
-          <button type="button" className="text-danger underline" onClick={onRevoke}>
+          <button type="button" className="text-destructive underline" onClick={onRevoke}>
             {t("link.revoke")}
           </button>
         </>
@@ -464,7 +467,13 @@ function LinkRow({
 /** Talaba qidiruvi + qo'shish. Filtrlar reja §8 dagi ro'yxat bo'yicha. */
 function MemberSearch({ list, onAdded }: { list: CandidateList; onAdded: () => void }) {
   const { t, i18n } = useTranslation();
-  const [f, setF] = useState({ q: "", min_gpa: "", language_level: "", skill: "" });
+  const [f, setF] = useState({
+    q: "",
+    min_gpa: "",
+    language_level: "",
+    skill: "",
+    unverifiedOnly: false,
+  });
   const [rows, setRows] = useState<StudentRow[] | null>(null);
   const [processes, setProcesses] = useState<Record<string, ActiveProcess[]>>({});
   const [err, setErr] = useState("");
@@ -479,6 +488,9 @@ function MemberSearch({ list, onAdded }: { list: CandidateList; onAdded: () => v
           min_gpa: f.min_gpa || undefined,
           language_level: f.language_level || undefined,
           skill: f.skill || undefined,
+          // Faqat tasdiqlanmaganlar — ularni chaqirib tasdiqlash uchun
+          // ro'yxati kerak (0016 dagi `idx_students_unmatched`).
+          registry_verified: f.unverifiedOnly ? "false" : undefined,
         }),
       );
     } catch (e) {
@@ -503,7 +515,7 @@ function MemberSearch({ list, onAdded }: { list: CandidateList; onAdded: () => v
   };
 
   return (
-    <div className="space-y-2 rounded-lg border border-line bg-canvas p-3">
+    <div className="space-y-2 rounded-lg border border-border bg-muted p-3">
       <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
         <Input
           placeholder={t("lists.searchName") ?? ""}
@@ -515,17 +527,17 @@ function MemberSearch({ list, onAdded }: { list: CandidateList; onAdded: () => v
           value={f.min_gpa}
           onChange={(e) => setF({ ...f, min_gpa: e.target.value })}
         />
-        <Select
-          value={f.language_level}
-          onChange={(e) => setF({ ...f, language_level: e.target.value })}
-        >
-          <option value="">{t("lists.anyLanguage")}</option>
-          {["A1", "A2", "B1", "B2", "C1", "C2"].map((l) => (
-            <option key={l} value={l}>
-              {l}+
-            </option>
-          ))}
-        </Select>
+        <SelectField
+          value={f.language_level || NONE}
+          onValueChange={(v) => setF({ ...f, language_level: v === NONE ? "" : v })}
+          options={[
+            { value: NONE, label: t("lists.anyLanguage") },
+            ...["A1", "A2", "B1", "B2", "C1", "C2"].map((l) => ({
+              value: l,
+              label: `${l}+`,
+            })),
+          ]}
+        />
         <Input
           placeholder={t("lists.skill") ?? ""}
           value={f.skill}
@@ -535,30 +547,43 @@ function MemberSearch({ list, onAdded }: { list: CandidateList; onAdded: () => v
           {t("lists.search")}
         </Button>
       </div>
+      <label className="flex items-center gap-2 text-xs text-muted-foreground">
+        <Checkbox
+          checked={f.unverifiedOnly}
+          onCheckedChange={(v) => setF({ ...f, unverifiedOnly: v === true })}
+        />
+        {t("lists.unverifiedOnly")}
+      </label>
 
-      {err && <p className="text-xs text-danger">{err}</p>}
-      {rows && !rows.length && <p className="text-xs text-muted">{t("lists.noStudents")}</p>}
+      {err && <p className="text-xs text-destructive">{err}</p>}
+      {rows && !rows.length && <p className="text-xs text-muted-foreground">{t("lists.noStudents")}</p>}
 
       {rows?.map((s) => (
         <div key={s.student_id} className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="font-medium text-ink">{s.student_name}</span>
-          <span className="text-muted">
+          <span className="font-medium text-foreground">{s.student_name}</span>
+          {/* Universitet ro'yxatida topilmagan talaba (0016). Bu MAN QILMAYDI
+              — xodim sababini biladi (reestr to'liq emas), lekin korxonaga
+              taqdim etishdan oldin ko'rishi kerak. */}
+          {!s.registry_verified && (
+            <Badge variant="warning">{t("lists.notInRegistry")}</Badge>
+          )}
+          <span className="text-muted-foreground">
             {s.student_id_number} · {catalogLabel(s.program, i18n.language)} · GPA {s.current_gpa}
             {s.language_level ? ` · ${s.language_level}` : ""}
           </span>
-          {s.verified_skills.length > 0 && <Badge>✅ {s.verified_skills.join(", ")}</Badge>}
+          {s.verified_skills.length > 0 && <Badge variant="success">{s.verified_skills.join(", ")}</Badge>}
           {s.unverified_skills.length > 0 && (
-            <span className="text-muted">({s.unverified_skills.join(", ")})</span>
+            <span className="text-muted-foreground">({s.unverified_skills.join(", ")})</span>
           )}
           {processes[s.student_id]?.length ? (
             <Badge>
-              ⚠ {t("lists.otherProcesses")}:{" "}
+              {t("lists.otherProcesses")}:{" "}
               {processes[s.student_id].map((p) => p.company).join(", ")}
             </Badge>
           ) : (
             <button
               type="button"
-              className="text-muted underline"
+              className="text-muted-foreground underline"
               onClick={loadProcesses(s.student_id)}
             >
               {t("lists.checkProcesses")}

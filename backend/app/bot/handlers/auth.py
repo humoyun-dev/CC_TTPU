@@ -25,9 +25,10 @@ from aiogram import F, Router
 from aiogram.filters import CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
+from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.bot import api_client as api
-from app.bot.texts import MENU, tr
+from app.bot.texts import MENU, lang_of, send_secret_link, tr
 from app.core.config import settings
 
 logger = logging.getLogger("ttpu.bot.auth")
@@ -37,6 +38,18 @@ router = Router(name="auth")
 # Deep-link prefikslari. PREFIKSSIZ token = eski bog'lash havolasi (orqaga
 # moslik): ilgari `/start <token>` har doim bog'lash deb qabul qilinardi.
 _LINK_PREFIX = "lk_"
+# 0017: brauzer boshlaydigan ikki oqim — ro'yxatdan o'tish va kirish.
+_REGISTER_PREFIX = "reg_"
+_LOGIN_PREFIX = "login_"
+
+# Tasdiq tugmasi HAR IKKALA oqimda bor va u bezak emas. Havola BOSHQA odamdan
+# kelgan bo'lishi mumkin: [Start] ning o'zi yetarli bo'lsa, begona odamning
+# ro'yxatdan o'tishiga sizning Telegramingiz bog'lanib qolardi. Shuning uchun
+# ogohlantirish bilan birga aniq "Ha/Yo'q" so'raladi.
+#
+# ponytail: tasdiqda ism/ID KO'RSATILMAYDI — buning uchun kutilayotgan
+# ma'lumotni o'qiydigan alohida endpoint kerak bo'lardi. Ogohlantirish shu
+# bosqich uchun yetarli; ism ko'rsatish kerak bo'lsa, `reg_peek` qo'shiladi.
 
 _HOW_TO_LINK = (
     "Telegram hisobingiz TTPU profiliga bog'lanmagan.\n\n"
@@ -57,6 +70,25 @@ async def start_with_token(msg: Message, command: CommandObject, state: FSMConte
     turdagi deep-link qo'shilsa u "havola yaroqsiz" bo'lib o'lardi.
     """
     arg = (command.args or "").strip()
+    if arg.startswith(_REGISTER_PREFIX):
+        token = arg[len(_REGISTER_PREFIX):]
+        if not token:
+            await msg.answer(tr("reg.link_invalid", "UZ"))
+            return
+        await _ask_confirm(
+            msg, f"rg:y:{token}", f"rg:n:{token}", tr("reg.confirm_web", "UZ")
+        )
+        return
+    if arg.startswith(_LOGIN_PREFIX):
+        token = arg[len(_LOGIN_PREFIX):]
+        if not token:
+            await msg.answer(tr("reg.link_invalid", "UZ"))
+            return
+        await _ask_confirm(
+            msg, f"lg:y:{token}", f"lg:n:{token}", tr("reg.confirm_login", "UZ")
+        )
+        return
+
     token = arg[len(_LINK_PREFIX):] if arg.startswith(_LINK_PREFIX) else arg
     if not token:
         await msg.answer(_HOW_TO_LINK)
@@ -75,16 +107,79 @@ async def start_with_token(msg: Message, command: CommandObject, state: FSMConte
     # yarim to'ldirilgan oqimi (masalan anketa) yo'q qilinmasin.
     await state.clear()
     lang = me.get("language", "UZ")
-    await msg.answer(
-        f"✅ {tr('reg.already', lang, email=me['corporate_email'])}",
-        reply_markup=MENU(lang),
+    await msg.answer(f"✅ {_already_text(me, lang)}", reply_markup=MENU(lang))
+
+
+def _already_text(me: dict, lang: str) -> str:
+    """"Hisobingiz bor" matni. Pochta 0017 dan keyin BO'LMASLIGI mumkin."""
+    email = me.get("corporate_email")
+    return (
+        tr("reg.already", lang, email=email) if email
+        else tr("reg.already_no_email", lang)
     )
 
+
+async def _ask_confirm(msg: Message, yes: str, no: str, question: str) -> None:
+    """Brauzerdan kelgan so'rovni tasdiqlashni so'raydi.
+
+    `callback_data` chaqiruvchida TO'LIQ yoziladi, bu yerda qurilmaydi:
+    `test_m28` manbadagi prefikslarni o'qib 64 baytlik Telegram chegarasini
+    qo'riqlaydi, va hisoblangan prefiksni u ko'ra olmasdi.
+    """
+    kb = InlineKeyboardBuilder()
+    kb.button(text=tr("common.yes", "UZ"), callback_data=yes)
+    kb.button(text=tr("common.no", "UZ"), callback_data=no)
+    kb.adjust(2)
+    await msg.answer(question, reply_markup=kb.as_markup())
+
+
+@router.callback_query(F.data.startswith("rg:"))
+async def register_web_decision(cb: CallbackQuery, state: FSMContext) -> None:
+    """Web'da to'ldirilgan forma: [Ha] bosilsa hisob YARATILADI."""
+    try:
+        _, decision, token = cb.data.split(":", 2)
+    except ValueError:
+        await cb.answer()
+        return
+    await cb.answer()
+    if decision != "y":
+        await cb.message.answer(tr("reg.cancelled", "UZ"))
+        return
+    try:
+        await api.register_web_confirm(token, cb.from_user.id)
+    except api.BackendError as exc:
+        await cb.message.answer(exc.detail)
+        return
+    # Oqim o'rtasida botda ham ro'yxatdan o'tayotgan bo'lsa, u endi keraksiz.
+    await state.clear()
+    me = await api.get_me(cb.from_user.id)
+    lang = me.get("language", "UZ")
+    await cb.message.answer(tr("reg.web_done", lang), reply_markup=MENU(lang))
+
+
+@router.callback_query(F.data.startswith("lg:"))
+async def telegram_login_decision(cb: CallbackQuery) -> None:
+    """"Telegram orqali kirish": [Ha] bosilsa brauzer JWT oladi."""
+    try:
+        _, decision, token = cb.data.split(":", 2)
+    except ValueError:
+        await cb.answer()
+        return
+    await cb.answer()
+    if decision != "y":
+        await cb.message.answer(tr("reg.cancelled", "UZ"))
+        return
+    try:
+        result = await api.telegram_login_confirm(token, cb.from_user.id)
+    except api.BackendError as exc:
+        await cb.message.answer(exc.detail)
+        return
+    await cb.message.answer(result["detail"])
 
 # ── Parol o'rnatishni tasdiqlash (qaror E/Q) ───────────────────────────────
 
 @router.callback_query(F.data.startswith("pw:"))
-async def password_decision(cb: CallbackQuery) -> None:
+async def password_decision(cb: CallbackQuery, state: FSMContext) -> None:
     """[Ha]/[Yo'q] tugmalari. Tokenni backend tekshiradi.
 
     `telegram_id` tokenning egasiga mos kelishini BACKEND tekshiradi (qaror Q):
@@ -105,4 +200,10 @@ async def password_decision(cb: CallbackQuery) -> None:
         return
 
     await cb.answer()
-    await cb.message.answer(result["detail"])
+    if "link" not in result:  # rad etildi — havola yo'q
+        await cb.message.answer(result["detail"])
+        return
+    await send_secret_link(
+        cb.message, result["detail"], result["link"],
+        await lang_of(state, cb.from_user.id),
+    )

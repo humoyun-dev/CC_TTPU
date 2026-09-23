@@ -8,10 +8,17 @@ import {
   type ReportPayload,
 } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
+import { Download } from "lucide-react";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Input, Label } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { InfoTip } from "@/components/ui/tooltip";
+import { toast } from "@/components/ui/sonner";
 
 /**
  * Hisobotlar (reja §12).
@@ -46,8 +53,13 @@ export function Reports() {
     setErr("");
     try {
       await api.downloadReportCsv(name, params);
+      // Yuklab olish BRAUZER ishi: sahifada hech narsa o'zgarmaydi, ya'ni
+      // tasdiqsiz xodim "bosildimi?" deb ikkinchi marta bosardi.
+      toast.success(t("reports.csvDone"));
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "error");
+      const m = e instanceof ApiError ? e.message : "error";
+      setErr(m);
+      toast.error(m);
     }
   };
 
@@ -55,57 +67,78 @@ export function Reports() {
     <div className="space-y-4">
       <PageHeader title={t("reports.title")} />
 
-      <div className="flex flex-wrap items-end gap-2">
-        {REPORTS.map((r) => (
-          <Button
-            key={r}
-            size="sm"
-            variant={r === name ? "default" : "outline"}
-            onClick={() => setName(r)}
-          >
-            {t(`reports.name_${r}`)}
-          </Button>
-        ))}
-      </div>
+      {/* Hisobot turlari — TABS (Radix), tugmalar qatori emas: bu bitta
+          ma'lumotning kesimlari, ya'ni o'zaro istisno tanlov. Klaviatura
+          bilan o'q tugmalarida yurish ham shundan keladi. */}
+      <Tabs value={name} onValueChange={setName}>
+        <TabsList className="flex-wrap">
+          {REPORTS.map((r) => (
+            <TabsTrigger key={r} value={r}>
+              {t(`reports.name_${r}`)}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
 
-      <div className="flex flex-wrap items-end gap-2">
-        <div>
-          <p className="mb-1 text-xs text-muted">{t("reports.from")}</p>
-          <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
-        </div>
-        <div>
-          <p className="mb-1 text-xs text-muted">{t("reports.to")}</p>
-          <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
-        </div>
-        {name === "students" && (
+      <Card>
+        <CardContent className="flex flex-wrap items-end gap-3">
           <div>
-            <p className="mb-1 text-xs text-muted">{t("reports.groupBy")}</p>
-            <div className="flex gap-1">
-              {["program", "course_year", "graduation_year"].map((g) => (
-                <Button
-                  key={g}
-                  size="sm"
-                  variant={g === groupBy ? "default" : "outline"}
-                  onClick={() => setGroupBy(g)}
-                >
-                  {t(`reports.group_${g}`)}
-                </Button>
-              ))}
-            </div>
+            <Label>{t("reports.from")}</Label>
+            <Input
+              type="date"
+              className="w-40"
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+            />
           </div>
-        )}
-        {(REPORTS_WITH_CSV as readonly string[]).includes(name) && (
-          <Button size="sm" variant="outline" onClick={download}>
-            ↓ CSV
-          </Button>
-        )}
-      </div>
+          <div>
+            <Label>{t("reports.to")}</Label>
+            <Input
+              type="date"
+              className="w-40"
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+            />
+          </div>
+          {name === "students" && (
+            <div>
+              <Label>{t("reports.groupBy")}</Label>
+              <Tabs value={groupBy} onValueChange={setGroupBy}>
+                <TabsList>
+                  {["program", "course_year", "graduation_year"].map((g) => (
+                    <TabsTrigger key={g} value={g}>
+                      {t(`reports.group_${g}`)}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </Tabs>
+            </div>
+          )}
+          {(REPORTS_WITH_CSV as readonly string[]).includes(name) && (
+            <Button variant="outline" className="ml-auto" onClick={download}>
+              <Download />
+              CSV
+            </Button>
+          )}
+        </CardContent>
+      </Card>
 
-      {err && <p className="text-xs text-danger">{err}</p>}
-      {error && <p className="text-sm text-danger">{error}</p>}
-      {loading && <p className="text-sm text-muted">{t("common.loading")}</p>}
+      {(err || error) && (
+        <Alert variant="destructive">
+          <AlertDescription>{err || error}</AlertDescription>
+        </Alert>
+      )}
+      {loading && (
+        <Card>
+          <CardContent className="space-y-2.5">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <Skeleton key={i} className="h-5 w-full" />
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
-      {data && <ReportBody name={name} data={data} />}
+      {data && !loading && <ReportBody name={name} data={data} />}
     </div>
   );
 }
@@ -115,8 +148,8 @@ function Meta({ data }: { data: ReportPayload }) {
   const { t } = useTranslation();
   const df = data.date_field;
   return (
-    <div className="space-y-1 rounded-lg bg-canvas p-3 text-xs text-muted">
-      <p>
+    <div className="space-y-1 rounded-md border bg-muted p-3 text-xs text-muted-foreground">
+      <p className="flex items-center gap-1.5">
         <b>{t("reports.dateField")}:</b>{" "}
         {df === null || df === undefined
           ? t("reports.noDateFilter")
@@ -137,7 +170,12 @@ function Meta({ data }: { data: ReportPayload }) {
         </p>
       )}
       {data.source_split && <p>{data.source_split}</p>}
-      {data.caveat && <p className="text-danger">⚠ {data.caveat}</p>}
+      {data.caveat && (
+        <p className="flex items-start gap-1.5 text-warning">
+          <InfoTip>{data.caveat}</InfoTip>
+          {data.caveat}
+        </p>
+      )}
     </div>
   );
 }
@@ -170,19 +208,26 @@ function ReportBody({ name, data }: { name: string; data: ReportPayload }) {
         </CardHeader>
         <CardContent className="space-y-2">
           <Meta data={data} />
-          {data.stages.map((s) => (
-            <div key={s.stage} className="flex items-center gap-2 text-sm">
-              <span className="w-28 shrink-0 text-xs text-muted">
+          {data.stages.map((s, i) => (
+            <div key={s.stage} className="flex items-center gap-3 text-sm">
+              <span className="w-32 shrink-0 text-xs text-muted-foreground">
                 {t(`candidacy.${s.stage}`)}
               </span>
-              <div className="h-4 flex-1 overflow-hidden rounded bg-canvas">
+              <div className="h-5 flex-1 overflow-hidden rounded-sm bg-muted">
+                {/* Chiziq CHAPDAN o'sadi (`origin-left` + `scaleX`), ya'ni
+                    voronka "quyiladi". Kechikish tartibi bosqich tartibi
+                    bilan bir xil — ko'z yo'lni ketma-ket kuzatadi. */}
                 <div
-                  className="h-full bg-brand-600"
-                  style={{ width: top ? `${(s.count / top) * 100}%` : "0%" }}
+                  className="h-full origin-left animate-bar-grow bg-primary"
+                  style={{
+                    width: top ? `${(s.count / top) * 100}%` : "0%",
+                    animationDelay: `${i * 60}ms`,
+                  }}
                 />
               </div>
-              <span className="w-20 shrink-0 text-right tabular-nums">
-                {s.count} · {pct(s.pct_of_invited)}
+              <span className="w-24 shrink-0 text-right tabular-nums">
+                <span className="font-semibold">{s.count}</span>{" "}
+                <span className="text-muted-foreground">{pct(s.pct_of_invited)}</span>
               </span>
             </div>
           ))}
@@ -198,36 +243,34 @@ function ReportBody({ name, data }: { name: string; data: ReportPayload }) {
       <Card>
         <CardContent className="space-y-2 py-3">
           <Meta data={data} />
-          {!rows.length && <p className="text-sm text-muted">{t("reports.empty")}</p>}
+          {!rows.length && <p className="text-sm text-muted-foreground">{t("reports.empty")}</p>}
           {rows.length > 0 && (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-line text-left text-xs text-muted">
-                    {cols.map((c) => (
-                      <th key={c} className="py-1 pr-3 font-medium">
-                        {t(`reports.col_${c}`, { defaultValue: c })}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r, i) => (
-                    <tr key={i} className="border-b border-line/50">
-                      {cols.map((c) => (
-                        <td key={c} className="py-1 pr-3 tabular-nums">
-                          {c.endsWith("_pct")
-                            ? pct(r[c] as number | null)
-                            : r[c] === null
-                              ? "—"
-                              : String(r[c])}
-                        </td>
-                      ))}
-                    </tr>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  {cols.map((c) => (
+                    <TableHead key={c}>
+                      {t(`reports.col_${c}`, { defaultValue: c })}
+                    </TableHead>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map((r, i) => (
+                  <TableRow key={i}>
+                    {cols.map((c) => (
+                      <TableCell key={c} className="tabular-nums">
+                        {c.endsWith("_pct")
+                          ? pct(r[c] as number | null)
+                          : r[c] === null
+                            ? "—"
+                            : String(r[c])}
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
           )}
         </CardContent>
       </Card>
@@ -248,8 +291,8 @@ function ReportBody({ name, data }: { name: string; data: ReportPayload }) {
                   (typeof v === "number" || typeof v === "string" || v === null),
               )
               .map(([k, v]) => (
-                <tr key={k} className="border-b border-line/50">
-                  <th className="py-1 text-left text-xs font-medium text-muted">
+                <tr key={k} className="border-b border-border/50">
+                  <th className="py-1 text-left text-xs font-medium text-muted-foreground">
                     {t(`reports.col_${k}`, { defaultValue: k })}
                   </th>
                   <td className="py-1 tabular-nums">
@@ -265,7 +308,7 @@ function ReportBody({ name, data }: { name: string; data: ReportPayload }) {
           .filter(([k]) => k !== "date_field")
           .map(([k, v]) => (
             <div key={k}>
-              <p className="mt-2 text-xs font-medium text-muted">
+              <p className="mt-2 text-xs font-medium text-muted-foreground">
                 {t(`reports.col_${k}`, { defaultValue: k })}
               </p>
               <div className="flex flex-wrap gap-2">

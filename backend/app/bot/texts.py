@@ -12,11 +12,18 @@ yozuv tilga bog'liq.
 """
 from __future__ import annotations
 
-from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.types import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    KeyboardButton,
+    Message,
+    ReplyKeyboardMarkup,
+)
 
 from app.core.i18n import t as tr
 
-__all__ = ["MENU", "tr"]
+__all__ = ["MENU", "send_secret_link", "tr"]
 
 # (tarjima kaliti, emoji) — tugma matni `emoji + tarjima`.
 # Handlerlar tugmani MATNI bo'yicha tanigani uchun (`F.text == ...`) mos
@@ -32,6 +39,7 @@ _MENU_ITEMS = (
     ("menu.upload", "⬆️"),
     ("menu.assistant", "💬"),
     ("menu.language", "🌐"),
+    ("menu.web_password", "🔑"),
 )
 
 
@@ -53,6 +61,10 @@ def MENU(lang: str = "UZ") -> ReplyKeyboardMarkup:  # noqa: N802 — klaviatura 
          KeyboardButton(text=menu_label("menu.upload", lang))],
         [KeyboardButton(text=menu_label("menu.assistant", lang)),
          KeyboardButton(text=menu_label("menu.language", lang))],
+        # Web'ga kirish uchun parol. Botdan ro'yxatdan o'tgan talabada pochta
+        # YO'Q (0017), ya'ni `/auth/password/reset` (pochta bilan ishlaydi)
+        # unga yaramaydi — bu tugma uning yagona yo'li.
+        [KeyboardButton(text=menu_label("menu.web_password", lang))],
     ]
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
 
@@ -102,3 +114,26 @@ def menu_btn(key: str):
         return is_menu(getattr(message, "text", None), key)
 
     return _matches
+
+
+async def send_secret_link(message: Message, text: str, url: str, lang: str) -> None:
+    """Maxfiy havolani matnda emas, "Ochish" TUGMASI ichida yuboradi.
+
+    Yalang'och URL chatda ko'rinib turadi va nusxalanadi. `protect_content`
+    xabarni forward/saqlashni ham yopadi: parol havolasi boshqa chatga
+    o'tib ketmasin.
+
+    Telegram TLD'siz hostni (`localhost`) URL deb tan olmaydi — tugma rad
+    etiladi, matndagi havola esa bosilmaydi. `127.0.0.1` o'tadi, shuning
+    uchun dev'da almashtiramiz; prod'da PUBLIC_BASE_URL haqiqiy domen.
+    """
+    url = url.replace("://localhost", "://127.0.0.1", 1)
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text=tr("common.open", lang), url=url)]]
+    )
+    try:
+        await message.answer(text, reply_markup=kb, protect_content=True)
+    except TelegramBadRequest:
+        # Boshqa TLD'siz host (masalan `http://server:8080`) — tugmasiz bo'lsa
+        # ham havola yetib borsin, aks holda talaba parol qo'ya olmaydi.
+        await message.answer(f"{text}\n\n{url}", protect_content=True)

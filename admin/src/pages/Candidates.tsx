@@ -12,7 +12,11 @@ import {
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
+import { SelectField } from "@/components/ui/select";
+
+/* Radix `Select` bo'sh satrni qiymat deb qabul qilmaydi. */
+const NONE = "__none__";
 import { Badge, Card, CardContent } from "@/components/ui/card";
 
 export function Candidates() {
@@ -101,10 +105,10 @@ export function Candidates() {
           </div>
         }
       />
-      {msg && <p className="text-xs text-muted">{msg}</p>}
-      {loading && <p className="text-sm text-muted">{t("common.loading")}</p>}
+      {msg && <p className="text-xs text-muted-foreground">{msg}</p>}
+      {loading && <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}
       {!loading && (data?.length ?? 0) === 0 && (
-        <p className="rounded-xl border border-dashed border-line bg-surface/50 p-8 text-center text-sm text-muted">
+        <p className="rounded-md border border-border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
           {t("candidates.empty")}
         </p>
       )}
@@ -131,27 +135,27 @@ function Row({
     <Card>
       <CardContent className="space-y-1 py-3">
         <div className="flex items-center gap-2">
-          <span className="text-slate-400">{index + 1}.</span>
+          <span className="text-muted-foreground/70">{index + 1}.</span>
           <span className="font-medium">{row.student_name}</span>
-          <span className="text-xs text-slate-500">{row.student_id_number}</span>
+          <span className="text-xs text-muted-foreground">{row.student_id_number}</span>
           <Badge className="ml-auto">{t(`candidacy.${row.candidacy_status}`)}</Badge>
           {row.match_score != null && (
-            <Badge variant="green">
+            <Badge variant="success">
               {t("candidates.score")} {row.match_score}
             </Badge>
           )}
         </div>
-        <div className="text-xs text-slate-500">
+        <div className="text-xs text-muted-foreground">
           {catalogLabel(row.program, i18n.language)} · GPA {row.current_gpa} ·{" "}
           {row.language_level ?? "—"}
         </div>
-        <div className="text-xs text-slate-500">
+        <div className="text-xs text-muted-foreground">
           {t("candidates.skills")}: {row.verified_skills.join(", ") || "—"}
         </div>
         {/* AI izohi XODIM uchun. Korxonaga ketadigan dosyega KIRMAYDI
             (qaror V) — u ichki baho, xodim tasdiqlagan ma'lumot emas. */}
         {row.ai_reasoning && (
-          <div className="text-xs text-slate-700">
+          <div className="text-xs text-foreground/80">
             <i>{t("candidates.reasoning")}:</i> {row.ai_reasoning}
           </div>
         )}
@@ -223,27 +227,20 @@ function OutcomeForm({
   };
 
   return (
-    <div className="grid grid-cols-2 gap-2 rounded-lg border border-line bg-canvas p-3 md:grid-cols-3">
-      <Select
+    <div className="grid grid-cols-2 gap-2 rounded-lg border border-border bg-muted p-3 md:grid-cols-3">
+      <SelectField
         value={form.new_status}
-        onChange={(e) => setForm({ ...form, new_status: e.target.value })}
-      >
-        {OUTCOME_STATUSES.map((s) => (
-          <option key={s} value={s}>
-            {t(`candidacy.${s}`)}
-          </option>
-        ))}
-      </Select>
-      <Select
+        onValueChange={(v) => setForm({ ...form, new_status: v })}
+        options={OUTCOME_STATUSES.map((s) => ({ value: s, label: t(`candidacy.${s}`) }))}
+      />
+      <SelectField
         value={form.outcome_source}
-        onChange={(e) => setForm({ ...form, outcome_source: e.target.value })}
-      >
-        {OUTCOME_SOURCES.map((s) => (
-          <option key={s} value={s}>
-            {t(`outcome.source_${s}`)}
-          </option>
-        ))}
-      </Select>
+        onValueChange={(v) => setForm({ ...form, outcome_source: v })}
+        options={OUTCOME_SOURCES.map((s) => ({
+          value: s,
+          label: t(`outcome.source_${s}`),
+        }))}
+      />
       <Input
         placeholder={t("outcome.reason") ?? ""}
         value={form.reason}
@@ -257,27 +254,26 @@ function OutcomeForm({
             value={form.started_on}
             onChange={(e) => setForm({ ...form, started_on: e.target.value })}
           />
-          <Select
-            value={form.started_company_id}
-            onChange={(e) => setForm({ ...form, started_company_id: e.target.value })}
-          >
-            <option value="">{t("outcome.company")}</option>
-            {companies?.map((co) => (
-              <option key={co.id} value={co.id}>
-                {co.name}
-              </option>
-            ))}
-          </Select>
+          <SelectField
+            value={form.started_company_id || NONE}
+            onValueChange={(v) =>
+              setForm({ ...form, started_company_id: v === NONE ? "" : v })
+            }
+            options={[
+              { value: NONE, label: t("outcome.company") },
+              ...(companies ?? []).map((co) => ({ value: co.id, label: co.name })),
+            ]}
+          />
           <Input
             placeholder={t("outcome.position") ?? ""}
             value={form.started_position}
             onChange={(e) => setForm({ ...form, started_position: e.target.value })}
           />
-          <p className="col-span-full text-xs text-muted">{t("outcome.startedHint")}</p>
+          <p className="col-span-full text-xs text-muted-foreground">{t("outcome.startedHint")}</p>
         </>
       )}
 
-      {err && <p className="col-span-full text-xs text-danger">{err}</p>}
+      {err && <p className="col-span-full text-xs text-destructive">{err}</p>}
       <div className="col-span-full">
         <Button size="sm" disabled={busy} onClick={submit}>
           {t("outcome.save")}

@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import pytest  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
-from _helpers import program_id  # noqa: E402
+from _helpers import program_id, verified  # noqa: E402
 
 from app.core import tokens  # noqa: E402
 from app.core.database import AsyncSessionLocal  # noqa: E402
@@ -51,14 +51,14 @@ async def _make_student(tag: str):
         u = User(corporate_email=f"m23.{tag}@turin.uz", email_verified=True)
         db.add(u)
         await db.flush()
-        st = await student_service.onboard(
+        st = await verified(db, await student_service.onboard(
             db, u,
             StudentOnboarding(
                 student_id_number=f"M23{tag}", first_name="A", last_name="B",
                 program_id=await program_id(db), current_gpa=3.0,
                 graduation_year=2027, employment_status=EmploymentStatus.SEEKING,
             ),
-        )
+        ))
         await db.commit()
         return u.id, st.id
 
@@ -83,6 +83,7 @@ async def _purge(tag: str) -> None:
             " (SELECT id FROM users WHERE corporate_email LIKE :u))",
             "DELETE FROM students WHERE user_id IN"
             " (SELECT id FROM users WHERE corporate_email LIKE :u)",
+            "DELETE FROM notification_outbox WHERE recipient_user_id IN (SELECT id FROM users WHERE corporate_email LIKE :u)",
             "DELETE FROM users WHERE corporate_email LIKE :u",
         ):
             await db.execute(text(q), {"u": f"%{tag}@turin.uz"})

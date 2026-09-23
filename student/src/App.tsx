@@ -1,4 +1,4 @@
-import { Navigate, Route, HashRouter, Routes } from "react-router-dom";
+import { Navigate, Route, HashRouter, Routes, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import { AppShell } from "@/components/AppShell";
@@ -12,15 +12,21 @@ import { Notifications } from "@/pages/Notifications";
 import { Requests } from "@/pages/Requests";
 import { Consents } from "@/pages/Consents";
 import { Assistant } from "@/pages/Assistant";
+import { Toaster } from "@/components/ui/sonner";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { SkeletonRows } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
 
 function Shell() {
   const { me, loading, logout } = useAuth();
   const { t } = useTranslation();
 
+  // Yuklanish — matn emas, SKELET: kelajakdagi tuzilmani egallab turadi,
+  // ya'ni ma'lumot kelganda sahifa sakramaydi.
   if (loading)
     return (
-      <div className="grid min-h-dvh place-items-center text-sm text-muted">
-        {t("common.loading")}
+      <div className="mx-auto w-full max-w-4xl space-y-4 p-6">
+        <SkeletonRows rows={5} />
       </div>
     );
   if (!me) return <Login />;
@@ -29,14 +35,11 @@ function Shell() {
   if (me.role !== "STUDENT") {
     return (
       <div className="grid min-h-dvh place-items-center px-4">
-        <div className="max-w-sm rounded-xl border border-line bg-surface p-6 text-center shadow-[var(--shadow-card)]">
-          <p className="text-sm text-ink">{t("login.notStudent")}</p>
-          <button
-            onClick={logout}
-            className="mt-4 text-xs font-medium text-brand-700 hover:underline"
-          >
+        <div className="max-w-sm rounded-lg border bg-card p-6 text-center shadow-xs">
+          <p className="text-sm">{t("login.notStudent")}</p>
+          <Button variant="outline" size="sm" className="mt-4" onClick={logout}>
             {t("nav.logout")}
-          </button>
+          </Button>
         </div>
       </div>
     );
@@ -45,6 +48,7 @@ function Shell() {
 
   return (
     <AppShell>
+      <RouteTransition>
       <Routes>
         <Route path="/jobs" element={<Jobs />} />
         <Route path="/requests" element={<Requests />} />
@@ -56,7 +60,25 @@ function Shell() {
         <Route path="/assistant" element={<Assistant />} />
         <Route path="*" element={<Navigate to="/jobs" replace />} />
       </Routes>
+      </RouteTransition>
     </AppShell>
+  );
+}
+
+/**
+ * Marshrut almashganda mazmun QAYTA chiziladi va yumshoq kiradi.
+ *
+ * `key` — yo'lning o'zi: React eski daraxtni tashlab yangisini quradi,
+ * ya'ni animatsiya har o'tishda qaytadan ishlaydi. Bu yagona harakat
+ * effekti: sahifalar orasidagi o'tish "sakrash" bo'lib qolmasin.
+ * `prefers-reduced-motion` global CSS'da hurmat qilinadi.
+ */
+function RouteTransition({ children }: { children: React.ReactNode }) {
+  const { pathname } = useLocation();
+  return (
+    <div key={pathname} className="animate-page-in">
+      {children}
+    </div>
   );
 }
 
@@ -64,7 +86,13 @@ export default function App() {
   return (
     <HashRouter>
       <AuthProvider>
-        <Shell />
+        {/* `delayDuration` — izoh darhol chiqmasin: sichqoncha ekran
+            bo'ylab yurganda har element ustida oyna ochilishi bezovta
+            qiladi. */}
+        <TooltipProvider delayDuration={250}>
+          <Shell />
+          <Toaster />
+        </TooltipProvider>
       </AuthProvider>
     </HashRouter>
   );

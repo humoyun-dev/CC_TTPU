@@ -7,6 +7,7 @@ uchun avtomatik fixture kiritish kerak emas.
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -58,3 +59,22 @@ def dispatcher():
 
         _DISPATCHER = build_dispatcher()
     return _DISPATCHER
+
+
+# ── Reestr tasdig'i (0017) ─────────────────────────────────────────────────
+
+async def verified(db: AsyncSession, student):
+    """Sinov talabasini reestrda TASDIQLANGAN deb belgilaydi.
+
+    NEGA KERAK: tasdiqlanmagan talaba ariza bera olmaydi va nomzodlar
+    ro'yxatiga tushmaydi (`registry_service.require_verified`). Sinov
+    talabalarining ID'lari o'ylab topilgan, ya'ni haqiqiy reestrda yo'q.
+
+    NEGA ANIQ CHAQIRILADI, avtomatik emas: tekshiruv faqat reestr
+    TO'LDIRILGAN bo'lsa ishlaydi, ya'ni jim qoldirsak testlar bazadagi
+    reestr holatiga qarab goh o'tib, goh yiqilardi — eng yomon turdagi
+    beqarorlik. Aniq chaqiruv esa har ikki holatda bir xil ishlaydi.
+    """
+    student.registry_matched_at = datetime.now(UTC)
+    await db.flush()
+    return student

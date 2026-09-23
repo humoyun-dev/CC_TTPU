@@ -80,6 +80,16 @@ async def _run(table: str, desc: str, sql: str, days: int, apply: bool) -> None:
         print(f"{'':24} O'CHIRILDI: {res.rowcount} qator")
 
 
+# AI baholari keshi — BIZNES MA'NOSIGA EGA EMAS. O'chirilsa natija faqat
+# qayta hisoblanadi (va pul sarflanadi), hech qanday tarix yo'qolmaydi.
+# Shuning uchun uni tozalash XAVFSIZ, `status_events` dan farqli.
+_AI_CACHE = (
+    "ai_score_cache",
+    "AI baholari keshi (o'chirilsa faqat qayta hisoblanadi)",
+    "DELETE FROM ai_score_cache WHERE updated_at < :cutoff",
+)
+
+
 async def _orphan_objects(apply: bool) -> None:
     """Omborda bor, lekin DB'da YO'Q fayllar.
 
@@ -142,6 +152,9 @@ async def main(args: argparse.Namespace) -> None:
     if args.audit_days is not None:
         await _run(*_AUDIT, args.audit_days, args.apply)
         did = True
+    if args.ai_cache_days is not None:
+        await _run(*_AI_CACHE, args.ai_cache_days, args.apply)
+        did = True
     if args.orphan_objects:
         await _orphan_objects(args.apply)
         did = True
@@ -166,6 +179,12 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--outbox-days", type=int, default=None)
     p.add_argument("--access-logs-days", type=int, default=None)
+    p.add_argument(
+        "--ai-cache-days",
+        type=int,
+        default=None,
+        help="AI baholari keshi (o'chirilsa faqat qayta hisoblanadi)",
+    )
     p.add_argument(
         "--orphan-objects",
         action="store_true",

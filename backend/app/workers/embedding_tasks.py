@@ -21,6 +21,7 @@ SURILADI. Shunda qator navbat OXIRIGA tushadi va boshqalar och qolmaydi
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 from datetime import UTC, datetime
 from time import monotonic
@@ -76,7 +77,14 @@ async def _claim(db, model, options):
     ).scalar_one_or_none()
 
 
-async def _drain(model, build, field: str, done: dict, deadline: float, options=()) -> None:
+def _text_hash(text: str) -> str:
+    """Vektor quriladigan matnning barmoq izi."""
+    return hashlib.sha256(text.strip().encode()).hexdigest()
+
+
+async def _drain(
+    model, build_text, build_vec, field: str, done: dict, deadline: float, options=()
+) -> None:
     processed = 0
     while processed < _BATCH:
         if monotonic() > deadline:
@@ -87,7 +95,26 @@ async def _drain(model, build, field: str, done: dict, deadline: float, options=
             if row is None:
                 return
             processed += 1
-            vec = await build(db, row)
+
+            # MATN O'ZGARMAGAN bo'lsa AI'ga UMUMAN chiqmaymiz.
+            #
+            # Yozish yo'li har tahrirda belgi qo'yadi — u matn o'zgardimi
+            # yoki yo'qmi BILMAYDI (bilish uchun yo'nalish nomini va
+            # ko'nikmalarni yuklash kerak, ya'ni yozishga qo'shimcha
+            # so'rov). Shuning uchun tekshiruv SHU YERDA: worker matnni
+            # baribir quradi.
+            #
+            # Talaba telefon raqamini o'zgartirsa vektor qayta
+            # so'ralardi — bulutli xizmatda bu behuda pul.
+            text_ = await build_text(db, row)
+            digest = _text_hash(text_)
+            if row.embedding_hash == digest and getattr(row, field) is not None:
+                row.embedding_stale_at = None
+                done["skipped"] += 1
+                await db.commit()
+                continue
+
+            vec = await build_vec(db, row)
             if vec is None:
                 # AI javob bermadi — belgi QOLADI, lekin navbat oxiriga
                 # suriladi. Eski vektor saqlanib qoladi (bo'lsa).
@@ -95,25 +122,38 @@ async def _drain(model, build, field: str, done: dict, deadline: float, options=
                 done["failed"] += 1
             else:
                 setattr(row, field, vec)
+                row.embedding_hash = digest
                 row.embedding_stale_at = None
                 done["ok"] += 1
             await db.commit()
 
 
 async def _tick_once() -> dict:
-    done = {"ok": 0, "failed": 0}
+    done = {"ok": 0, "failed": 0, "skipped": 0}
     # YAGONA deadline: ikkala bosqich uni bo'lishadi, aks holda umumiy
     # vaqt Celery chegarasidan oshib task o'ldirilardi.
     deadline = monotonic() + _TIME_BUDGET_SECONDS
     await _drain(
-        Student, student_service.build_embedding, "profile_embedding", done, deadline,
+        Student,
+        student_service.embedding_text,
+        student_service.build_embedding,
+        "profile_embedding",
+        done,
+        deadline,
         options=(selectinload(Student.skills),),
     )
     # Vakansiya matni FAQAT o'z ustunlaridan quriladi (`required_skills` —
     # massiv ustun, munosabat emas), shuning uchun eager yuklama kerak emas.
-    await _drain(Job, job_service.build_embedding, "job_embedding", done, deadline)
-    if done["ok"] or done["failed"]:
-        logger.info("embedding: %s yangilandi, %s qayta navbatga", done["ok"], done["failed"])
+    await _drain(
+        Job, job_service.embedding_text, job_service.build_embedding,
+        "job_embedding", done, deadline,
+    )
+    if any(done.values()):
+        logger.info(
+            "embedding: %s yangilandi, %s o'tkazib yuborildi (matn o'zgarmagan), "
+            "%s qayta navbatga",
+            done["ok"], done["skipped"], done["failed"],
+        )
     return done
 
 

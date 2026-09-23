@@ -372,7 +372,8 @@ export type Me = {
   id: string;
   role: string;
   language: string;
-  corporate_email: string;
+  /** 0017: pochta IXTIYORIY — botdan kelgan talabada NULL. */
+  corporate_email: string | null;
   username: string | null;
   email_verified: boolean;
   /**
@@ -487,6 +488,8 @@ export type StudentRow = {
   language_level: string | null;
   verified_skills: string[];
   unverified_skills: string[];
+  /** Universitet ro'yxatida topildimi (0016). Korxonaga taqdim etishdan oldin. */
+  registry_verified: boolean;
 };
 /**
  * Hisobot javobi. `date_field` va `denominator` MAJBURIY tushuntirish
@@ -544,6 +547,39 @@ export type OpsHealth = {
     unassigned: number;
     due_but_not_sent: number;
     escalation_stuck: number;
+    needs_attention: number;
+  };
+  /**
+   * Embedding navbati (migratsiya 0013): vektor so'rovdan TASHQARIDA
+   * hisoblanadi, ya'ni AI xizmati o'lsa foydalanuvchi ko'rmaydi — lekin
+   * kimdir ko'rishi kerak, aks holda saralash jimgina eskirgan vektorlar
+   * bilan ishlayveradi.
+   */
+  embeddings: {
+    students: { pending: number; stuck: number };
+    jobs: { pending: number; stuck: number };
+    stuck_after_minutes: number;
+    needs_attention: number;
+  };
+  /** Bugungi AI sarfi — har chaqiruv pul turadi (0015). */
+  ai: {
+    sana: string;
+    /** `0` — cheksiz (development). */
+    chegara: number;
+    ishlatilgan: number;
+    usullar: Record<string, number>;
+    needs_attention: number;
+  };
+  /**
+   * Talabalar reestri (migratsiya 0016) — universitet ro'yxatining nusxasi.
+   * `unverified_students` XODIM ishi, nosozlik emas: ular chaqirilib
+   * tasdiqlanadi. `needs_attention` faqat reestr BO'SH bo'lsa yonadi.
+   */
+  registry: {
+    active: number;
+    archived: number;
+    duplicate_ids: number;
+    unverified_students: number;
     needs_attention: number;
   };
 };

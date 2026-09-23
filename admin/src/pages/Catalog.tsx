@@ -10,6 +10,8 @@ import {
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
+import { SkeletonRows } from "@/components/ui/skeleton";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input, Label } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -82,12 +84,8 @@ export function Catalog() {
             {t(`catalog.type_${ct}`)}
           </Button>
         ))}
-        <label className="ml-auto flex items-center gap-2 text-xs text-muted">
-          <input
-            type="checkbox"
-            checked={showInactive}
-            onChange={(e) => setShowInactive(e.target.checked)}
-          />
+        <label className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
+<Checkbox checked={showInactive} onCheckedChange={(v) => setShowInactive(v === true)} />
           {t("catalog.showInactive")}
         </label>
       </div>
@@ -106,7 +104,7 @@ export function Catalog() {
             />
             {/* Kod — barqaror mashina kaliti; server faqat A-Z 0-9 _ qabul
                 qiladi va uni o'zi kattalashtiradi. */}
-            <p className="mt-1 text-xs text-muted">{t("catalog.codeHint")}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{t("catalog.codeHint")}</p>
           </div>
           <div>
             <Label>{t("catalog.nameUz")}</Label>
@@ -143,14 +141,14 @@ export function Catalog() {
               {t("catalog.add")}
             </Button>
           </div>
-          {err && <p className="col-span-full text-xs text-danger">{err}</p>}
+          {err && <p className="col-span-full text-xs text-destructive">{err}</p>}
         </CardContent>
       </Card>
 
-      {loading && <p className="text-sm text-muted">{t("common.loading")}</p>}
-      {error && <p className="text-sm text-danger">{error}</p>}
+      {loading && <SkeletonRows rows={4} />}
+      {error && <p className="text-sm text-destructive">{error}</p>}
       {data && !data.length && (
-        <p className="text-sm text-muted">{t("catalog.empty")}</p>
+        <p className="text-sm text-muted-foreground">{t("catalog.empty")}</p>
       )}
 
       <div className="space-y-2">
@@ -187,9 +185,9 @@ function Row({ item, onChanged }: { item: CatalogItem; onChanged: () => void }) 
     <Card>
       <CardContent className="space-y-2 py-3 text-sm">
         <div className="flex flex-wrap items-center gap-2">
-          <code className="rounded bg-canvas px-1.5 py-0.5 text-xs">{item.code}</code>
-          <span className="font-medium text-ink">{item.name_uz}</span>
-          <span className="text-xs text-muted">
+          <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{item.code}</code>
+          <span className="font-medium text-foreground">{item.name_uz}</span>
+          <span className="text-xs text-muted-foreground">
             {[item.name_ru, item.name_en].filter(Boolean).join(" · ")}
           </span>
           <Badge className="ml-auto">#{item.sort_order}</Badge>
@@ -220,7 +218,7 @@ function Row({ item, onChanged }: { item: CatalogItem; onChanged: () => void }) 
           </div>
         )}
 
-        {err && <p className="text-xs text-danger">{err}</p>}
+        {err && <p className="text-xs text-destructive">{err}</p>}
 
         <div className="flex gap-2">
           {editing ? (

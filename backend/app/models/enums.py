@@ -168,13 +168,19 @@ class WorkMode(str, enum.Enum):
 class DataSource(str, enum.Enum):
     """Profil ma'lumoti qanchalik ishonchli (qaror H/I).
 
-    TTPU'da talabalar reyestri YO'Q — hamma narsa talaba o'zi aytgan gap.
-    Korxonaga faqat `STAFF_VERIFIED` ma'lumot ketadi (reja §10).
+    Profil maydonlari talabaning o'z gapi. Korxonaga faqat `STAFF_VERIFIED`
+    ma'lumot ketadi (reja §10).
+
+    Migratsiya 0016 dan keyin dekanat reestri BOR, lekin u SHU enumga
+    tegmaydi: reestrda faqat ism, guruh va kurs bor — GPA, telefon, bio yo'q.
+    Reestrda topilganni `REGISTRY` deb belgilasak, korxona talabaning o'zi
+    yozgan GPA'ni ham tasdiqlangan deb ko'rardi. Moslik alohida ustunda:
+    `students.registry_matched_at` (`registry_service`).
     """
 
     SELF_REPORTED = "SELF_REPORTED"
     STAFF_VERIFIED = "STAFF_VERIFIED"
-    REGISTRY = "REGISTRY"              # kelajakda HEMIS importi bo'lsa
+    REGISTRY = "REGISTRY"              # to'liq HEMIS integratsiyasi bo'lsa
 
 
 class CatalogItemType(str, enum.Enum):

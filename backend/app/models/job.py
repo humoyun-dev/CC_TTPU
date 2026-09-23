@@ -72,6 +72,10 @@ class Job(UUIDMixin, TimestampMixin, Base):
     job_embedding: Mapped[list[float] | None] = mapped_column(Vector(settings.EMBEDDING_DIM))
     # `students.embedding_stale_at` bilan bir xil maqsad (migratsiya 0013).
     embedding_stale_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Vektor qurilgan MATNNING barmoq izi (migratsiya 0015). Worker matnni
+    # quradi va iz mos kelsa AI'ga UMUMAN chiqmaydi — bulutli xizmatda
+    # har chaqiruv pul turadi.
+    embedding_hash: Mapped[str | None] = mapped_column(String(64))
     status: Mapped[JobStatus] = mapped_column(
         Enum(JobStatus, name="job_status_enum", create_type=False,
              values_callable=lambda e: [m.value for m in e]),

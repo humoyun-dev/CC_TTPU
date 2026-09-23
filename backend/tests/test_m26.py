@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import pytest  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 
-from _helpers import program_id  # noqa: E402
+from _helpers import program_id, verified  # noqa: E402
 
 from app.core import tokens  # noqa: E402
 from app.core.database import AsyncSessionLocal  # noqa: E402
@@ -63,6 +63,7 @@ async def _purge(tag: str) -> None:
             " corporate_email LIKE :u))",
             "DELETE FROM students WHERE user_id IN (SELECT id FROM users WHERE"
             " corporate_email LIKE :u)",
+            "DELETE FROM notification_outbox WHERE recipient_user_id IN (SELECT id FROM users WHERE corporate_email LIKE :u)",
             "DELETE FROM users WHERE corporate_email LIKE :u",
         ):
             await db.execute(text(q), {"p": f"M26 {tag}%", "u": f"%{tag}@turin.uz"})
@@ -170,14 +171,14 @@ async def test_non_employer_paths_still_return_json() -> None:
         u = User(corporate_email=f"m26.s.{tag}@turin.uz", email_verified=True)
         db.add(u)
         await db.flush()
-        await student_service.onboard(
+        await verified(db, await student_service.onboard(
             db, u,
             StudentOnboarding(
                 student_id_number=f"M26{tag}", first_name="A", last_name="B",
                 program_id=await program_id(db), current_gpa=3.0,
                 graduation_year=2027, employment_status=EmploymentStatus.SEEKING,
             ),
-        )
+        ))
         await db.commit()
         tok = create_access_token(str(u.id), "STUDENT")
 
@@ -246,14 +247,14 @@ async def test_pool_decision_notifies_student() -> None:
         u = User(corporate_email=f"m26.st.{tag}@turin.uz", email_verified=True)
         db.add_all([officer, u])
         await db.flush()
-        st = await student_service.onboard(
+        st = await verified(db, await student_service.onboard(
             db, u,
             StudentOnboarding(
                 student_id_number=f"M26R{tag}", first_name="A", last_name="B",
                 program_id=await program_id(db), current_gpa=3.0,
                 graduation_year=2027, employment_status=EmploymentStatus.SEEKING,
             ),
-        )
+        ))
         req = await request_service.submit(
             db, st,
             RequestSubmitIn(type=RequestType.INTERNSHIP, interests="CAD"),
@@ -270,7 +271,10 @@ async def test_pool_decision_notifies_student() -> None:
                     await db.execute(
                         text(
                             "SELECT template_key FROM notification_outbox"
-                            " WHERE recipient_user_id = :u ORDER BY created_at"
+                            " WHERE recipient_user_id = :u"
+                            # Reestr xabari (0016) — boshqa oqim.
+                            " AND template_key <> 'notify.registry_unverified'"
+                            " ORDER BY created_at"
                         ),
                         {"u": str(uid)},
                     )

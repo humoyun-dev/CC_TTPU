@@ -136,6 +136,7 @@ async def _purge_requests(tag: str) -> None:
             " corporate_email LIKE :u))",
             "DELETE FROM students WHERE user_id IN (SELECT id FROM users WHERE"
             " corporate_email LIKE :u)",
+            "DELETE FROM notification_outbox WHERE recipient_user_id IN (SELECT id FROM users WHERE corporate_email LIKE :u)",
             "DELETE FROM users WHERE corporate_email LIKE :u",
         ):
             await db.execute(text(q), {"u": f"%{tag}@turin.uz"})
@@ -144,7 +145,7 @@ async def _purge_requests(tag: str) -> None:
 
 async def _submitted_request(tag: str):
     """Yuborilgan ariza + uni yuborgan foydalanuvchi. `(user_id, request_id)`."""
-    from _helpers import program_id
+    from _helpers import program_id, verified
     from app.core.database import AsyncSessionLocal
     from app.models.enums import EmploymentStatus, RequestType
     from app.models.user import User
@@ -156,14 +157,14 @@ async def _submitted_request(tag: str):
         u = User(corporate_email=f"m27.{tag}@turin.uz", email_verified=True)
         db.add(u)
         await db.flush()
-        st = await student_service.onboard(
+        st = await verified(db, await student_service.onboard(
             db, u,
             StudentOnboarding(
                 student_id_number=f"M27{tag}", first_name="A", last_name="B",
                 program_id=await program_id(db), current_gpa=3.0,
                 graduation_year=2027, employment_status=EmploymentStatus.SEEKING,
             ),
-        )
+        ))
         req = await request_service.submit(
             db, st,
             RequestSubmitIn(type=RequestType.INTERNSHIP, interests="CAD"),
@@ -292,7 +293,7 @@ async def test_staff_cannot_review_a_draft() -> None:
     """
     from fastapi import HTTPException
 
-    from _helpers import program_id
+    from _helpers import program_id, verified
     from app.core.database import AsyncSessionLocal
     from app.models.enums import EmploymentStatus, RequestStatus, RequestType
     from app.models.user import User
@@ -305,14 +306,14 @@ async def test_staff_cannot_review_a_draft() -> None:
             u = User(corporate_email=f"m27.{tag}@turin.uz", email_verified=True)
             db.add(u)
             await db.flush()
-            st = await student_service.onboard(
+            st = await verified(db, await student_service.onboard(
                 db, u,
                 StudentOnboarding(
                     student_id_number=f"M27{tag}", first_name="A", last_name="B",
                     program_id=await program_id(db), current_gpa=3.0,
                     graduation_year=2027, employment_status=EmploymentStatus.SEEKING,
                 ),
-            )
+            ))
             draft = await request_service.get_or_create_draft(
                 db, st, RequestType.INTERNSHIP, created_by=u.id
             )
@@ -333,7 +334,7 @@ async def _invited_world(tag: str):
     """Talaba + xodim tasdiqlagan hujjat + JAVOB KUTILAYOTGAN taklif."""
     from datetime import UTC, datetime
 
-    from _helpers import program_id
+    from _helpers import program_id, verified
     from app.core.database import AsyncSessionLocal
     from app.models.application import Application
     from app.models.company import Company
@@ -358,14 +359,14 @@ async def _invited_world(tag: str):
         su = User(corporate_email=f"m27.{tag}@turin.uz", email_verified=True)
         db.add_all([officer, su])
         await db.flush()
-        student = await student_service.onboard(
+        student = await verified(db, await student_service.onboard(
             db, su,
             StudentOnboarding(
                 student_id_number=f"M27D{tag}", first_name="A", last_name="B",
                 program_id=await program_id(db), current_gpa=3.2,
                 graduation_year=2027, employment_status=EmploymentStatus.SEEKING,
             ),
-        )
+        ))
         company = Company(name=f"M27 korxona {tag}", created_by=officer.id)
         db.add(company)
         await db.flush()

@@ -85,10 +85,47 @@ export const api = {
   // katalog
   programs: () => req<CatalogOption[]>("/catalog/PROGRAM/options"),
   // auth
-  register: (email: string, password: string, language?: string) =>
-    req<{ detail: string }>("/auth/register", {
+  /**
+   * Ro'yxatdan o'tish (0017) — POCHTASIZ. Forma serverga yuboriladi, lekin
+   * HECH NARSA yaratilmaydi: javobda botga havola keladi va hisob talaba
+   * botda tasdiqlaganda tug'iladi. Shu sababli tashlab ketilgan urinish
+   * talaba ID'sini band qilib qo'ymaydi.
+   */
+  /**
+   * Ro'yxatdan o'tish formasi uchun yo'nalishlar — ANONIM.
+   * `programs()` ActingUser talab qiladi, forma esa kirishdan OLDIN
+   * to'ldiriladi (0017).
+   */
+  registerPrograms: () => req<CatalogOption[]>("/auth/register/programs"),
+  registerWeb: (profile: OnboardingBody, language?: string) =>
+    req<{ token: string; deep_link: string; expires_in: number }>("/auth/register/web", {
       method: "POST",
-      body: JSON.stringify({ email, password, language }),
+      body: JSON.stringify({ profile, language }),
+    }),
+  /** Brauzer poll qiladi: botda tasdiqlandimi? */
+  registerStatus: (token: string) =>
+    req<{ status: "pending" | "ready" | "expired"; password_token?: string }>(
+      `/auth/register/web/status?token=${encodeURIComponent(token)}`,
+    ),
+  /** "Telegram orqali kirish" — Google tugmasi kabi, lekin bot ichida. */
+  telegramSignInStart: () =>
+    req<{ token: string; deep_link: string; expires_in: number }>("/auth/telegram/login", {
+      method: "POST",
+    }),
+  telegramSignInStatus: (token: string) =>
+    req<{ status?: "pending" | "expired"; access_token?: string; is_new_user?: boolean }>(
+      `/auth/telegram/login/status?token=${encodeURIComponent(token)}`,
+    ),
+  /** Pochta — IXTIYORIY, profil bo'limidan qo'shiladi (0017). */
+  addEmail: (email: string) =>
+    req<{ detail: string }>("/auth/me/email", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+  confirmEmail: (email: string, code: string) =>
+    req<Me>("/auth/me/email/confirm", {
+      method: "POST",
+      body: JSON.stringify({ email, code }),
     }),
   resendVerification: (email: string, language?: string) =>
     req<{ detail: string }>("/auth/resend-verification", {
@@ -108,10 +145,10 @@ export const api = {
   // Parol o'rnatish/tiklash — BITTA mexanizm (qaror E). Bot orqali ro'yxatdan
   // o'tgan talabada parol umuman yo'q, shuning uchun "tiklash" ayni paytda
   // "birinchi marta o'rnatish" ham.
-  requestPasswordReset: (email: string, language?: string) =>
+  requestPasswordReset: (identifier: string, language?: string) =>
     req<{ detail: string }>("/auth/password/reset", {
       method: "POST",
-      body: JSON.stringify({ email, language }),
+      body: JSON.stringify({ identifier, language }),
     }),
   setPassword: (token: string, new_password: string) =>
     req<{ access_token: string; is_new_user: boolean }>("/auth/set-password", {
@@ -238,7 +275,8 @@ export const api = {
 // ── types ────────────────────────────────────────────────────────────
 export type Me = {
   id: string;
-  corporate_email: string;
+  /** 0017: pochta IXTIYORIY — botdan kelgan talabada NULL bo'ladi. */
+  corporate_email: string | null;
   username: string | null;
   role: string;
   language: string;

@@ -261,6 +261,10 @@ class StudentSearchRow(BaseModel):
     language_level: CEFRLevel | None = None
     verified_skills: list[str] = []
     unverified_skills: list[str] = []
+    # Universitet ro'yxatida topildimi (0016). Xodim uchun MUHIM: korxonaga
+    # taqdim etiladigan ro'yxatga tasdiqlanmagan talabani qo'shish oldidan
+    # buni ko'rishi kerak.
+    registry_verified: bool = False
 
 
 class PipelineJob(BaseModel):

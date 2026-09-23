@@ -54,29 +54,72 @@ class TelegramLinkOut(BaseModel):
     expires_in: int
 
 
-class BotRegisterStartIn(BaseModel):
-    """Bot -> backend. Bot-service krediti bilan chaqiriladi (qaror A/B)."""
+class BotRegisterIn(BaseModel):
+    """Bot -> backend: POCHTASIZ hisob yaratish (0017).
 
-    email: EmailStr
+    `telegram_id` ni bot Telegram'dan OLADI, foydalanuvchi yozmaydi — shu
+    sababli u shaxs isboti. Endpoint bot-service krediti bilan yopilgan.
+    """
+
     telegram_id: int
     language: UserLanguage | None = None
 
 
-class BotRegisterVerifyIn(BaseModel):
-    """Kod (pochta + telegram_id) JUFTLIGIGA bog'langan (qaror O) — ikkalasi ham
-    kerak, aks holda qurbonning pochtasiga ketgan kodni boshqa Telegram hisobi
-    ishlatib olardi."""
+class ConfirmInBotIn(BaseModel):
+    """Bot -> backend: brauzer boshlagan amalni TASDIQLASH.
+
+    Bitta shakl ikkala oqim uchun (ro'yxatdan o'tish va kirish): ikkalasida
+    ham bot faqat "shu token, shu Telegram hisobi" deydi.
+    """
+
+    token: str = Field(min_length=8, max_length=128)
+    telegram_id: int
+
+
+class PendingOut(BaseModel):
+    """Brauzerga: "botda tasdiqlang" — token, havola va muddat."""
+
+    token: str
+    deep_link: str
+    expires_in: int
+
+
+class RegisterWebIn(BaseModel):
+    """Web'da ro'yxatdan o'tish formasi — POCHTASIZ (0017).
+
+    Profil maydonlari `StudentOnboarding` bilan BIR XIL bo'lishi kerak, lekin
+    bu yerda takrorlanmaydi: `profile` xom `dict` bo'lib keladi va
+    `StudentOnboarding` bilan SHU YERDA tekshiriladi. Ikki joyda sanab
+    chiqilsa, biriga yangi maydon qo'shilib ikkinchisi orqada qolardi.
+    """
+
+    profile: dict
+    language: UserLanguage | None = None
+
+
+class AddEmailIn(BaseModel):
+    """Profilga pochta qo'shish (ixtiyoriy, 0017)."""
 
     email: EmailStr
-    telegram_id: int
+
+
+class ConfirmEmailIn(BaseModel):
+    """Profilga qo'shilayotgan pochtaga ketgan 6 xonali kod."""
+
+    email: EmailStr
     code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
-    language: UserLanguage | None = None
 
 
 class PasswordResetIn(BaseModel):
-    """Web'da boshlanadi. Javob HAR DOIM 202 — hisob mavjudligi oshkor bo'lmasin."""
+    """Web'da boshlanadi. Javob HAR DOIM 202 — hisob mavjudligi oshkor bo'lmasin.
 
-    email: EmailStr
+    `identifier` — POCHTA yoki TALABA ID (0017). Faqat pochta bo'lsa,
+    pochtasiz ro'yxatdan o'tgan talaba parolini hech qachon tiklay olmasdi;
+    u esa aynan parolni unutadigan foydalanuvchi, chunki web'ga kamdan-kam
+    kiradi.
+    """
+
+    identifier: str = Field(min_length=1, max_length=255)
     language: UserLanguage | None = None
 
 
@@ -113,7 +156,9 @@ class TokenOut(BaseModel):
 
 class MeOut(BaseModel):
     id: str
-    corporate_email: EmailStr
+    # 0017: pochta IXTIYORIY. Botdan ro'yxatdan o'tgan talabada NULL —
+    # `EmailStr` qoldirilsa serializatsiya yiqilardi.
+    corporate_email: EmailStr | None = None
     username: str | None = None
     role: UserRole
     language: UserLanguage

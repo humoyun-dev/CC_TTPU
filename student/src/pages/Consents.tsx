@@ -2,9 +2,24 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, ApiError, type Consent } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
+import { ShieldCheck } from "lucide-react";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
-import { Badge, Card, CardContent } from "@/components/ui/card";
+import { Badge, Register, RegisterRow } from "@/components/ui/card";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Empty } from "@/components/ui/empty";
+import { SkeletonRows } from "@/components/ui/skeleton";
+import { toast } from "@/components/ui/sonner";
 
 /**
  * Talabaning roziliklari (reja §8).
@@ -22,28 +37,49 @@ export function Consents() {
     <div className="space-y-4">
       <PageHeader title={t("consent.title")} />
 
-      {loading && <p className="text-sm text-muted">{t("common.loading")}</p>}
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {loading && <SkeletonRows rows={3} />}
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
       {data && !data.length && (
-        <p className="rounded-xl border border-dashed border-line bg-surface/50 p-8 text-center text-sm text-muted">
-          {t("consent.empty")}
-        </p>
+        <Empty
+          icon={<ShieldCheck />}
+          title={t("consent.empty")}
+          description={t("consent.emptyHint")}
+        />
       )}
 
+      {/* Bekor qilish kafolatining CHEGARASI — doimo ko'rinadigan izoh:
+          talaba nimani bekor qila olishini va nimani yo'qligini oldindan
+          bilishi kerak. */}
       {active.length > 0 && (
-        <p className="rounded-lg bg-canvas p-3 text-xs text-slate-600">
-          {t("consent.revokeWarning")}
-        </p>
+        <Alert variant="info">
+          <AlertDescription>{t("consent.revokeWarning")}</AlertDescription>
+        </Alert>
       )}
 
-      {data?.map((c) => (
-        <Row key={c.id} consent={c} onChanged={reload} />
-      ))}
+      {data && data.length > 0 && (
+        <Register>
+          {data.map((c, i) => (
+            <Row key={c.id} consent={c} index={i} onChanged={reload} />
+          ))}
+        </Register>
+      )}
     </div>
   );
 }
 
-function Row({ consent, onChanged }: { consent: Consent; onChanged: () => void }) {
+function Row({
+  consent,
+  index,
+  onChanged,
+}: {
+  consent: Consent;
+  index: number;
+  onChanged: () => void;
+}) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -54,9 +90,12 @@ function Row({ consent, onChanged }: { consent: Consent; onChanged: () => void }
     setErr("");
     try {
       await api.revokeConsent(consent.id);
+      toast.success(t("consent.revokedToast"));
       onChanged();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "error");
+      const m = e instanceof ApiError ? e.message : "error";
+      setErr(m);
+      toast.error(m);
     } finally {
       setBusy(false);
     }
@@ -72,34 +111,58 @@ function Row({ consent, onChanged }: { consent: Consent; onChanged: () => void }
     : t("consent.scopeCompany", { company: consent.company_name ?? "—" });
 
   return (
-    <Card>
-      <CardContent className="space-y-2 py-3 text-sm">
-        <div className="flex items-center gap-2">
-          <span className="font-medium">{scope}</span>
-          {revoked ? (
-            <Badge className="ml-auto">{t("consent.revoked")}</Badge>
-          ) : (
-            <Badge className="ml-auto">{t("consent.active")}</Badge>
-          )}
-        </div>
+    <RegisterRow index={index} className="space-y-2 text-sm">
+      <div className="flex items-center gap-2">
+        <span className="font-medium">{scope}</span>
+        <Badge variant={revoked ? "default" : "success"} className="ml-auto">
+          {revoked ? t("consent.revoked") : t("consent.active")}
+        </Badge>
+      </div>
 
-        <p className="text-xs text-slate-500">
-          {t("consent.fieldsTitle")}:{" "}
-          {consent.allowed_fields.map((f) => t(`consent.field_${f}`)).join(", ")}
-        </p>
-        <p className="text-xs text-slate-400">
-          {new Date(consent.granted_at).toLocaleString()}
-          {consent.channel ? ` · ${consent.channel}` : ""}
-        </p>
+      <p className="text-xs text-muted-foreground">
+        {t("consent.fieldsTitle")}:{" "}
+        {consent.allowed_fields.map((f) => t(`consent.field_${f}`)).join(", ")}
+      </p>
+      <p className="flex flex-wrap gap-x-4 text-xs text-muted-foreground/70">
+        <span>{new Date(consent.granted_at).toLocaleString()}</span>
+        {consent.channel && <span>{consent.channel}</span>}
+      </p>
 
-        {err && <p className="text-xs text-red-600">{err}</p>}
+      {err && (
+        <Alert variant="destructive">
+          <AlertDescription>{err}</AlertDescription>
+        </Alert>
+      )}
 
-        {!revoked && (
-          <Button size="sm" variant="outline" disabled={busy} onClick={revoke}>
-            {t("consent.revokeAction")}
-          </Button>
-        )}
-      </CardContent>
-    </Card>
+      {/* Bekor qilish — QAYTARIB BO'LMAYDIGAN amal, shuning uchun
+          tasdiqlash oynasi. Bir bosishda bekor qilinsa, talaba
+          tasodifan bosib qo'yishi mumkin edi. */}
+      {!revoked && (
+        <Dialog>
+          <DialogTrigger asChild>
+            <Button size="sm" variant="outline">
+              {t("consent.revokeAction")}
+            </Button>
+          </DialogTrigger>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>{t("consent.revokeAction")}</DialogTitle>
+              <DialogDescription>{scope}</DialogDescription>
+            </DialogHeader>
+            <p className="text-[13px] text-muted-foreground">{t("consent.revokeWarning")}</p>
+            <DialogFooter>
+              <DialogClose asChild>
+                <Button variant="outline">{t("common.cancel")}</Button>
+              </DialogClose>
+              <DialogClose asChild>
+                <Button variant="destructive" disabled={busy} onClick={revoke}>
+                  {t("consent.revokeAction")}
+                </Button>
+              </DialogClose>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+    </RegisterRow>
   );
 }

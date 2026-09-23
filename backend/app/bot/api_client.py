@@ -87,26 +87,47 @@ async def link_telegram(token: str, telegram_id: int) -> dict:
     return r.json()
 
 
-async def register_start(email: str, telegram_id: int, language: str) -> dict:
-    """Botda ro'yxatdan o'tishni boshlaydi — pochtaga 6 xonali kod ketadi.
+async def bot_register(telegram_id: int, language: str) -> dict:
+    """Botda POCHTASIZ hisob yaratadi (0017).
 
-    Javob BAND va BO'SH pochta uchun bir xil (qaror N), shuning uchun bot ham
-    hech qanday farqni ko'rsatmasligi kerak."""
+    Shaxs isboti — `telegram_id`: uni bot Telegram'dan oladi, foydalanuvchi
+    yozmaydi. Idempotent: hisob bor bo'lsa o'sha qaytadi, ya'ni bot tarmoq
+    xatosidan keyin xavfsiz qayta urinishi mumkin.
+    """
     r = await _request(
-        "POST", "/auth/bot/register/start", headers=_bot_headers(),
-        json={"email": email, "telegram_id": telegram_id, "language": language},
+        "POST", "/auth/bot/register", headers=_bot_headers(),
+        json={"telegram_id": telegram_id, "language": language},
     )
     return r.json()
 
 
-async def register_verify(email: str, telegram_id: int, code: str, language: str) -> dict:
-    """Kodni tasdiqlaydi va hisobni yaratadi (parolsiz — qaror D)."""
+async def register_web_confirm(token: str, telegram_id: int) -> dict:
+    """Web'da to'ldirilgan formani TASDIQLAYDI — hisob shu paytda yaratiladi."""
     r = await _request(
-        "POST", "/auth/bot/register/verify", headers=_bot_headers(),
-        json={
-            "email": email, "telegram_id": telegram_id,
-            "code": code, "language": language,
-        },
+        "POST", "/auth/register/web/confirm", headers=_bot_headers(),
+        json={"token": token, "telegram_id": telegram_id},
+    )
+    return r.json()
+
+
+async def telegram_login_confirm(token: str, telegram_id: int) -> dict:
+    """Brauzerdagi "Telegram orqali kirish" so'rovini tasdiqlaydi."""
+    r = await _request(
+        "POST", "/auth/telegram/login/confirm", headers=_bot_headers(),
+        json={"token": token, "telegram_id": telegram_id},
+    )
+    return r.json()
+
+
+async def bot_password_link(telegram_id: int) -> dict:
+    """Web uchun parol o'rnatish havolasini oladi (0017).
+
+    Pochtasiz talabaning YAGONA yo'li: `/auth/password/reset` pochta bilan
+    ishlaydi va unga yozadigan manzil yo'q.
+    """
+    r = await _request(
+        "POST", "/auth/bot/password", headers=_bot_headers(),
+        json={"telegram_id": telegram_id},
     )
     return r.json()
 
