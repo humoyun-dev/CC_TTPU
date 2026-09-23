@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/sonner";
 import { Input, Label } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { NextSteps } from "@/components/Career";
 
 export function Profile() {
   const { t, i18n } = useTranslation();
@@ -86,6 +87,7 @@ export function Profile() {
   return (
     <div className="space-y-4">
       <PageHeader title={t("profile.title")} />
+      <NextSteps />
       <Card>
         <CardContent className="space-y-1 text-sm">
           <div className="font-medium">

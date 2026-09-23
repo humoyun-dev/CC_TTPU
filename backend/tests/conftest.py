@@ -47,6 +47,7 @@ AI_CALL_SITES = (
     "app.services.student_service",
     "app.services.job_service",
     "app.services.assistant_service",
+    "app.services.career_service",
     "app.workers.verification_tasks",
     "app.workers.shortlisting_tasks",
 )
@@ -82,6 +83,11 @@ class FakeProvider:
         from app.ai_pipeline.schemas import ResumeParseResult
 
         return ResumeParseResult(ats_score=80.0, skills=[], summary="soxta")
+
+    async def review_cv(self, **kw):
+        from app.ai_pipeline.schemas import CVReviewResult
+
+        return CVReviewResult(summary="soxta tavsiya")
 
     async def verify_document(self, **kw):
         from app.ai_pipeline.schemas import DocumentVerificationResult

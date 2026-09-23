@@ -665,6 +665,20 @@ qolib ketardi.
 | **JI** | Korxona o'z oxirgi fikrini va kelishilgan suhbatni havolada ko'radi; fikr yo'li boshqa korxona yo'llari bilan YAGONA tekshiruvdan (`_access`) o'tadi | Korxona "yubordikmi, qachon kelishgan edik" deb telefon qilmasin. Uchinchi nusxa tekshiruv to'rtinchi yo'l qo'shilganda unutilardi |
 | **JJ** | `scripts/pilot.py` da `__main__` qo'riqchisi | Modulni import qilishning o'zi (masalan `--keep` dan keyin `purge` uchun) butun pilotni QAYTA ishga tushirardi — sinovda aniqlandi |
 
+### 4.21. 12 haftalik reja 5-bosqichida qotirilgan (2026-09-24) — talaba uchun karyera yordami
+
+| Kod | Qaror | Sabab |
+|---|---|---|
+| **JK** | Profil qadamlari va vakansiya vazifalari DETERMINISTIK, holatdan hisoblanadi (saqlanmaydi) | Sertifikat tasdiqlangach vazifa o'zi yo'qoladi — "bajarildi" belgisi va uning eskirishi yo'q. AI ishlamasa ham ishlaydi, pul ketmaydi |
+| **JL** | Har qadam va vazifa SABABI bilan; matnlar SERVERDA talaba tilida tarjima qilinadi | Qabul mezoni "talaba tavsiyaning sababini tushunadi". Bot va web bir xil matnni ko'rsatadi — tarjima ikki joyda saqlanmaydi |
+| **JM** | CV tahlili uch ALOHIDA qism: nima o'qildi (tuzatish profilda) / sifat tavsiyasi (AI) / vakansiyaga moslik (3-bosqich izohi, AI emas) | Reja AI talabi: "ajratib olish, sifat va moslik alohida baholanadi". Moslikni AI'ga topshirish ikkinchi, tekshirib bo'lmaydigan izohni tug'dirardi |
+| **JN** | AI qo'riqchisi `guard_highlight`: talabada YO'Q ko'nikma "CV'da ta'kidlang" dan "o'rganing" ga ko'chadi; AI CV matnini YOZMAYDI | "AI mavjud bo'lmagan tajribani CV'ga qo'shmaydi". Prompt ham shuni so'raydi, lekin promptga tayanilmaydi — oxirgi qo'riqchi kodda va testlangan |
+| **JO** | AI javoblari 24 soat Redis keshida (kontekst izi + prompt versiyasi) | Qaror HJ: bir xil savolga ikki marta pul to'lanmaydi. Versiya — prompt o'zgarsa eski javob qaytmasin |
+| **JP** | Sinov suhbati TANLANGAN vakansiya talablaridan (niqoblangan kontekst): 5 savol, har javobga faqat o'sha javob asosida fikr, yakunda xulosa | Umumiy "muhandislik intervyusi" talabani aniq vakansiyaga tayyorlamasdi. Talaba aytmagan tajribani unga nisbat bermaslik — xuddi CV qoidasi |
+| **JQ** | Bot AI Markdown'ini xavfsiz HTML'ga aylantiradi (AVVAL ekranlash) va sig'maguncha XOM matnni qisqartiradi | Jonli sinovda: kesilgan HTML `<b>` yarimta qolib xabar rad etildi; aylantirish matnni uzaytirib 4096 dan oshirdi; karyera chatida `<` belgisi xabarni yiqitishi mumkin edi |
+| **JR** | Til sertifikati qadami faqat til talab qiladigan FAOL vakansiya bo'lsa chiqadi | "0 ta vakansiya talab qiladi" degan sabab talabani chalg'itardi (jonli sinovda ko'rindi) |
+| **JS** | `review_cv` — yangi provayder metodi (tuzilgan javob); `BudgetedProvider` sanaydi; AI chaqiruvchi modul `AI_CALL_SITES` ga qo'shiladi | Erkin matnni JSON deb tahlil qilish ishonchsiz. Qo'riqchi test yangi modulni testlarda haqiqiy Gemini'ga chiqib ketishidan saqlaydi |
+
 ---
 
 ---

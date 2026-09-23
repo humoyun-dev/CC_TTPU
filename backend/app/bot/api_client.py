@@ -187,6 +187,19 @@ async def apply(tg: int, job_id: str) -> dict:
     return (await _request("POST", f"/jobs/{job_id}/apply", headers=_svc_headers(tg))).json()
 
 
+async def next_steps(tg: int) -> dict:
+    """Keyingi qadamlar (5-bosqich) — matnlar serverda foydalanuvchi tilida."""
+    return (await _request("GET", "/students/me/next-steps", headers=_svc_headers(tg))).json()
+
+
+async def prepare(tg: int, job_id: str) -> dict:
+    """Vakansiyaga tayyorgarlik (5-bosqich): vazifalar + AI maslahati."""
+    return (
+        await _request("POST", "/assistant/prepare", headers=_svc_headers(tg),
+                       json={"job_id": job_id})
+    ).json()
+
+
 # ── Bandlik arizasi (web bilan BIR XIL endpointlar — reja §6) ───────────
 
 async def open_draft(tg: int, req_type: str) -> dict:

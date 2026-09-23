@@ -12,6 +12,9 @@ yozuv tilga bog'liq.
 """
 from __future__ import annotations
 
+import html
+import re
+
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import (
     InlineKeyboardButton,
@@ -23,7 +26,7 @@ from aiogram.types import (
 
 from app.core.i18n import t as tr
 
-__all__ = ["MENU", "send_secret_link", "tr"]
+__all__ = ["MENU", "md_to_html", "send_secret_link", "tr"]
 
 # (tarjima kaliti, emoji) — tugma matni `emoji + tarjima`.
 # Handlerlar tugmani MATNI bo'yicha tanigani uchun (`F.text == ...`) mos
@@ -40,6 +43,7 @@ _MENU_ITEMS = (
     ("menu.assistant", "💬"),
     ("menu.language", "🌐"),
     ("menu.web_password", "🔑"),
+    ("menu.next_steps", "🧭"),
 )
 
 
@@ -64,7 +68,8 @@ def MENU(lang: str = "UZ") -> ReplyKeyboardMarkup:  # noqa: N802 — klaviatura 
         # Web'ga kirish uchun parol. Botdan ro'yxatdan o'tgan talabada pochta
         # YO'Q (0017), ya'ni `/auth/password/reset` (pochta bilan ishlaydi)
         # unga yaramaydi — bu tugma uning yagona yo'li.
-        [KeyboardButton(text=menu_label("menu.web_password", lang))],
+        [KeyboardButton(text=menu_label("menu.next_steps", lang)),
+         KeyboardButton(text=menu_label("menu.web_password", lang))],
     ]
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
 
@@ -137,3 +142,23 @@ async def send_secret_link(message: Message, text: str, url: str, lang: str) -> 
         # Boshqa TLD'siz host (masalan `http://server:8080`) — tugmasiz bo'lsa
         # ham havola yetib borsin, aks holda talaba parol qo'ya olmaydi.
         await message.answer(f"{text}\n\n{url}", protect_content=True)
+
+
+_BOLD = re.compile(r"\*\*(.+?)\*\*")
+# Faqat belgili ro'yxat: raqamli ("1. Savol") raqami bilan qoladi — tartib ma'noli.
+_BULLET = re.compile(r"^\s*[*\-•]\s+", re.M)
+_HEADING = re.compile(r"^\s*#{1,6}\s*(.+)$", re.M)
+
+
+def md_to_html(text: str) -> str:
+    """AI Markdown javobi -> Telegram HTML (bot `parse_mode=HTML` da ishlaydi).
+
+    AVVAL ekranlash: AI javobidagi `<` yoki `&` ("a < b", "R&D") Telegram'da
+    "can't parse entities" xatosi bilan BUTUN xabarni yiqitardi. Keyin
+    faqat uchta shakl: sarlavha va `**qalin**` -> <b>, ro'yxat belgisi -> •.
+    Qolgani oddiy matn bo'lib qoladi — to'liq Markdown parser kerak emas.
+    """
+    out = html.escape(text, quote=False)
+    out = _HEADING.sub(r"<b>\1</b>", out)
+    out = _BOLD.sub(r"<b>\1</b>", out)
+    return _BULLET.sub("• ", out)

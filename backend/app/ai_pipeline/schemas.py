@@ -45,6 +45,28 @@ class CandidateMatchResult(BaseModel):
     missing_skills: list[str] = Field(default_factory=list)
 
 
+class CVIssue(BaseModel):
+    """CV'dagi bitta kamchilik va uni tuzatish yo'li (5-bosqich)."""
+
+    section: str = Field(description="summary | skills | experience | education | projects | format | other")
+    problem: str
+    suggestion: str
+
+
+class CVReviewResult(BaseModel):
+    """CV SIFATI bo'yicha tavsiya. AI CV MATNINI YOZMAYDI — faqat tavsiya beradi.
+
+    `skills_to_highlight` servis qo'riqchisidan o'tadi: talabada YO'Q ko'nikma
+    "CV'ga qo'shing" ro'yxatida qolmaydi, `skills_to_learn` ga ko'chadi
+    (reja: "AI mavjud bo'lmagan tajribani CV'ga qo'shmaydi").
+    """
+
+    summary: str
+    issues: list[CVIssue] = Field(default_factory=list)
+    skills_to_highlight: list[str] = Field(default_factory=list)
+    skills_to_learn: list[str] = Field(default_factory=list)
+
+
 class ChatMessage(BaseModel):
     role: str  # "user" | "assistant" | "system"
     content: str

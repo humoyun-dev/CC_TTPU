@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { api, ApiError } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
+import { CvReview } from "@/components/Career";
 import { Button } from "@/components/ui/button";
 import { FileCheck2, Upload } from "lucide-react";
 import { Label } from "@/components/ui/input";
@@ -61,6 +62,7 @@ export function Documents() {
   return (
     <div className="space-y-4">
       <PageHeader title={t("documents.title")} />
+      <CvReview />
       <Card>
         <CardHeader>
           <CardTitle>{t("documents.upload")}</CardTitle>

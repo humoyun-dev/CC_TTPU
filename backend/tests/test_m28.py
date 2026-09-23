@@ -93,6 +93,8 @@ def test_picker_keeps_fitting_with_many_documents() -> None:
         "rg:n:{link_token}",
         "lg:y:{link_token}",
         "lg:n:{link_token}",
+        # 5-bosqich: vakansiyaga tayyorgarlik tugmasi.
+        "prep:{uuid}",
     ],
 )
 def test_dynamic_callback_templates_fit_the_limit(template: str) -> None:
@@ -124,7 +126,7 @@ def test_no_new_dynamic_callback_escapes_the_guard() -> None:
     import re
 
     known = {
-        "apply:", "cons:y:", "cons:n:", "cdoc:", "cdok:", "crev:",
+        "apply:", "prep:", "cons:y:", "cons:n:", "cdoc:", "cdok:", "crev:",
         "reg:prog:", "req:region:", "fu:y:", "fu:n:",
         "rg:y:", "rg:n:", "lg:y:", "lg:n:",
         # Qiymatlari QISQA va QOTIRILGAN (enum/til kodi/qadam nomi) —

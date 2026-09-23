@@ -12,6 +12,7 @@ from abc import ABC, abstractmethod
 from app.ai_pipeline.schemas import (
     CandidateMatchResult,
     ChatMessage,
+    CVReviewResult,
     DocumentVerificationResult,
     ResumeParseResult,
 )
@@ -56,6 +57,14 @@ class AIProvider(ABC):
         """Anonim nomzod profili va vakansiya talablarini semantik solishtiradi.
         `candidate_context` ichida F.I.Sh./telefon/passport BO'LMASLIGI kerak.
         `language` — `reasoning` matni tili."""
+
+    @abstractmethod
+    async def review_cv(
+        self, *, cv_context: dict, job_context: dict | None = None, language: str = "uz"
+    ) -> CVReviewResult:
+        """CV sifati bo'yicha tuzilgan tavsiya (5-bosqich). `cv_context` — CV'dan
+        AJRATILGAN ma'lumot (ism, aloqa YO'Q); `job_context` — maqsad vakansiya
+        (korxona nomi niqoblangan) yoki None. AI CV matnini YOZMAYDI."""
 
     @abstractmethod
     async def chat(

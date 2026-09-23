@@ -4,6 +4,7 @@ backend API'ga boradi (bir xil endpointlar).
 """
 from __future__ import annotations
 
+import html
 import secrets
 
 from aiogram import Bot, F, Router
@@ -14,7 +15,7 @@ from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.bot import api_client as api
-from app.bot.texts import MENU, lang_of, menu_btn, send_secret_link, tr
+from app.bot.texts import MENU, lang_of, md_to_html, menu_btn, send_secret_link, tr
 from app.core.config import settings
 
 _CHAT_WINDOW = settings.CHAT_HISTORY_LIMIT * 2  # user+model juftliklari
@@ -53,7 +54,7 @@ def _program_label(item: dict | None, lang: str = "UZ") -> str:
 
 
 @router.message(menu_btn("menu.jobs"))
-async def list_jobs(msg: Message) -> None:
+async def list_jobs(msg: Message, state: FSMContext) -> None:
     try:
         jobs = await api.get_jobs(msg.from_user.id)
     except api.BackendError as exc:
@@ -62,9 +63,13 @@ async def list_jobs(msg: Message) -> None:
     if not jobs:
         await msg.answer("Hozircha faol vakansiya yo'q.")
         return
+    lang = await lang_of(state, msg.from_user.id)
     for j in jobs[:10]:
         kb = InlineKeyboardBuilder()
         kb.button(text="✅ Ariza topshirish", callback_data=f"apply:{j['id']}")
+        # Tayyorgarlik (5-bosqich): nima yetishmaydi va nega — ariza oldidan.
+        kb.button(text=tr("career.prep_button", lang), callback_data=f"prep:{j['id']}")
+        kb.adjust(1)
         await msg.answer(
             f"<b>{j['title']}</b> — {j['company_name']}\n"
             f"Yo'nalish: {_program_label(j.get('target_program'))} "
@@ -82,6 +87,77 @@ async def do_apply(cb: CallbackQuery) -> None:
         await cb.answer("Ariza topshirildi ✅", show_alert=True)
     except api.BackendError as exc:
         await cb.answer(exc.detail, show_alert=True)
+
+
+# ── Karyera yordami (5-bosqich) ─────────────────────────────────────────
+
+# Telegram xabari 4096 belgidan oshmasin (HTML teglari bilan birga).
+_TG_LIMIT = 3900
+
+
+def _clip(text: str, limit: int = _TG_LIMIT) -> str:
+    """XOM matnni qisqartiradi. HTML'ga aylantirishdan OLDIN chaqiriladi:
+    tayyor HTML'ni kesish `<b>...` tegini yarimta qoldirib, Telegram butun
+    xabarni "can't parse entities" bilan rad etardi (jonli sinovda ko'rindi)."""
+    limit = max(limit, 0)
+    return text if len(text) <= limit else text[: max(limit - 1, 0)] + "…"
+
+
+def _fit_html(markdown: str, limit: int = _TG_LIMIT) -> str:
+    """AI Markdown -> Telegram HTML, LIMITGA SIG'ADIGAN qilib.
+
+    HTML'ga aylantirish matnni uzaytiradi (`**x**` -> `<b>x</b>`, `<` ->
+    `&lt;`), ya'ni xom matnni limitgacha kesish yetmaydi — natija 4096 dan
+    oshib Telegram rad etardi. Sig'maguncha xom matn 10% dan qisqartiriladi.
+    """
+    raw, cut = markdown, False
+    while True:
+        out = md_to_html(raw + ("…" if cut else ""))
+        if len(out) <= limit or len(raw) < 100:
+            return out
+        raw, cut = raw[: int(len(raw) * 0.9)], True
+
+
+@router.message(menu_btn("menu.next_steps"))
+async def next_steps(msg: Message, state: FSMContext) -> None:
+    """Keyingi qadamlar — har biri SABABI bilan (matnlar serverdan, talaba tilida)."""
+    lang = await lang_of(state, msg.from_user.id)
+    try:
+        data = await api.next_steps(msg.from_user.id)
+    except api.BackendError as exc:
+        await msg.answer(exc.detail)
+        return
+    if not data["steps"]:
+        await msg.answer(tr("career.bot_empty", lang))
+        return
+    lines = [tr("career.bot_header", lang, p=data["completeness"])]
+    for i, step in enumerate(data["steps"], 1):
+        lines.append(f"\n{i}. <b>{html.escape(step['title'])}</b>\n{html.escape(step['reason'])}")
+    await msg.answer(_clip("\n".join(lines)))
+
+
+@router.callback_query(F.data.startswith("prep:"))
+async def prepare_for_job(cb: CallbackQuery, state: FSMContext) -> None:
+    """Vakansiyaga tayyorgarlik: vazifalar (sababi bilan) + AI maslahati."""
+    lang = await lang_of(state, cb.from_user.id)
+    await cb.answer()
+    try:
+        data = await api.prepare(cb.from_user.id, cb.data.split(":", 1)[1])
+    except api.BackendError as exc:
+        await cb.message.answer(exc.detail)
+        return
+    lines = [tr("career.prep_header", lang, job=html.escape(data["job_title"]))]
+    if data["tasks"]:
+        for task in data["tasks"]:
+            lines.append(f"\n• <b>{html.escape(task['title'])}</b>\n{html.escape(task['reason'])}")
+    else:
+        lines.append(tr("career.prep_no_tasks", lang))
+    if data.get("tips"):
+        head = "\n".join(lines)
+        title = tr("career.tips", lang)
+        budget = _TG_LIMIT - len(head) - len(title) - 50
+        lines.append(f"\n{title}\n{_fit_html(data['tips'], budget)}")
+    await cb.message.answer("\n".join(lines))
 
 
 @router.message(menu_btn("menu.applications"))
@@ -517,7 +593,7 @@ async def chat_turn(msg: Message, state: FSMContext) -> None:
         return
     history.append({"role": "assistant", "content": reply})
     await state.update_data(history=history[-_CHAT_WINDOW:])
-    await msg.answer(reply)
+    await msg.answer(_fit_html(reply))
 
 
 # ── Web uchun parol (0017) ───────────────────────────────────────────

@@ -269,10 +269,20 @@ export const api = {
   applications: () => req<MyApplication[]>("/applications/me"),
 
   // assistant
-  chat: (messages: ChatTurn[], mode: "career" | "interview" = "career") =>
+  // `jobId` — sinov suhbati TANLANGAN vakansiya uchun (5-bosqich).
+  chat: (messages: ChatTurn[], mode: "career" | "interview" = "career", jobId?: string | null) =>
     req<{ reply: string }>("/assistant/chat", {
       method: "POST",
-      body: JSON.stringify({ messages, mode }),
+      body: JSON.stringify({ messages, mode, job_id: jobId ?? null }),
+    }),
+  // ── Karyera yordami (5-bosqich). Matnlar SERVERDA talaba tilida. ──
+  nextSteps: () => req<NextSteps>("/students/me/next-steps"),
+  prepare: (job_id: string) =>
+    req<Preparation>("/assistant/prepare", { method: "POST", body: JSON.stringify({ job_id }) }),
+  cvReview: (job_id?: string | null) =>
+    req<CvReview>("/assistant/cv-review", {
+      method: "POST",
+      body: JSON.stringify({ job_id: job_id ?? null }),
     }),
   skillGap: (job_id: string) =>
     req<{ missing_skills: string[]; roadmap: string }>("/assistant/skill-gap", {
@@ -282,6 +292,52 @@ export const api = {
 };
 
 // ── types ────────────────────────────────────────────────────────────
+// Karyera yordami (5-bosqich). Har qadam va vazifa SABABI bilan.
+export type CareerStep = { key: string; title: string; reason: string; action: string };
+export type NextSteps = { completeness: number; steps: CareerStep[] };
+export type CareerTask = {
+  kind: string;
+  title: string;
+  reason: string;
+  skill?: string | null;
+  level?: string | null;
+};
+export type MatchItem = {
+  key: string;
+  kind: "RULE" | "REQUIRED" | "PREFERRED";
+  label: string;
+  status: string; // MET | CLAIMED | UNKNOWN | NOT_MET
+  required?: string | number | null;
+  actual?: string | number | null;
+  evidence: { type: string; label?: string | null; url?: string | null }[];
+};
+export type StudentExplanation = { rules: MatchItem[]; skills: MatchItem[]; missing: string[] };
+export type Preparation = {
+  job_id: string;
+  job_title: string;
+  explanation: StudentExplanation;
+  tasks: CareerTask[];
+  tips: string | null;
+};
+export type CvReview = {
+  document: { id: string; status: string; ats_score: number | null } | null;
+  extraction?: {
+    skills: string[];
+    education: string[];
+    projects: string[];
+    languages: string[];
+    summary: string;
+  } | null;
+  quality?: {
+    summary: string;
+    issues: { section: string; problem: string; suggestion: string }[];
+    skills_to_highlight: string[];
+    skills_to_learn: string[];
+  } | null;
+  fit?: StudentExplanation | null;
+  tasks: CareerTask[];
+  steps: CareerStep[];
+};
 export type Me = {
   id: string;
   /** 0017: pochta IXTIYORIY — botdan kelgan talabada NULL bo'ladi. */

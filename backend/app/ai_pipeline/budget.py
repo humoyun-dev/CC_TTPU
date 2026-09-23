@@ -87,7 +87,8 @@ async def usage() -> dict:
         "ishlatilgan": int(total) if total else 0,
         "usullar": {},
     }
-    for m in ("embed_text", "score_candidate", "verify_document", "parse_resume", "chat"):
+    for m in ("embed_text", "score_candidate", "verify_document", "parse_resume",
+              "review_cv", "chat"):
         v = await r.get(f"{key}:{m}")
         if v:
             out["usullar"][m] = int(v)
@@ -125,6 +126,10 @@ class BudgetedProvider(AIProvider):
     async def score_candidate(self, **kw):
         await _spend("score_candidate")
         return await self._inner.score_candidate(**kw)
+
+    async def review_cv(self, **kw):
+        await _spend("review_cv")
+        return await self._inner.review_cv(**kw)
 
     async def chat(self, **kw):
         await _spend("chat")
