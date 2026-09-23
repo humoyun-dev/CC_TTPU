@@ -154,6 +154,17 @@ export const api = {
   ) => req<CompanyContact>(`/companies/${id}/contacts`, { method: "POST", body: JSON.stringify(b) }),
   deleteContact: (companyId: string, contactId: string) =>
     req<void>(`/companies/${companyId}/contacts/${contactId}`, { method: "DELETE" }),
+  interactions: (companyId: string) =>
+    req<CompanyInteraction[]>(`/companies/${companyId}/interactions`),
+  addInteraction: (companyId: string, b: CompanyInteractionBody) =>
+    req<CompanyInteraction>(`/companies/${companyId}/interactions`, {
+      method: "POST",
+      body: JSON.stringify(b),
+    }),
+  completeInteractionStep: (companyId: string, id: string) =>
+    req<CompanyInteraction>(`/companies/${companyId}/interactions/${id}/done`, {
+      method: "POST",
+    }),
   industries: () => req<CatalogOption[]>("/catalog/INDUSTRY/options"),
   regions: () => req<CatalogOption[]>("/catalog/REGION/options"),
 
@@ -712,6 +723,29 @@ export type CompanyBody = {
   partnership_status: string;
   internal_notes?: string | null;
 };
+// Korxona bilan aloqa tarixi (migratsiya 0018). Tarix tahrirlanmaydi —
+// faqat keyingi qadam "bajarildi" deb belgilanadi.
+export const INTERACTION_KINDS = ["CALL", "MEETING", "EMAIL", "MESSAGE", "VISIT", "OTHER"] as const;
+export type CompanyInteraction = {
+  id: string;
+  kind: string;
+  occurred_at: string;
+  summary: string;
+  contact_id: string | null;
+  contact_name: string | null;
+  next_step: string | null;
+  next_step_due: string | null;
+  next_step_done_at: string | null;
+  author: string | null;
+  created_at: string;
+};
+export type CompanyInteractionBody = {
+  kind: string;
+  summary: string;
+  contact_id?: string | null;
+  next_step?: string | null;
+  next_step_due?: string | null;
+};
 export const PARTNERSHIP_STATUSES = [
   "PROSPECT",
   "NEGOTIATING",
@@ -739,6 +773,7 @@ export type WorkbenchItem = {
   vakansiya?: string | null;
   korxona?: string | null;
   taqdim_etilgan?: string | null;
+  korxona_id?: string;
 };
 export type Workbench = {
   vaqt: string;
@@ -747,6 +782,8 @@ export type Workbench = {
   kuzatuv: { jami: number; menikilar: number; elementlar: WorkbenchItem[] };
   hujjatlar: { jami: number; keyingi_qadam: string };
   korxona_javobi_kutilmoqda: { kunlar: number; jami: number; elementlar: WorkbenchItem[] };
+  // Korxona bilan kelishilgan, muddati kelgan qadamlar (migratsiya 0018).
+  korxona_qadamlari: { jami: number; kechikkan: number; elementlar: WorkbenchItem[] };
   // Panelning YAGONA soni: nol bo'lmasa bugun ish bor.
   e_tibor: number;
 };

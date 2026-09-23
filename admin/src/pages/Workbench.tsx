@@ -713,6 +713,15 @@ function Queues({ wb }: { wb: WbApi }) {
         `${it.vakansiya ?? "—"} — ${it.korxona ?? "—"}`,
       ],
     },
+    {
+      key: "companySteps",
+      label: t("workbench.companySteps"),
+      count: data.korxona_qadamlari.jami,
+      href: "/companies",
+      items: data.korxona_qadamlari.elementlar,
+      hint: t("workbench.companyStepsHint"),
+      line: (it: WorkbenchItem) => [it.korxona ?? "—", t("workbench.dueOn", { d: it.muddat })],
+    },
   ];
 
   // Ochilishda ish BOR navbat tanlanadi: standart "mening arizalarim"

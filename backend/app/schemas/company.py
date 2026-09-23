@@ -13,9 +13,9 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-from app.models.enums import PartnershipStatus
+from app.models.enums import InteractionKind, PartnershipStatus
 from app.schemas.catalog import CatalogRef
 from app.schemas.common import ORMModel
 
@@ -40,6 +40,38 @@ class CompanyContactOut(ORMModel):
     email: str | None = None
     is_primary: bool
     notes: str | None = None
+
+
+class CompanyInteractionIn(BaseModel):
+    """Korxona bilan aloqa qaydi (migratsiya 0018)."""
+
+    kind: InteractionKind
+    summary: str = Field(min_length=1, max_length=4000)
+    occurred_at: datetime | None = None          # bo'sh = hozir
+    contact_id: uuid.UUID | None = None
+    next_step: str | None = Field(default=None, max_length=1000)
+    next_step_due: date | None = None
+
+    @model_validator(mode="after")
+    def _due_needs_step(self) -> CompanyInteractionIn:
+        # DB'da ham CHECK bor; bu yerda 500 o'rniga tushunarli 422 uchun.
+        if self.next_step_due is not None and not (self.next_step or "").strip():
+            raise ValueError("Muddat faqat keyingi qadam bilan qo'yiladi")
+        return self
+
+
+class CompanyInteractionOut(BaseModel):
+    id: uuid.UUID
+    kind: InteractionKind
+    occurred_at: datetime
+    summary: str
+    contact_id: uuid.UUID | None = None
+    contact_name: str | None = None
+    next_step: str | None = None
+    next_step_due: date | None = None
+    next_step_done_at: datetime | None = None
+    author: str | None = None
+    created_at: datetime
 
 
 class CompanyIn(BaseModel):

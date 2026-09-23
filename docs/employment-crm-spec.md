@@ -624,6 +624,16 @@ qolib ketardi.
 | **II** | To'siq ham, "kelib tasdiqlang" xabari ham REESTR TO'LDIRILGANDA yoqiladi | Bo'sh reestr "hech kim talaba emas" degani emas, "ro'yxat hali yuklanmagan" degani. Aks holda yangi o'rnatilgan tizim birinchi importgacha o'lik bo'lardi va HAR talaba 213-xonaga yuborilib, markaz bosilib ketardi. Bo'sh holat jim o'tmaydi: `ops/health` uni `needs_attention` qiladi |
 | **IJ** | Yo'nalishlar ro'yxati uchun ANONIM endpoint (`/auth/register/programs`) | Forma endi autentifikatsiyadan OLDIN to'ldiriladi, `/catalog/...` esa `ActingUser` talab qiladi — ro'yxat bo'sh chiqib, talaba umuman ro'yxatdan o'ta olmasdi. Katalogni butunlay ochib qo'ymadik: bu yerdan FAQAT yo'nalishlar chiqadi |
 
+### 4.18. 12 haftalik reja 2-bosqichida qotirilgan (2026-09-24) — korxona aloqa tarixi
+
+| Kod | Qaror | Sabab |
+|---|---|---|
+| **IK** | Aloqa tarixi ALOHIDA jadvalda (`company_interactions`, migratsiya 0018), `internal_notes` da emas | Erkin izohda sana va muallif yo'q, ustiga yozilganda eskisi yo'qoladi. Koordinator almashsa korxona bilan munosabat tarixi uning xotirasi bilan ketardi |
+| **IL** | Tarix TAHRIRLANMAYDI va o'chirilmaydi — faqat keyingi qadam "bajarildi" deb belgilanadi | Kelishuvlar tarixi — dalil. Xato yozilgan bo'lsa yangi qayd qo'shiladi; tahrir imkoni "nima kelishgan edik" savoliga ishonchsiz javob berardi |
+| **IM** | Keyingi qadam EGASI — korxonaning mas'ul xodimi, u bo'lmasa qaydni yozgan xodim | Faqat muallifga bog'lansa mas'ul almashganda qadamlar eski xodimda qolardi; faqat mas'ulga bog'lansa mas'ulsiz korxonadagi qadam hech kimning ish joyida chiqmasdi |
+| **IN** | Muddat — SANA; "bugun" Toshkent vaqti bo'yicha (`Asia/Tashkent`) | Server UTC'da: 00:00–05:00 orasida UTC sanasi kechagi kun bo'lib, muddati bugun bo'lgan qadam ish joyidan tushib qolardi |
+| **IO** | Kontakt o'chirilsa tarix QOLADI (`contact_id` ON DELETE SET NULL); muddat faqat keyingi qadam bilan (DB `CHECK` + 422) | Odam ishdan ketishi korxona bilan bo'lgan suhbatni o'chirmasligi kerak. Qadamsiz muddat ish joyida "nima qilish kerak" bo'sh qatorini chiqarardi |
+
 ---
 
 ---

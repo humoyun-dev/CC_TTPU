@@ -6,6 +6,7 @@ from app.models.catalog import CatalogItem
 from app.models.company import (
     Company,
     CompanyContact,
+    CompanyInteraction,
     EmployerAccessLink,
     EmployerAccessLog,
 )
@@ -39,6 +40,7 @@ __all__ = [
     "CatalogItem",
     "Company",
     "CompanyContact",
+    "CompanyInteraction",
     "EmployerAccessLink",
     "EmployerAccessLog",
     "EmploymentSurvey",
