@@ -1,4 +1,4 @@
-"""Dev/test uchun boshlang'ich ma'lumot: 2 xodim + 3 muhandis talaba.
+"""Dev/test uchun boshlang'ich ma'lumot: 2 xodim + 3 muhandis talaba + hududlar (demo).
 
 Ishga tushirish (backend/ ichida, migratsiyadan keyin):
     python -m scripts.seed
@@ -17,6 +17,7 @@ import asyncio
 import os
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
@@ -36,6 +37,27 @@ from app.schemas.survey import SurveyIn
 from app.services import survey_service
 
 _DEV_DEFAULT = "ttpu-dev-parol"
+
+# DEMO hududlar — ro'yxatdan o'tishdagi "yashash hududi" savoli (0022) uchun.
+# Katalog bo'sh bo'lsa bot savolni o'tkazib yuboradi. Prodda administrator
+# katalogdan tahrirlaydi. (kod, uz, ru, en)
+REGIONS = [
+    ("TASHKENT_CITY", "Toshkent shahri", "город Ташкент", "Tashkent city"),
+    ("TASHKENT", "Toshkent viloyati", "Ташкентская область", "Tashkent region"),
+    ("ANDIJAN", "Andijon viloyati", "Андижанская область", "Andijan region"),
+    ("BUKHARA", "Buxoro viloyati", "Бухарская область", "Bukhara region"),
+    ("FERGANA", "Farg'ona viloyati", "Ферганская область", "Fergana region"),
+    ("JIZZAKH", "Jizzax viloyati", "Джизакская область", "Jizzakh region"),
+    ("KASHKADARYA", "Qashqadaryo viloyati", "Кашкадарьинская область", "Kashkadarya region"),
+    ("KHOREZM", "Xorazm viloyati", "Хорезмская область", "Khorezm region"),
+    ("NAMANGAN", "Namangan viloyati", "Наманганская область", "Namangan region"),
+    ("NAVOI", "Navoiy viloyati", "Навоийская область", "Navoi region"),
+    ("SAMARKAND", "Samarqand viloyati", "Самаркандская область", "Samarkand region"),
+    ("SURKHANDARYA", "Surxondaryo viloyati", "Сурхандарьинская область", "Surkhandarya region"),
+    ("SYRDARYA", "Sirdaryo viloyati", "Сырдарьинская область", "Syrdarya region"),
+    ("KARAKALPAKSTAN", "Qoraqalpog'iston Respublikasi", "Республика Каракалпакстан",
+     "Republic of Karakalpakstan"),
+]
 
 
 def _password(env_name: str) -> str:
@@ -211,6 +233,17 @@ async def main() -> None:
                 changed = True
             repaired += changed
             skipped += not changed
+
+        # Hududlar (demo) — mavjudi tegilmaydi (`ON CONFLICT DO NOTHING`).
+        await db.execute(
+            pg_insert(CatalogItem)
+            .values([
+                {"type": CatalogItemType.REGION, "code": c, "name_uz": uz, "name_ru": ru,
+                 "name_en": en, "sort_order": i}
+                for i, (c, uz, ru, en) in enumerate(REGIONS)
+            ])
+            .on_conflict_do_nothing(index_elements=["type", "code"])
+        )
 
         # Yo'nalish katalogi: kod -> id. FAQAT FAOL yozuvlar — nofaol (o'tgan
         # yildagi) yo'nalishga yangi talaba biriktirilmasin.
