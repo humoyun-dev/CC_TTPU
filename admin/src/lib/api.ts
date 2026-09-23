@@ -248,6 +248,25 @@ export const api = {
 
   // ── Hisobotlar (reja §12) ────────────────────────────────────────────
   // Eksport UI BILAN BIR XIL ruxsatni ishlatadi (backend bitta bog'liqlik).
+  // ── Pilot bahosi (6-bosqich) ──
+  pilotSnapshots: () => req<PilotSnapshot[]>("/admin/reports/pilot/snapshots"),
+  savePilotSnapshot: (body: { label: string; note?: string | null; date_from?: string | null; date_to?: string | null }) =>
+    req<PilotSnapshot>("/admin/reports/pilot/snapshots", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  comparePilot: (snapshotId: string, q: Record<string, string> = {}) => {
+    const p = new URLSearchParams({ snapshot_id: snapshotId });
+    for (const [k, v] of Object.entries(q)) if (v) p.set(k, v);
+    return req<PilotComparison>(`/admin/reports/pilot/compare?${p}`);
+  },
+  pilotRecords: (metric: string, q: Record<string, string> = {}) => {
+    const p = new URLSearchParams({ metric });
+    for (const [k, v] of Object.entries(q)) if (v) p.set(k, v);
+    return req<{ metric: string; limit: number; rows: { id: string; label: string; at: string | null }[] }>(
+      `/admin/reports/pilot/records?${p}`,
+    );
+  },
   report: (name: string, q: Record<string, string> = {}) => {
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries(q)) if (v) p.set(k, v);
@@ -594,7 +613,9 @@ export type ReportPayload = {
   [k: string]: unknown;
 };
 export const REPORTS = [
+  "pilot",
   "funnel",
+  "shortlisting",
   "companies",
   "students",
   "staff",
@@ -602,7 +623,30 @@ export const REPORTS = [
   "unique-counts",
 ] as const;
 /** CSV eksporti mavjud hisobotlar (backend `_CSV_SPECS`). */
-export const REPORTS_WITH_CSV = ["funnel", "companies", "students", "staff"] as const;
+export const REPORTS_WITH_CSV = ["funnel", "shortlisting", "companies", "students", "staff"] as const;
+// ── Pilot bahosi (6-bosqich) ───────────────────────────────────────────────
+export type PilotSnapshot = {
+  id: string;
+  label: string;
+  note: string | null;
+  period_from: string | null;
+  period_to: string | null;
+  created_at: string;
+  metrics: ReportPayload;
+};
+export type PilotTarget = {
+  key: string;
+  target: string | null;
+  baseline: number | null;
+  current: number | null;
+  delta_pct: number | null;
+  status: "MET" | "NOT_MET" | "UNKNOWN" | "MANUAL" | "MEASURED";
+};
+export type PilotComparison = {
+  boshlangich: { id: string; label: string; taken_at: string; metrics: ReportPayload };
+  joriy: ReportPayload;
+  maqsadlar: PilotTarget[];
+};
 
 export type OpsHealth = {
   needs_attention: number;

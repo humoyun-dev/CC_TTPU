@@ -10,6 +10,7 @@ import {
 import { useApi } from "@/lib/useApi";
 import { Download } from "lucide-react";
 import { PageHeader } from "@/components/AppShell";
+import { PilotPanel, ShortlistingBody } from "@/components/Pilot";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -33,7 +34,7 @@ import { toast } from "@/components/ui/sonner";
  */
 export function Reports() {
   const { t } = useTranslation();
-  const [name, setName] = useState<string>("funnel");
+  const [name, setName] = useState<string>("pilot");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [groupBy, setGroupBy] = useState("program");
@@ -105,7 +106,7 @@ export function Reports() {
               <Label>{t("reports.groupBy")}</Label>
               <Tabs value={groupBy} onValueChange={setGroupBy}>
                 <TabsList>
-                  {["program", "course_year", "graduation_year"].map((g) => (
+                  {["program", "faculty", "course_year", "graduation_year"].map((g) => (
                     <TabsTrigger key={g} value={g}>
                       {t(`reports.group_${g}`)}
                     </TabsTrigger>
@@ -138,7 +139,11 @@ export function Reports() {
         </Card>
       )}
 
-      {data && !loading && <ReportBody name={name} data={data} />}
+      {data && !loading && name === "pilot" && <PilotPanel data={data} params={params} />}
+      {data && !loading && name === "shortlisting" && <ShortlistingBody data={data} />}
+      {data && !loading && !["pilot", "shortlisting"].includes(name) && (
+        <ReportBody name={name} data={data} />
+      )}
     </div>
   );
 }

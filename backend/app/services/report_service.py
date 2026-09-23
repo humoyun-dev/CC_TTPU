@@ -32,8 +32,15 @@ from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import Select, String, and_, case, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
-from app.models.application import Application
+from app.models.ai_cache import AIScoreCache
+from app.models.application import (
+    Application,
+    AssessmentOverride,
+    EmployerFeedback,
+    Interview,
+)
 from app.models.catalog import CatalogItem
 from app.models.company import Company, EmployerAccessLog
 from app.models.enums import (
@@ -413,7 +420,14 @@ async def students_report(db: AsyncSession, *, group_by: str = "program") -> dic
         .subquery()
     )
 
-    if group_by == "course_year":
+    parent = aliased(CatalogItem)
+    if group_by == "faculty":
+        # Fakultet — yo'nalishning OTA yozuvi (katalogda `parent_id`). Ota
+        # belgilanmagan yo'nalish o'zi guruh bo'ladi: aks holda u "—" ga
+        # tushib, fakultetlar yig'indisi talabalar sonidan kam chiqardi.
+        label_col = func.coalesce(parent.name_uz, CatalogItem.name_uz, "—")
+        field = "catalog_items.parent_id (yo'q bo'lsa yo'nalishning o'zi)"
+    elif group_by == "course_year":
         label_col = func.coalesce(func.cast(Student.course_year, String), "—")
         field = "students.course_year"
     elif group_by == "graduation_year":
@@ -459,8 +473,10 @@ async def students_report(db: AsyncSession, *, group_by: str = "program") -> dic
         .group_by(label_col)
         .order_by(label_col)
     )
-    if group_by == "program":
+    if group_by in ("program", "faculty"):
         stmt = stmt.outerjoin(CatalogItem, CatalogItem.id == Student.program_id)
+    if group_by == "faculty":
+        stmt = stmt.outerjoin(parent, parent.id == CatalogItem.parent_id)
 
     rows = []
     for r in (await db.execute(stmt)).all():
@@ -700,6 +716,9 @@ async def _employer_feedback(db: AsyncSession, start, end) -> dict:
     Ikkalasi ALOHIDA ham ko'rsatiladi: birinchisi koordinator qo'li bilan,
     ikkinchisi korxonaning o'z amali. Ular bir xil emas va aralashtirilsa
     "korxona javob berdimi?" degan savolga javob yo'qoladi.
+
+    4-bosqichdan: korxonaning tuzilgan FIKRI (`employer_feedback`) — uchinchi
+    manba. Ta'rif ish joyidagi "korxona javobi kutilmoqda" bloki bilan BIR XIL.
     """
     shared = _within(
         select(Application.id, Application.student_id).where(_reached(CandidacyStatus.SHARED)),
@@ -729,22 +748,30 @@ async def _employer_feedback(db: AsyncSession, start, end) -> dict:
             EmployerAccessLog.target_id == func.cast(shared.c.student_id, String),
         )
     )
+    feedback = exists(
+        select(EmployerFeedback.id).where(EmployerFeedback.application_id == shared.c.id)
+    )
     row = (
         await db.execute(
             select(
                 func.count().label("shared"),
                 func.count().filter(after_shared).label("stage_moved"),
                 func.count().filter(interest).label("interest_clicked"),
-                func.count().filter(after_shared | interest).label("any_feedback"),
+                func.count().filter(feedback).label("feedback_sent"),
+                func.count().filter(after_shared | interest | feedback).label("any_feedback"),
             ).select_from(shared)
         )
     ).one()
     return {
-        "manba": "status_events (SHARED dan keyingi bosqich) + employer_access_logs (INTEREST)",
+        "manba": "status_events (SHARED dan keyingi bosqich) + employer_access_logs (INTEREST)"
+                 " + employer_feedback",
         "taqdim_etilgan": row.shared,
         "bosqich_o_zgargan": row.stage_moved,
         "qiziqish_bosilgan": row.interest_clicked,
+        "havola_fikri": row.feedback_sent,
         "fikr_bor": row.any_feedback,
+        # Fikrsiz qolganlar — ALOHIDA (qabul mezoni: noma'lum natijalar alohida).
+        "fikr_yo_q": row.shared - row.any_feedback,
         "foiz": _pct(row.any_feedback, row.shared),
     }
 
@@ -817,6 +844,147 @@ async def _consent_integrity(db: AsyncSession, start, end) -> dict:
     }
 
 
+# ── 8. Saralash bosqichlari (12 haftalik reja, 6-bosqich) ────────────────
+
+async def shortlisting_report(
+    db: AsyncSession, *, date_from: date | None = None, date_to: date | None = None
+) -> dict:
+    """AI saralashidan natijagacha: har bosqich, xodim xulosasi, sabablar, suhbatlar.
+
+    Oraliq — `applications.ai_shortlisted_at` (saralash hodisasi) bo'yicha
+    KOGORTA: shu oraliqda saralangan nomzodlar keyin qayergacha yetgani,
+    sanadan qat'i nazar (voronka bilan bir xil yondashuv).
+    """
+    start, end = _range(date_from, date_to)
+    scored = (
+        await db.execute(
+            _within(select(func.count()).select_from(AIScoreCache),
+                    AIScoreCache.updated_at, start, end)
+        )
+    ).scalar_one()
+    cohort = _within(
+        select(Application.id).where(Application.ai_shortlisted_at.is_not(None)),
+        Application.ai_shortlisted_at, start, end,
+    ).subquery()
+    shortlisted = (await db.execute(select(func.count()).select_from(cohort))).scalar_one()
+
+    stages = []
+    for st in (CandidacyStatus.INVITED, CandidacyStatus.CONSENTED, CandidacyStatus.SHARED,
+               CandidacyStatus.INTERVIEW, CandidacyStatus.OFFERED, CandidacyStatus.STARTED):
+        n = (
+            await db.execute(
+                select(func.count()).select_from(cohort).where(
+                    exists(select(StatusEvent.id).where(
+                        StatusEvent.entity_type == "application",
+                        StatusEvent.entity_id == cohort.c.id,
+                        StatusEvent.new_status == st.value,
+                    ))
+                )
+            )
+        ).scalar_one()
+        stages.append({"stage": st.value, "count": n, "pct_of_shortlisted": _pct(n, shortlisted)})
+
+    # Xodimning OXIRGI xulosasi (3-bosqich) — AI tavsiyasining sifat signali.
+    last_verdict = (
+        select(AssessmentOverride.application_id, AssessmentOverride.status,
+               func.row_number().over(
+                   partition_by=AssessmentOverride.application_id,
+                   order_by=AssessmentOverride.created_at.desc(),
+               ).label("rn"))
+        .where(AssessmentOverride.key == "verdict",
+               AssessmentOverride.application_id.in_(select(cohort.c.id)))
+        .subquery()
+    )
+    verdicts = dict(
+        (await db.execute(
+            select(last_verdict.c.status, func.count())
+            .where(last_verdict.c.rn == 1).group_by(last_verdict.c.status)
+        )).all()
+    )
+    reasons = dict(
+        (await db.execute(
+            _within(
+                select(Application.outcome_reason_code, func.count())
+                .where(Application.outcome_reason_code.is_not(None))
+                .group_by(Application.outcome_reason_code),
+                Application.outcome_recorded_at, start, end,
+            )
+        )).all()
+    )
+    employer_reasons = dict(
+        (await db.execute(
+            _within(
+                select(EmployerFeedback.reason_code, func.count())
+                .where(EmployerFeedback.decision == "REJECTED")
+                .group_by(EmployerFeedback.reason_code),
+                EmployerFeedback.created_at, start, end,
+            )
+        )).all()
+    )
+    interviews = dict(
+        (await db.execute(
+            _within(select(Interview.status, func.count()).group_by(Interview.status),
+                    Interview.scheduled_at, start, end)
+        )).all()
+    )
+    return {
+        "date_field": "applications.ai_shortlisted_at (kogorta)",
+        "denominator": "shu oraliqda AI saralagan nomzodliklar",
+        "manba": {
+            "ai_baholangan": "ai_score_cache (updated_at)",
+            "bosqichlar": "status_events",
+            "xodim_xulosasi": "assessment_overrides (key = verdict, oxirgisi)",
+            "rad_sabablari": "applications.outcome_reason_code (outcome_recorded_at)",
+            "korxona_rad_sabablari": "employer_feedback (decision = REJECTED)",
+            "suhbatlar": "interviews (scheduled_at)",
+        },
+        "ai_baholangan": scored,
+        "saralangan": shortlisted,
+        "stages": stages,
+        "xodim_xulosasi": {
+            "SUITABLE": verdicts.get("SUITABLE", 0),
+            "NEEDS_INFO": verdicts.get("NEEDS_INFO", 0),
+            "NOT_SUITABLE": verdicts.get("NOT_SUITABLE", 0),
+            # Xodim hali xulosa qo'ymagan — ALOHIDA (noma'lum natija).
+            "xulosasiz": shortlisted - sum(verdicts.values()),
+        },
+        "rad_sabablari": [{"reason": k, "count": v} for k, v in sorted(reasons.items())],
+        "korxona_rad_sabablari": [
+            {"reason": k, "count": v} for k, v in sorted(employer_reasons.items())
+        ],
+        "suhbatlar": {st: interviews.get(st, 0)
+                      for st in ("SCHEDULED", "DONE", "NO_SHOW", "CANCELLED")},
+    }
+
+
+async def _placements(db: AsyncSession, start, end) -> dict:
+    """Ish boshlash — KIM TASDIQLAGANI bo'yicha (reja §12, 6-bosqich).
+
+    "Tasdiqlangan" — markaz xodimi qayd etgan (`outcome_source = STAFF`).
+    Korxona yoki talaba aytgani ham sanaladi, lekin ALOHIDA: ular
+    tekshirilmagan.
+    """
+    rows = dict(
+        (await db.execute(
+            _within(
+                select(func.coalesce(Application.outcome_source, "—"), func.count())
+                .where(Application.candidacy_status == CandidacyStatus.STARTED)
+                .group_by(Application.outcome_source),
+                Application.started_on,
+                start.date() if start else None, end.date() if end else None,
+            )
+        )).all()
+    )
+    return {
+        "manba": "applications (candidacy_status = STARTED, outcome_source, started_on)",
+        "jami": sum(rows.values()),
+        "tasdiqlangan": rows.get("STAFF", 0),
+        "korxona_aytgan": rows.get("EMPLOYER", 0),
+        "talaba_aytgan": rows.get("STUDENT", 0),
+        "manbasi_noma_lum": rows.get("—", 0),
+    }
+
+
 async def pilot_report(
     db: AsyncSession, *, date_from: date | None = None, date_to: date | None = None
 ) -> dict:
@@ -834,5 +1002,6 @@ async def pilot_report(
         "saralash_vaqti": await _shortlist_latency(db, start, end),
         "korxona_fikri": await _employer_feedback(db, start, end),
         "rozilik_yaxlitligi": await _consent_integrity(db, start, end),
+        "joylashish": await _placements(db, start, end),
         "voronka": await funnel_report(db, date_from=date_from, date_to=date_to),
     }

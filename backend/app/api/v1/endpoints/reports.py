@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import csv
 import io
-from datetime import date
+import uuid
+from datetime import date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Response
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import audit
@@ -24,7 +26,7 @@ from app.core.audit import ClientIP
 from app.core.database import get_db
 from app.core.permissions import Perm, require_perm
 from app.models.user import User
-from app.services import report_service
+from app.services import pilot_service, report_service
 
 router = APIRouter()
 
@@ -34,7 +36,7 @@ ReportReader = Annotated[User, Depends(require_perm(Perm.REPORT_READ))]
 DateFrom = Annotated[date | None, Query(description="oraliq boshi (kiradi)")]
 DateTo = Annotated[date | None, Query(description="oraliq oxiri (KIRADI)")]
 
-GROUP_BY = ("program", "course_year", "graduation_year")
+GROUP_BY = ("program", "faculty", "course_year", "graduation_year")
 
 
 @router.get("/requests")
@@ -81,11 +83,79 @@ async def pilot_report(
     return await report_service.pilot_report(db, date_from=date_from, date_to=date_to)
 
 
+# ── Pilot bahosi (12 haftalik reja, 6-bosqich) ───────────────────────────
+
+class SnapshotIn(BaseModel):
+    label: str = Field(min_length=1, max_length=120)   # "Pilot boshlanishi", "4-hafta"
+    note: str | None = Field(default=None, max_length=4000)
+    date_from: date | None = None
+    date_to: date | None = None
+
+
+class SnapshotOut(BaseModel):
+    id: uuid.UUID
+    label: str
+    note: str | None = None
+    period_from: date | None = None
+    period_to: date | None = None
+    created_at: datetime
+    metrics: dict
+
+
+@router.get("/shortlisting")
+async def shortlisting_report(
+    officer: ReportReader, db: DB, date_from: DateFrom = None, date_to: DateTo = None
+) -> dict:
+    """Saralash bosqichlari: AI baholagan -> saralagan -> ... -> ish boshlagan;
+    xodim xulosasi, rad sabablari va suhbatlar."""
+    return await report_service.shortlisting_report(db, date_from=date_from, date_to=date_to)
+
+
+@router.post("/pilot/snapshots", response_model=SnapshotOut, status_code=201)
+async def save_pilot_snapshot(
+    payload: SnapshotIn, officer: ReportReader, db: DB, ip: ClientIP
+) -> SnapshotOut:
+    """Pilot ko'rsatkichlarining SURATI — taqqoslash asosi (o'zgarmaydi).
+    Pilot BOSHLANISHIDAN OLDIN oling; yakunida izoh bilan yana bittasini."""
+    return await pilot_service.save_snapshot(
+        db, officer, label=payload.label, note=payload.note,
+        date_from=payload.date_from, date_to=payload.date_to, ip=ip,
+    )
+
+
+@router.get("/pilot/snapshots", response_model=list[SnapshotOut])
+async def list_pilot_snapshots(officer: ReportReader, db: DB) -> list[SnapshotOut]:
+    return await pilot_service.list_snapshots(db)
+
+
+@router.get("/pilot/compare")
+async def compare_pilot(
+    officer: ReportReader, db: DB, snapshot_id: uuid.UUID,
+    date_from: DateFrom = None, date_to: DateTo = None,
+) -> dict:
+    """Joriy holat suratga nisbatan — reja maqsadlari bo'yicha holat bilan."""
+    return await pilot_service.compare(db, snapshot_id, date_from=date_from, date_to=date_to)
+
+
+@router.get("/pilot/records")
+async def pilot_records(
+    officer: ReportReader, db: DB, metric: str,
+    date_from: DateFrom = None, date_to: DateTo = None,
+) -> dict:
+    """Raqam ortidagi YOZUVLAR (ID, vakansiya, sana) — PII'siz.
+
+    Qabul mezoni: "hisobotdagi har raqam boshlang'ich yozuvlarga bog'langan".
+    """
+    return await pilot_service.records(db, metric, date_from=date_from, date_to=date_to)
+
+
 @router.get("/students")
 async def students_report(
     officer: ReportReader,
     db: DB,
-    group_by: Annotated[str, Query(description="program | course_year | graduation_year")] = "program",
+    group_by: Annotated[
+        str, Query(description="program | faculty | course_year | graduation_year")
+    ] = "program",
 ) -> dict:
     """Bandlik: yo'nalish / kurs / bitiruv yili bo'yicha, manba ajratilgan holda."""
     return await report_service.students_report(
@@ -128,6 +198,7 @@ _CSV_SPECS: dict[str, tuple[str, tuple[str, ...]]] = {
          "avg_close_hours"),
     ),
     "funnel": ("stages", ("stage", "count", "pct_of_invited")),
+    "shortlisting": ("stages", ("stage", "count", "pct_of_shortlisted")),
 }
 
 
@@ -192,6 +263,8 @@ async def export_csv(
         data = await report_service.companies_report(db, date_from=date_from, date_to=date_to)
     elif name == "staff":
         data = await report_service.staff_report(db, date_from=date_from, date_to=date_to)
+    elif name == "shortlisting":
+        data = await report_service.shortlisting_report(db, date_from=date_from, date_to=date_to)
     else:
         data = await report_service.funnel_report(db, date_from=date_from, date_to=date_to)
 
