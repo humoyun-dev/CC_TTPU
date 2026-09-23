@@ -12,6 +12,7 @@ Bu yerdagi har blok bitta savolga javob beradi:
     3. Qaysi kuzatuv vazifalari xodimga o'tgan?
     4. Nechta hujjat tekshiruv kutmoqda?
     5. Qaysi nomzoddan KORXONA javobi kelmayapti?
+    6. Korxonalar bilan kelishilgan qaysi qadamning muddati keldi?
 
 Har element uchun `keyingi_qadam` maydoni bor — reja qabul mezoni
 "har nomzod va vakansiyaning keyingi qadami aniq" deb talab qiladi.
@@ -21,13 +22,14 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import Select, String, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.application import Application
-from app.models.company import EmployerAccessLog
+from app.models.company import Company, CompanyInteraction, EmployerAccessLog
 from app.models.document import StudentDocument
 from app.models.enums import (
     AccessAction,
@@ -50,6 +52,11 @@ _LIMIT = 10
 # koordinator ARALASHISHI kerak. Reja maqsadi: yuborilgan nomzodlarning
 # kamida 80% ida korxona fikri qayd etilgan bo'lsin.
 _EMPLOYER_SILENCE_DAYS = 7
+
+
+# Keyingi qadam muddati SANA (vaqtsiz) — "bugun" markaz vaqti bo'yicha.
+# UTC bo'yicha olinsa, Toshkentda 00:00–05:00 orasida kechagi sana chiqardi.
+_TZ = ZoneInfo("Asia/Tashkent")
 
 
 def _overdue(now: datetime):
@@ -244,6 +251,46 @@ async def _awaiting_employer(db: AsyncSession, now: datetime) -> dict:
     }
 
 
+async def _company_steps(db: AsyncSession, officer_id: uuid.UUID, now: datetime) -> dict:
+    """Korxona bilan kelishilgan, muddati BUGUN yoki O'TGAN ochiq qadamlar.
+
+    Egasi — korxonaning mas'ul xodimi; mas'ul belgilanmagan bo'lsa qaydni
+    yozgan xodim. Busiz mas'ulsiz korxonadagi qadam hech kimning ish
+    joyida chiqmasdi.
+    """
+    today = now.astimezone(_TZ).date()
+    responsible = func.coalesce(Company.owner_id, CompanyInteraction.created_by)
+    rows = (
+        await db.execute(
+            select(CompanyInteraction, Company.name)
+            .join(Company, Company.id == CompanyInteraction.company_id)
+            .where(
+                CompanyInteraction.next_step_due.is_not(None),
+                CompanyInteraction.next_step_done_at.is_(None),
+                CompanyInteraction.next_step_due <= today,
+                responsible == officer_id,
+            )
+            .order_by(CompanyInteraction.next_step_due.asc())
+            .limit(_LIMIT)
+        )
+    ).all()
+    return {
+        "jami": len(rows),
+        "kechikkan": sum(1 for i, _ in rows if i.next_step_due < today),
+        "elementlar": [
+            {
+                "id": str(i.id),
+                "korxona_id": str(i.company_id),
+                "korxona": name,
+                "muddat": i.next_step_due.isoformat(),
+                "kechikkan": i.next_step_due < today,
+                "keyingi_qadam": i.next_step,
+            }
+            for i, name in rows
+        ],
+    }
+
+
 async def workbench(db: AsyncSession, officer_id: uuid.UUID) -> dict:
     """Koordinatorning bugungi ishi — bitta javobda."""
     now = datetime.now(UTC)
@@ -252,6 +299,7 @@ async def workbench(db: AsyncSession, officer_id: uuid.UUID) -> dict:
     followups = await _followups(db, officer_id)
     documents = await _documents(db)
     awaiting = await _awaiting_employer(db, now)
+    company_steps = await _company_steps(db, officer_id, now)
     return {
         "vaqt": now.isoformat(),
         "arizalarim": my_requests,
@@ -259,6 +307,7 @@ async def workbench(db: AsyncSession, officer_id: uuid.UUID) -> dict:
         "kuzatuv": followups,
         "hujjatlar": documents,
         "korxona_javobi_kutilmoqda": awaiting,
+        "korxona_qadamlari": company_steps,
         # Panelning YAGONA soni: nol bo'lmasa bugun ish bor.
         "e_tibor": (
             my_requests["kechikkan"]
@@ -266,6 +315,7 @@ async def workbench(db: AsyncSession, officer_id: uuid.UUID) -> dict:
             + followups["menikilar"]
             + documents["jami"]
             + awaiting["jami"]
+            + company_steps["jami"]
         ),
     }
 

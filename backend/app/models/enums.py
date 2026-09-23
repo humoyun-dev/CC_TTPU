@@ -205,6 +205,17 @@ class PartnershipStatus(str, enum.Enum):
     ENDED = "ENDED"
 
 
+class InteractionKind(str, enum.Enum):
+    """Korxona bilan aloqa turi (reja 2-bosqich, migratsiya 0018)."""
+
+    CALL = "CALL"
+    MEETING = "MEETING"
+    EMAIL = "EMAIL"
+    MESSAGE = "MESSAGE"        # Telegram/SMS
+    VISIT = "VISIT"            # korxonaga tashrif yoki ular markazga kelgan
+    OTHER = "OTHER"
+
+
 class ListStatus(str, enum.Enum):
     """Nomzodlar ro'yxatining holati.
 

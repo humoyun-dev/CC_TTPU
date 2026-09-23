@@ -4,9 +4,11 @@ import {
   api,
   ApiError,
   catalogLabel,
+  INTERACTION_KINDS,
   PARTNERSHIP_STATUSES,
   type Company,
   type CompanyBody,
+  type CompanyInteractionBody,
 } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
@@ -173,6 +175,7 @@ function CompanyCard({ company, onChange }: { company: Company; onChange: () => 
   const [err, setErr] = useState("");
   const [contact, setContact] = useState({ full_name: "", position: "", phone: "", email: "" });
   const [adding, setAdding] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const act = (fn: () => Promise<unknown>) => async () => {
     setErr("");
@@ -265,6 +268,13 @@ function CompanyCard({ company, onChange }: { company: Company; onChange: () => 
           </Button>
         )}
 
+        {/* Tarix FAQAT ochilganda yuklanadi: ro'yxatdagi har korxona uchun
+            alohida so'rov yuborish sahifani sekinlashtirardi. */}
+        <Button size="sm" variant="ghost" onClick={() => setHistoryOpen((v) => !v)}>
+          {historyOpen ? "▾" : "▸"} {t("companies.history")}
+        </Button>
+        {historyOpen && <InteractionHistory company={company} />}
+
         {err && <p className="text-xs text-destructive">{err}</p>}
         <div className="flex gap-2 pt-1">
           {company.archived_at ? (
@@ -281,5 +291,134 @@ function CompanyCard({ company, onChange }: { company: Company; onChange: () => 
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+const emptyInteraction: CompanyInteractionBody = { kind: "CALL", summary: "" };
+
+/**
+ * Korxona bilan aloqa tarixi (reja 2-bosqich, migratsiya 0018).
+ *
+ * Tahrirlash va o'chirish YO'Q — tarix. Muddatli "keyingi qadam" mas'ul
+ * xodimning ish joyida chiqadi va shu yerda "bajarildi" deb yopiladi.
+ */
+function InteractionHistory({ company }: { company: Company }) {
+  const { t, i18n } = useTranslation();
+  const { data, loading, reload } = useApi(() => api.interactions(company.id), [company.id]);
+  const [form, setForm] = useState<CompanyInteractionBody>(emptyInteraction);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const set = (patch: Partial<CompanyInteractionBody>) => setForm((p) => ({ ...p, ...patch }));
+
+  const run = (fn: () => Promise<unknown>, reset = false) => async () => {
+    setBusy(true);
+    setErr("");
+    try {
+      await fn();
+      if (reset) setForm(emptyInteraction);
+      reload();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const fmt = (iso: string) =>
+    new Date(iso).toLocaleString(i18n.language, { dateStyle: "medium", timeStyle: "short" });
+
+  return (
+    <div className="space-y-3 rounded-md border p-3">
+      <div className="grid grid-cols-4 gap-2">
+        <SelectField
+          value={form.kind}
+          onValueChange={(v) => set({ kind: v })}
+          options={INTERACTION_KINDS.map((k) => ({ value: k, label: t(`companies.kind_${k}`) }))}
+        />
+        <SelectField
+          value={form.contact_id ?? NONE}
+          onValueChange={(v) => set({ contact_id: v === NONE ? null : v })}
+          options={[
+            { value: NONE, label: `${t("companies.withContact")}: —` },
+            ...company.contacts.map((c) => ({ value: c.id, label: c.full_name })),
+          ]}
+        />
+        <Input
+          className="col-span-2"
+          placeholder={t("companies.nextStep")}
+          value={form.next_step ?? ""}
+          onChange={(e) => set({ next_step: e.target.value || null })}
+        />
+        <Textarea
+          className="col-span-3"
+          placeholder={t("companies.summary")}
+          value={form.summary}
+          onChange={(e) => set({ summary: e.target.value })}
+        />
+        <div>
+          <Label className="text-xs">{t("companies.nextStepDue")}</Label>
+          {/* Muddat faqat keyingi qadam bilan — server ham shuni talab qiladi. */}
+          <Input
+            type="date"
+            disabled={!form.next_step?.trim()}
+            value={form.next_step_due ?? ""}
+            onChange={(e) => set({ next_step_due: e.target.value || null })}
+          />
+        </div>
+      </div>
+      <Button
+        size="sm"
+        disabled={busy || !form.summary.trim()}
+        onClick={run(
+          () =>
+            api.addInteraction(company.id, {
+              ...form,
+              next_step_due: form.next_step?.trim() ? form.next_step_due : null,
+            }),
+          true,
+        )}
+      >
+        {t("companies.logContact")}
+      </Button>
+      <p className="text-xs text-muted-foreground">{t("companies.historyHint")}</p>
+      {err && <p className="text-xs text-destructive">{err}</p>}
+
+      {loading && <SkeletonRows rows={2} />}
+      {!loading && !data?.length && (
+        <p className="text-xs text-muted-foreground">{t("companies.historyEmpty")}</p>
+      )}
+      <div className="divide-y">
+        {data?.map((it) => (
+          <div key={it.id} className="space-y-1 py-2 text-xs">
+            <div className="flex items-center gap-2">
+              <Badge>{t(`companies.kind_${it.kind}`)}</Badge>
+              <span className="text-muted-foreground">{fmt(it.occurred_at)}</span>
+              {it.contact_name && <span className="text-foreground">· {it.contact_name}</span>}
+              {it.author && <span className="ml-auto text-muted-foreground">{it.author}</span>}
+            </div>
+            <p className="whitespace-pre-wrap text-foreground">{it.summary}</p>
+            {it.next_step && (
+              <div className="flex items-center gap-2">
+                <span className={it.next_step_done_at ? "text-muted-foreground line-through" : "text-primary"}>
+                  → {it.next_step}
+                  {it.next_step_due ? ` (${it.next_step_due})` : ""}
+                </span>
+                {!it.next_step_done_at && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="ml-auto h-6 px-2 text-xs"
+                    disabled={busy}
+                    onClick={run(() => api.completeInteractionStep(company.id, it.id))}
+                  >
+                    {t("companies.stepDone")}
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

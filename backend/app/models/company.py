@@ -21,12 +21,13 @@ from sqlalchemy import (
     Index,
     String,
     Text,
+    func,
 )
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, CreatedAtMixin, TimestampMixin, UUIDMixin, pg_enum
-from app.models.enums import AccessAction, PartnershipStatus
+from app.models.enums import AccessAction, InteractionKind, PartnershipStatus
 
 if TYPE_CHECKING:
     from app.models.catalog import CatalogItem
@@ -103,6 +104,40 @@ class CompanyContact(UUIDMixin, TimestampMixin, Base):
     company: Mapped["Company"] = relationship(back_populates="contacts")
 
     __table_args__ = (Index("idx_company_contacts_company", "company_id"),)
+
+
+class CompanyInteraction(UUIDMixin, TimestampMixin, Base):
+    """Korxona bilan bitta aloqa — qo'ng'iroq, uchrashuv, xat (migratsiya 0018).
+
+    Tarix TAHRIRLANMAYDI: xulosa o'zgarmaydi, qator o'chmaydi. Yagona
+    o'zgaruvchan joy — keyingi qadamning bajarilgani (`next_step_done_at`).
+    """
+
+    __tablename__ = "company_interactions"
+
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("companies.id", ondelete="CASCADE"), nullable=False
+    )
+    contact_id: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("company_contacts.id", ondelete="SET NULL")
+    )
+    kind: Mapped[InteractionKind] = mapped_column(
+        pg_enum(InteractionKind, "interaction_kind_enum"), nullable=False
+    )
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    next_step: Mapped[str | None] = mapped_column(Text)
+    next_step_due: Mapped[date | None] = mapped_column(Date)
+    next_step_done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+    company: Mapped["Company"] = relationship()
+    contact: Mapped["CompanyContact | None"] = relationship()
+    author: Mapped["User | None"] = relationship(foreign_keys=[created_by])
 
 
 class EmployerAccessLink(UUIDMixin, TimestampMixin, Base):

@@ -28,7 +28,7 @@
 | Bosqich | Nomi | Holat |
 |---|---|---|
 | 1 | Pilotga tayyorlash | ✅ bajarildi (2026-09-21, PR #12–#13) |
-| 2 | Koordinator ish joyi | 🟡 ommaviy amallar va muddat eslatmasi ✅ (PR #15); korxonalar bilan aloqa tarixi ⬜ |
+| 2 | Koordinator ish joyi | ✅ bajarildi (2026-09-24): ommaviy amallar va muddat eslatmasi (PR #15), korxonalar bilan aloqa tarixi (0018) |
 | 3 | Muhandislik profili va izohli saralash | ⬜ |
 | 4 | Korxona bilan ishga olish jarayoni | ⬜ |
 | 5 | Talaba uchun karyera yordami | ⬜ |
@@ -2372,6 +2372,39 @@ yopildi.
 - ruff, ikkala frontend build, uchala locale to'plamining pariteti;
 - `scripts/pilot.py` — **41 qadam**, bo'shatish oqimi ham ichida;
 - nginx maskalashi ishlab turgan nginx ustida jonli tekshirildi.
+
+## 12 haftalik reja — 2-bosqich yakuni: korxonalar bilan aloqa tarixi (2026-09-24)
+
+2-bosqichning oxirgi bandi. Korxona kartochkasida faqat KONTAKTLAR bor
+edi; "oxirgi marta qachon gaplashdik va nima kelishdik" `internal_notes`
+ga erkin matn bo'lib yozilardi — sanasiz, muallifsiz, ustiga yozilganda
+eskisi yo'qolardi. Qarorlar: spetsifikatsiya §4.18, **IK–IO**.
+
+### Nima qilindi
+
+- `company_interactions` (migratsiya 0018): tur (qo'ng'iroq, uchrashuv,
+  xat, xabar, tashrif), sana, xulosa, kontakt, muallif va ixtiyoriy
+  muddatli **keyingi qadam**. Tarix tahrirlanmaydi — faqat qadam
+  "bajarildi" deb yopiladi.
+- `GET/POST /companies/{id}/interactions`, `POST …/{iid}/done`. Yozish —
+  `COMPANY_WRITE`, o'qish — `CANDIDATE_READ` (rahbar o'qiydi, yozmaydi).
+  Begona korxonaning kontakti rad etiladi (IDOR).
+- Ish joyiga 6-blok: **"Korxona bilan qadamlar"** — muddati bugun yoki
+  o'tgan ochiq qadamlar; egasi korxona mas'uli, u bo'lmasa qayd muallifi.
+  `e_tibor` soniga qo'shiladi.
+- Admin: korxona kartochkasida yig'iladigan "Aloqa tarixi" (ochilganda
+  yuklanadi), ish joyida yangi tab.
+
+### Tekshiruv
+
+- `tests/test_m34.py` (3 test): muddati o'tgan qadam MAS'ULGA chiqadi,
+  boshqa xodimga chiqmaydi, bajarilgach yo'qoladi; kelajakdagi qadam
+  kutadi; tarix eng yangisidan; begona kontakt 404, rahbar 403, qadamsiz
+  muddat 422, qadamsiz qaydni yopish 409.
+- Bo'sh bazada `upgrade → downgrade -1 → upgrade`, **375 test yashil**,
+  ruff toza, admin `npm run build` o'tdi.
+- Jonli dev serverda: `/companies/{id}/interactions` va `/admin/workbench`
+  200, javobda `korxona_qadamlari` bor.
 
 ## Parallel yo'nalishlar — AI xarajati, talabalar reestri, parolsiz kirish, yangi dizayn (2026-09-23)
 

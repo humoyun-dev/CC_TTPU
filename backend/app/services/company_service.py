@@ -18,11 +18,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.catalog import CatalogItem
-from app.models.company import Company, CompanyContact
+from app.models.company import Company, CompanyContact, CompanyInteraction
 from app.models.enums import CatalogItemType
 from app.models.job import Job
 from app.models.user import User
-from app.schemas.company import CompanyContactIn, CompanyIn, CompanyUpdate
+from app.schemas.company import (
+    CompanyContactIn,
+    CompanyIn,
+    CompanyInteractionIn,
+    CompanyInteractionOut,
+    CompanyUpdate,
+)
 
 logger = logging.getLogger("ttpu.company")
 
@@ -209,3 +215,91 @@ async def delete_contact(db: AsyncSession, contact: CompanyContact) -> None:
     """Kontaktni o'chiradi — u mustaqil tarixga ega emas (korxona bilan kaskad)."""
     await db.delete(contact)
     await db.flush()
+
+
+# ── Aloqa tarixi (migratsiya 0018) ─────────────────────────────────────────
+
+async def list_interactions(
+    db: AsyncSession, company_id: uuid.UUID, *, limit: int, offset: int
+) -> list[CompanyInteraction]:
+    """Eng yangisi birinchi — koordinator avval "oxirgi gap nima edi"ni ko'radi."""
+    return list(
+        (
+            await db.execute(
+                select(CompanyInteraction)
+                .options(
+                    selectinload(CompanyInteraction.contact),
+                    selectinload(CompanyInteraction.author),
+                )
+                .where(CompanyInteraction.company_id == company_id)
+                .order_by(CompanyInteraction.occurred_at.desc())
+                .limit(limit)
+                .offset(offset)
+            )
+        ).scalars()
+    )
+
+
+async def add_interaction(
+    db: AsyncSession, company: Company, payload: CompanyInteractionIn, *, actor: User
+) -> CompanyInteraction:
+    """Aloqa qaydi. Kontakt AYNAN shu korxonaniki bo'lishi shart (IDOR)."""
+    if payload.contact_id is not None:
+        await get_contact_or_404(db, company.id, payload.contact_id)
+    data = payload.model_dump(exclude={"occurred_at"})
+    data["summary"] = data["summary"].strip()
+    if data["next_step"] is not None:
+        data["next_step"] = data["next_step"].strip() or None
+    interaction = CompanyInteraction(company_id=company.id, created_by=actor.id, **data)
+    if payload.occurred_at is not None:
+        interaction.occurred_at = payload.occurred_at
+    db.add(interaction)
+    await db.flush()
+    return await _load_interaction(db, interaction.id)
+
+
+async def complete_step(
+    db: AsyncSession, company_id: uuid.UUID, interaction_id: uuid.UUID
+) -> CompanyInteraction:
+    """Keyingi qadamni bajarildi deb belgilaydi. Takroriy chaqiruv zararsiz."""
+    interaction = await _load_interaction(db, interaction_id)
+    if interaction is None or interaction.company_id != company_id:
+        raise HTTPException(status_code=404, detail="Aloqa qaydi topilmadi")
+    if interaction.next_step is None:
+        raise HTTPException(status_code=409, detail="Bu qaydda keyingi qadam yo'q")
+    if interaction.next_step_done_at is None:
+        interaction.next_step_done_at = datetime.now(UTC)
+        await db.flush()
+    return interaction
+
+
+async def _load_interaction(
+    db: AsyncSession, interaction_id: uuid.UUID
+) -> CompanyInteraction | None:
+    return (
+        await db.execute(
+            select(CompanyInteraction)
+            .options(
+                selectinload(CompanyInteraction.contact),
+                selectinload(CompanyInteraction.author),
+            )
+            .where(CompanyInteraction.id == interaction_id)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+
+
+def interaction_out(i: CompanyInteraction) -> CompanyInteractionOut:
+    return CompanyInteractionOut(
+        id=i.id,
+        kind=i.kind,
+        occurred_at=i.occurred_at,
+        summary=i.summary,
+        contact_id=i.contact_id,
+        contact_name=i.contact.full_name if i.contact else None,
+        next_step=i.next_step,
+        next_step_due=i.next_step_due,
+        next_step_done_at=i.next_step_done_at,
+        author=(i.author.username or i.author.corporate_email) if i.author else None,
+        created_at=i.created_at,
+    )

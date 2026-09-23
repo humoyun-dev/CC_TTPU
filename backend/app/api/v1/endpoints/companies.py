@@ -28,6 +28,8 @@ from app.schemas.company import (
     CompanyContactIn,
     CompanyContactOut,
     CompanyIn,
+    CompanyInteractionIn,
+    CompanyInteractionOut,
     CompanyOut,
     CompanyUpdate,
 )
@@ -169,3 +171,57 @@ async def delete_contact(
         db, action="company.contact_delete", actor=officer, target_type="company",
         target_id=company_id, meta={"contact_id": str(contact_id)}, ip=ip,
     )
+
+
+# ── Aloqa tarixi (reja 2-bosqich, migratsiya 0018) ─────────────────────────
+
+@router.get("/{company_id}/interactions", response_model=list[CompanyInteractionOut])
+async def list_interactions(
+    company_id: uuid.UUID, reader: CompanyReader, db: DB, pg: Paginate
+) -> list[CompanyInteractionOut]:
+    await company_service.get_or_404(db, company_id)
+    rows = await company_service.list_interactions(
+        db, company_id, limit=pg.limit, offset=pg.offset
+    )
+    return [company_service.interaction_out(i) for i in rows]
+
+
+@router.post(
+    "/{company_id}/interactions",
+    response_model=CompanyInteractionOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def add_interaction(
+    company_id: uuid.UUID,
+    payload: CompanyInteractionIn,
+    officer: CompanyWriter,
+    db: DB,
+    ip: ClientIP,
+) -> CompanyInteractionOut:
+    company = await company_service.get_or_404(db, company_id)
+    interaction = await company_service.add_interaction(db, company, payload, actor=officer)
+    audit.record(
+        db, action="company.interaction_add", actor=officer, target_type="company",
+        target_id=company_id,
+        meta={"interaction_id": str(interaction.id), "kind": payload.kind.value}, ip=ip,
+    )
+    return company_service.interaction_out(interaction)
+
+
+@router.post(
+    "/{company_id}/interactions/{interaction_id}/done",
+    response_model=CompanyInteractionOut,
+)
+async def complete_interaction_step(
+    company_id: uuid.UUID,
+    interaction_id: uuid.UUID,
+    officer: CompanyWriter,
+    db: DB,
+    ip: ClientIP,
+) -> CompanyInteractionOut:
+    interaction = await company_service.complete_step(db, company_id, interaction_id)
+    audit.record(
+        db, action="company.interaction_step_done", actor=officer, target_type="company",
+        target_id=company_id, meta={"interaction_id": str(interaction_id)}, ip=ip,
+    )
+    return company_service.interaction_out(interaction)
