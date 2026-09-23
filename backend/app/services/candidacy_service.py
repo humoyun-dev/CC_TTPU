@@ -72,6 +72,18 @@ TERMINAL: frozenset[CS] = frozenset(
 # yozishdan arzon. Chegara: xom SQL bilan yozilgan qator tekshirilmaydi.
 OUTCOME_SOURCES: frozenset[str] = frozenset({"STAFF", "STUDENT", "EMPLOYER"})
 
+# Rad / voz kechish SABABI KODLARI (reja 4-bosqich, migratsiya 0020). Erkin
+# matn (`reason`) "nima bo'ldi"ni aytadi, kod esa TAHLIL uchun: "nomzodlar
+# ko'pincha nimaga rad etiladi" savoliga matndan javob topib bo'lmaydi.
+# ponytail: PG enum emas — ro'yxat kengayadi; chegara `OUTCOME_SOURCES` bilan bir xil.
+REASON_CODES: frozenset[str] = frozenset({
+    "SKILLS_GAP", "EXPERIENCE", "LANGUAGE", "EDUCATION", "POSITION_FILLED",
+    "SALARY", "LOCATION", "SCHEDULE", "NO_SHOW", "OTHER_OFFER", "STUDY",
+    "NO_RESPONSE", "OTHER",
+})
+# Sabab kodi MAJBURIY bo'lgan holatlar: korxona rad etdi / talaba chiqdi.
+_REASON_CODE_REQUIRED = frozenset({CS.REJECTED, CS.WITHDRAWN})
+
 # Bu holatlarga o'tilganda kuzatuv vazifalari TO'XTATILADI (reja §11).
 # `TERMINAL` ning o'zi ishlatilmaydi: u "bu holatdan chiqib bo'lmaydi" degan
 # boshqa qoida va ikkisi kelajakda ajralishi mumkin.
@@ -107,6 +119,9 @@ async def record_outcome(
     started_on: date | None = None,
     started_company_id: uuid.UUID | None = None,
     started_position: str | None = None,
+    reason_code: str | None = None,
+    offer_details: dict | None = None,
+    source: str = "web",
     ip: str | None = None,
 ) -> Application:
     """Xodim natijani QO'LDA qayd etadi (reja §9).
@@ -132,6 +147,18 @@ async def record_outcome(
             status_code=422,
             detail=f"Natija manbai noto'g'ri: {outcome_source}",
         )
+
+    if reason_code is not None and reason_code not in REASON_CODES:
+        raise HTTPException(status_code=422, detail=f"Sabab kodi noto'g'ri: {reason_code}")
+    if new_status in _REASON_CODE_REQUIRED and reason_code is None:
+        # Reja 4-bosqich: "taklif va rad sababi". Kodsiz rad etish tahlilda
+        # "noma'lum" bo'lib qolardi — nimani yaxshilash kerakligi ko'rinmasdi.
+        raise HTTPException(
+            status_code=422,
+            detail=f"{new_status.value} uchun sabab kodi (reason_code) majburiy",
+        )
+    if offer_details is not None and new_status is not CS.OFFERED:
+        raise HTTPException(status_code=422, detail="Taklif tafsiloti faqat OFFERED uchun")
 
     skipped = is_skip(old, new_status)
     if skipped and not (reason or "").strip():
@@ -207,6 +234,9 @@ async def record_outcome(
 
     candidacy.candidacy_status = new_status
     candidacy.status_reason = (reason or "").strip() or None
+    candidacy.outcome_reason_code = reason_code
+    if offer_details is not None:
+        candidacy.offer_details = offer_details
     candidacy.outcome_source = outcome_source
     candidacy.outcome_recorded_by = officer.id
     candidacy.outcome_recorded_at = datetime.now(UTC)
@@ -219,10 +249,15 @@ async def record_outcome(
         entity_id=candidacy.id,
         old_status=old.value,
         new_status=new_status.value,
-        source="web",
+        source=source,
         actor=officer,
         reason=reason,
-        meta={"outcome_source": outcome_source, "skipped_stage": skipped},
+        meta={
+            "outcome_source": outcome_source,
+            "skipped_stage": skipped,
+            **({"reason_code": reason_code} if reason_code else {}),
+            **({"offer": offer_details} if offer_details else {}),
+        },
     )
     audit.record(
         db,

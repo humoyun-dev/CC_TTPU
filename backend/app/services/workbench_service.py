@@ -13,6 +13,8 @@ Bu yerdagi har blok bitta savolga javob beradi:
     4. Nechta hujjat tekshiruv kutmoqda?
     5. Qaysi nomzoddan KORXONA javobi kelmayapti?
     6. Korxonalar bilan kelishilgan qaysi qadamning muddati keldi?
+    7. Korxonadan qaysi nomzod bo'yicha FIKR keldi (4-bosqich)?
+    8. Yaqin kunlarda qaysi suhbatlar bor, qaysi birining natijasi yozilmagan?
 
 Har element uchun `keyingi_qadam` maydoni bor — reja qabul mezoni
 "har nomzod va vakansiyaning keyingi qadami aniq" deb talab qiladi.
@@ -300,6 +302,11 @@ async def workbench(db: AsyncSession, officer_id: uuid.UUID) -> dict:
     documents = await _documents(db)
     awaiting = await _awaiting_employer(db, now)
     company_steps = await _company_steps(db, officer_id, now)
+    # Lokal import: `hiring_service` nomzodlik servisiga tayanadi.
+    from app.services import hiring_service
+
+    feedback = await hiring_service.workbench_feedback(db, officer_id, _LIMIT)
+    interviews = await hiring_service.workbench_interviews(db, officer_id, now, _LIMIT)
     return {
         "vaqt": now.isoformat(),
         "arizalarim": my_requests,
@@ -308,6 +315,8 @@ async def workbench(db: AsyncSession, officer_id: uuid.UUID) -> dict:
         "hujjatlar": documents,
         "korxona_javobi_kutilmoqda": awaiting,
         "korxona_qadamlari": company_steps,
+        "korxona_fikri": feedback,
+        "suhbatlar": interviews,
         # Panelning YAGONA soni: nol bo'lmasa bugun ish bor.
         "e_tibor": (
             my_requests["kechikkan"]
@@ -316,6 +325,9 @@ async def workbench(db: AsyncSession, officer_id: uuid.UUID) -> dict:
             + documents["jami"]
             + awaiting["jami"]
             + company_steps["jami"]
+            + feedback["jami"]
+            # Kelgusi suhbat — ma'lumot; natijasi yozilmagan O'TGAN suhbat — ish.
+            + sum(1 for e in interviews["elementlar"] if e["kechikkan"])
         ),
     }
 

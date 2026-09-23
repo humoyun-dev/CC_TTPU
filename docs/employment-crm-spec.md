@@ -652,6 +652,19 @@ qolib ketardi.
 | **JA** | AI sifati: mutaxassis bergan ball ORALIG'I bilan o'lchanadi (`eval/shortlisting`). Prompt izi CI'da (`test_m37`), model — `ops/health` da. Hozirgi 6 namuna SINTETIK | Model `.env` da — CI uni bilmaydi. Oraliq, chunki ikki mutaxassis ham bitta raqam demaydi. Sintetik namunalar faqat mexanizmni tekshiradi — markaz mutaxassislari almashtirishi kerak |
 | **JB** | Pilot skripti 0017 oqimiga moslandi (pochtasiz ro'yxatdan o'tish, talaba `telegram_id` bo'yicha tozalanadi) | 0017 dan keyin pilot 1-qadamda 404 bilan to'xtardi va tozalash pochtasiz talabani qoldirib ketardi — qabul sinovi ishlamay qolgan edi |
 
+### 4.20. 12 haftalik reja 4-bosqichida qotirilgan (2026-09-24) — korxona bilan ishga olish
+
+| Kod | Qaror | Sabab |
+|---|---|---|
+| **JC** | Korxona fikri — alohida jadval (`employer_feedback`, migratsiya 0020): qaror, sabab kodi, izoh, qulay vaqt. Nomzodlik HOLATINI O'ZGARTIRMAYDI — koordinatorga ish (`handled_at`) va xabar bo'lib qaytadi | Reja §9: bosqichni faqat xodim qayd etadi — tashqi tomon biznes holatini boshqarmasin. Ilgari faqat izohsiz "qiziqaman" bor edi, qolgani telefonda qolib ketardi |
+| **JD** | Rad etishda SABAB KODI majburiy: korxona fikrida (DB `CHECK` + 422) va natija qaydida (REJECTED/WITHDRAWN). Kodlar ro'yxati kodda, PG enum emas | "Nega rad etildi" matndan tahlil qilinmaydi — 6-bosqich hisobotlari kodga tayanadi. Ro'yxat kengayadi (`OUTCOME_SOURCES` bilan bir xil yondashuv) |
+| **JE** | Suhbat — alohida jadval (`interviews`); rejalashtirish holatni o'zgartirmaydi, "bo'ldi" esa `SHARED` → `INTERVIEW` (odatdagi qoida bilan) | `INTERVIEW` ta'rifi "suhbat bo'ldi" — ikki joyda alohida qayd etish ularni ajratib yuborardi. Rejalashtirilgan suhbat hali bo'lmagan |
+| **JF** | Zonasiz vaqt (`datetime-local`) — Toshkent vaqti; xabarlarda ham markaz vaqti | Server UTC'da: 10:00 deb kiritilgan suhbat talabaga 15:00 bo'lib borardi |
+| **JG** | Eslatma 24 soat oldin, BIR MARTA (`reminded_at`), vaqt ko'chsa qayta; o'tib ketgan suhbat eslatilmaydi. Kuzatuv tikiga ulangan | 0014 dagi kabi: outbox navbat, arxiv emas. Alohida beat yozuvi — sozlanadigan yana bir joy |
+| **JH** | Mas'ul — vakansiya egasi (`owner_id`, bo'lmasa yaratgan xodim): fikr xabari, suhbat eslatmasi va ish joyi bloklari BIR XIL qoidada | Aks holda fikr bir xodimga, eslatma boshqasiga ketardi |
+| **JI** | Korxona o'z oxirgi fikrini va kelishilgan suhbatni havolada ko'radi; fikr yo'li boshqa korxona yo'llari bilan YAGONA tekshiruvdan (`_access`) o'tadi | Korxona "yubordikmi, qachon kelishgan edik" deb telefon qilmasin. Uchinchi nusxa tekshiruv to'rtinchi yo'l qo'shilganda unutilardi |
+| **JJ** | `scripts/pilot.py` da `__main__` qo'riqchisi | Modulni import qilishning o'zi (masalan `--keep` dan keyin `purge` uchun) butun pilotni QAYTA ishga tushirardi — sinovda aniqlandi |
+
 ---
 
 ---

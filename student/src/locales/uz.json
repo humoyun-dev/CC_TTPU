@@ -209,5 +209,9 @@
   "profile.projectDescription": "Qisqacha tavsif",
   "profile.addProject": "Loyiha qo'shish",
   "profile.removeProject": "Loyihani o'chirish",
-  "jobs.preferred": "Afzal"
+  "jobs.preferred": "Afzal",
+  "applications.interview": "Suhbat",
+  "applications.format_ONSITE": "Korxonada",
+  "applications.format_ONLINE": "Onlayn",
+  "applications.format_PHONE": "Telefon orqali"
 }

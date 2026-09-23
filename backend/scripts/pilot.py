@@ -471,17 +471,24 @@ async def main():
         print(f"TAG={TAG} student={student_id} job={job_id} list={list_id}")
 
     if "--keep" in sys.argv:
-        print("ma'lumot QOLDIRILDI (--keep). Tozalash uchun --keep'siz qayta ishga tushiring.")
+        print(
+            "ma'lumot QOLDIRILDI (--keep). Tozalash: python -c \"import asyncio;"
+            f" from scripts.pilot import purge; asyncio.run(purge('{TAG}'))\""
+        )
     else:
         await purge(TAG)
         print("pilot ma'lumoti tozalandi.")
 
 
-try:
-    asyncio.run(main())
-except SystemExit:
-    # Qadam yiqilganda ham izlar qolmasin (agar `--keep` berilmagan bo'lsa).
-    if "--keep" not in sys.argv:
-        asyncio.run(purge(TAG))
-        print("pilot ma'lumoti tozalandi (nosozlikdan keyin).")
-    raise
+# `__main__` qo'riqchisi SHART: ilgari modulni import qilishning o'zi (masalan
+# `from scripts.pilot import purge` — `--keep` dan keyin tozalash uchun) butun
+# pilotni QAYTA ishga tushirardi.
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except SystemExit:
+        # Qadam yiqilganda ham izlar qolmasin (agar `--keep` berilmagan bo'lsa).
+        if "--keep" not in sys.argv:
+            asyncio.run(purge(TAG))
+            print("pilot ma'lumoti tozalandi (nosozlikdan keyin).")
+        raise

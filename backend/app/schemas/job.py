@@ -16,6 +16,7 @@ from app.models.enums import (
     WorkMode,
 )
 from app.schemas.assessment import ExplanationOut
+from app.schemas.hiring import FeedbackOut, InterviewOut
 from app.schemas.catalog import CatalogRef
 from app.schemas.common import ORMModel, TimestampedOut
 
@@ -183,6 +184,9 @@ class MyApplicationOut(ApplicationOut):
 
     job_title: str
     company_name: str
+    # Rejalashtirilgan suhbat (4-bosqich): vaqt, format, joy — talaba botdan
+    # tashqari web'da ham ko'rsin.
+    next_interview: InterviewOut | None = None
 
 
 class ShortlistRow(ORMModel):
@@ -213,6 +217,19 @@ class CandidateRow(BaseModel):
     candidacy_status: CandidacyStatus
     # Izohli saralash (3-bosqich): har talab, dalil, yetishmayotgan ma'lumot.
     explanation: ExplanationOut | None = None
+    # Ishga olish jarayoni (4-bosqich): suhbatlar va korxona fikri.
+    interviews: list[InterviewOut] = []
+    employer_feedback: list[FeedbackOut] = []
+    outcome_reason_code: str | None = None
+    offer_details: dict | None = None
+
+
+class OfferDetails(BaseModel):
+    """Ish taklifi tafsiloti (reja 4-bosqich)."""
+
+    position: str | None = Field(default=None, max_length=255)
+    salary: str | None = Field(default=None, max_length=100)   # "5 000 000 so'm" — erkin matn
+    start_date: date | None = None
 
 
 class OutcomeIn(BaseModel):
@@ -227,6 +244,10 @@ class OutcomeIn(BaseModel):
     # Kim aytdi: xodim o'zi bilib qayd etdi / talaba aytdi / korxona aytdi.
     # Reja §9 "natija manbai" aynan shu.
     outcome_source: Literal["STAFF", "STUDENT", "EMPLOYER"] = "STAFF"
+    # Rad / voz kechish sabab kodi (4-bosqich) — REJECTED/WITHDRAWN da majburiy.
+    reason_code: str | None = Field(default=None, max_length=32)
+    # Faqat `OFFERED` uchun: lavozim, maosh, boshlash sanasi.
+    offer_details: OfferDetails | None = None
     # Faqat `STARTED` uchun — servis majburiyligini tekshiradi.
     started_on: date | None = None
     started_company_id: uuid.UUID | None = None

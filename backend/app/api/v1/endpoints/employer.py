@@ -32,6 +32,7 @@ from app.core.database import get_db
 from app.core.i18n import normalize_lang, t
 from app.models.enums import AccessAction, UserLanguage
 from app.schemas.employer import EmployerViewOut, InterestIn, InterestOut
+from app.schemas.hiring import FeedbackIn, FeedbackRecorded
 from app.services import employer_link_service as links
 
 async def _rate_limit(token: str, request: Request) -> None:
@@ -216,6 +217,41 @@ async def employer_interest(
     return InterestOut(recorded=True, message=t("employer.interest_recorded", lang))
 
 
+@router.post(
+    "/{token}/candidates/{student_id}/feedback", response_model=FeedbackRecorded
+)
+async def employer_feedback(
+    token: str,
+    student_id: uuid.UUID,
+    payload: FeedbackIn,
+    request: Request,
+    db: DB,
+    accept_language: Annotated[str | None, Header()] = None,
+) -> FeedbackRecorded:
+    """Korxona nomzod haqida FIKR yuboradi (4-bosqich): qaror, sabab, izoh, qulay vaqt.
+
+    `interest` kabi HOLATNI O'ZGARTIRMAYDI — fikr koordinatorga ish bo'lib
+    qaytadi (ish joyi + xabar), bosqichni xodim qayd etadi. Tekshiruvlar
+    boshqa korxona yo'llari bilan BIR XIL (a'zolik, taqdim etish, rozilik),
+    rad etish javobi ham bir xil 404.
+    """
+    from app.services import hiring_service
+
+    link = await links.resolve(db, token)
+    member, deny = await links.member_access(db, link, student_id)
+    if deny is not None:
+        links.record(
+            db, link, AccessAction.INTEREST, target_type="student",
+            target_id=str(student_id), ip=_ip(request), outcome=deny,
+        )
+        await db.commit()
+        raise HTTPException(status_code=404, detail=_NOT_FOUND)
+    await hiring_service.add_feedback(db, link, member, payload)
+    await db.commit()
+    lang = normalize_lang(accept_language)
+    return FeedbackRecorded(recorded=True, message=t("employer.feedback_recorded", lang))
+
+
 async def _notify_owner(db: AsyncSession, link, student_id: uuid.UUID) -> None:
     """Ro'yxat egasiga xabar — outbox orqali (commitdan keyin yetkaziladi)."""
     from app.models.enums import NotificationChannel
@@ -310,9 +346,63 @@ def _candidate_html(token: str, cand: dict, lang: UserLanguage) -> str:
     return (
         f'<article class=card data-sid="{_e(sid)}">'
         f"<table>{rows}</table>{doc_block}"
-        f'<button class=btn onclick="interest(this)">'
-        f"{_e(t('employer.interest_button', lang))}</button>"
-        f"<span class=msg></span></article>"
+        f"{_status_html(cand, lang)}{_feedback_form(lang)}</article>"
+    )
+
+
+# Korxona tanlaydigan rad sabablari — `candidacy_service.REASON_CODES` ning
+# korxonaga TEGISHLI qismi (talaba tomonidagi "boshqa taklif", "o'qish" emas).
+_EMPLOYER_REASONS = (
+    "SKILLS_GAP", "EXPERIENCE", "LANGUAGE", "EDUCATION", "POSITION_FILLED",
+    "SALARY", "LOCATION", "SCHEDULE", "OTHER",
+)
+_DECISIONS = ("INTERVIEW", "INTERESTED", "NOT_NOW", "REJECTED")
+
+
+def _status_html(cand: dict, lang: UserLanguage) -> str:
+    """Korxonaning o'zi yuborgan oxirgi fikr va kelishilgan suhbat (4-bosqich)."""
+    parts = []
+    fb = cand.get("feedback")
+    if fb:
+        decision = t("feedback.decision." + fb["decision"], lang)
+        parts.append(
+            f"<p class=note>{_e(t('employer.last_feedback', lang))}: "
+            f"<b>{_e(decision)}</b></p>"
+        )
+    iv = cand.get("interview")
+    if iv:
+        from app.services.hiring_service import local_time
+        from datetime import datetime
+
+        when = local_time(datetime.fromisoformat(iv["scheduled_at"]))
+        where = iv.get("location") or t(f"interview.format.{iv['format']}", lang)
+        parts.append(
+            f"<p class=note>{_e(t('employer.interview_at', lang))}: "
+            f"<b>{_e(when)}</b> · {_e(where)}</p>"
+        )
+    return "".join(parts)
+
+
+def _feedback_form(lang: UserLanguage) -> str:
+    decisions = "".join(
+        f'<option value="{d}">{_e(t(f"feedback.decision.{d}", lang))}</option>'
+        for d in _DECISIONS
+    )
+    reasons = "".join(
+        f'<option value="{r}">{_e(t(f"reason.{r}", lang))}</option>' for r in _EMPLOYER_REASONS
+    )
+    return (
+        "<form class=fb onsubmit=\"return send(event, this)\">"
+        f"<p class=lbl>{_e(t('employer.feedback_title', lang))}</p>"
+        f"<select name=decision onchange=\"toggle(this)\">{decisions}</select>"
+        f"<select name=reason_code hidden><option value=''>"
+        f"{_e(t('employer.reason_pick', lang))}</option>{reasons}</select>"
+        f"<input name=proposed_times maxlength=500 "
+        f"placeholder=\"{_e(t('employer.proposed_times', lang))}\">"
+        f"<textarea name=comment maxlength=1000 rows=2 "
+        f"placeholder=\"{_e(t('employer.comment', lang))}\"></textarea>"
+        f"<button class=btn>{_e(t('employer.feedback_send', lang))}</button>"
+        "<span class=msg></span></form>"
     )
 
 
@@ -344,6 +434,11 @@ td{{padding:3px 0}}
 .btn{{margin-top:12px;padding:7px 14px;border:1px solid var(--brand);background:var(--brand);color:#fff;border-radius:8px;font-size:14px;cursor:pointer}}
 .btn:disabled{{opacity:.5;cursor:default}}
 .msg{{margin-left:10px;font-size:13px;color:var(--muted)}}
+.fb{{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}}
+.fb .lbl{{width:100%;margin:0}}
+.fb select,.fb input,.fb textarea{{font:inherit;font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:#fff}}
+.fb input,.fb textarea{{flex:1 1 220px}}
+.fb .btn{{margin-top:0}}
 </style></head><body><main>
 <h1>{_e(view.company_name)}</h1>
 <p class=sub>{_e(view.list_title)}{job} · {_e(t('employer.link_expires', lang))}: {_e(view.expires_at.date())}</p>
@@ -351,20 +446,35 @@ td{{padding:3px 0}}
 {cards}
 </main>
 <script>
-// Qiziqish bildirish — JSON POST. Framework kerak emas: bitta amal.
-async function interest(btn) {{
-  const card = btn.closest('.card'), msg = card.querySelector('.msg');
+// Korxona fikri — JSON POST (4-bosqich). Framework kerak emas: bitta forma.
+function toggle(sel) {{
+  // Rad etishda SABAB majburiy (server ham tekshiradi) — maydon shu payt chiqadi.
+  const r = sel.form.reason_code;
+  r.hidden = sel.value !== 'REJECTED'; r.required = !r.hidden;
+  sel.form.proposed_times.hidden = sel.value !== 'INTERVIEW';
+}}
+async function send(ev, form) {{
+  ev.preventDefault();
+  const btn = form.querySelector('button'), msg = form.querySelector('.msg');
+  const sid = form.closest('.card').dataset.sid;
+  const body = {{decision: form.decision.value}};
+  if (form.reason_code.value) body.reason_code = form.reason_code.value;
+  if (form.comment.value.trim()) body.comment = form.comment.value.trim();
+  if (form.proposed_times.value.trim()) body.proposed_times = form.proposed_times.value.trim();
   btn.disabled = true; msg.textContent = '...';
   try {{
-    const r = await fetch(location.pathname + '/candidates/' + card.dataset.sid + '/interest',
-      {{method: 'POST', headers: {{'Content-Type': 'application/json'}}, body: '{{}}'}});
+    const r = await fetch(location.pathname + '/candidates/' + sid + '/feedback',
+      {{method: 'POST', headers: {{'Content-Type': 'application/json'}}, body: JSON.stringify(body)}});
     const d = await r.json().catch(() => ({{}}));
     // Xatoni YASHIRMAYMIZ: 404 kelsa nomzod endi ko'rinmaydi (rozilik bekor
     // qilingan bo'lishi mumkin) va korxona buni bilishi kerak.
-    msg.textContent = r.ok ? (d.message || 'qayd etildi') : (d.detail || 'xatolik');
-    if (!r.ok) btn.disabled = false;
+    msg.textContent = r.ok ? (d.message || 'OK')
+      : (typeof d.detail === 'string' ? d.detail : 'xatolik');
+    btn.disabled = false;
   }} catch (e) {{
     msg.textContent = 'tarmoq xatosi'; btn.disabled = false;
   }}
+  return false;
 }}
+document.querySelectorAll('form.fb select[name=decision]').forEach(toggle);
 </script></body></html>"""

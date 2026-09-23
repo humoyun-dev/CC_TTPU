@@ -722,6 +722,28 @@ function Queues({ wb }: { wb: WbApi }) {
       hint: t("workbench.companyStepsHint"),
       line: (it: WorkbenchItem) => [it.korxona ?? "—", t("workbench.dueOn", { d: it.muddat })],
     },
+    {
+      key: "employerFeedback",
+      label: t("workbench.employerFeedback"),
+      count: data.korxona_fikri.jami,
+      href: "/pipeline",
+      items: data.korxona_fikri.elementlar,
+      line: (it: WorkbenchItem) => [
+        `${it.talaba ?? "—"} — ${it.korxona ?? "—"}`,
+        `${t(`hiring.decision_${it.qaror}`)}${it.izoh ? `: ${it.izoh}` : ""}`,
+      ],
+    },
+    {
+      key: "interviews",
+      label: t("workbench.interviews"),
+      count: data.suhbatlar.jami,
+      href: "/pipeline",
+      items: data.suhbatlar.elementlar,
+      line: (it: WorkbenchItem) => [
+        `${it.talaba ?? "—"} — ${it.korxona ?? "—"}`,
+        it.muddat ? new Date(it.muddat).toLocaleString() : "",
+      ],
+    },
   ];
 
   // Ochilishda ish BOR navbat tanlanadi: standart "mening arizalarim"

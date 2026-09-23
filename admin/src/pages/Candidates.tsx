@@ -7,6 +7,8 @@ import {
   catalogLabel,
   OUTCOME_SOURCES,
   OUTCOME_STATUSES,
+  REASON_CODES,
+  REASON_REQUIRED,
   type Candidate,
 } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
@@ -19,6 +21,7 @@ import { SelectField } from "@/components/ui/select";
 const NONE = "__none__";
 import { Badge, Card, CardContent } from "@/components/ui/card";
 import { ExplanationPanel, ExplanationSummary } from "@/components/Explanation";
+import { HiringPanel } from "@/components/Hiring";
 
 export function Candidates() {
   const { t } = useTranslation();
@@ -132,6 +135,9 @@ function Row({
   const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
   const [explainOpen, setExplainOpen] = useState(false);
+  const [hiringOpen, setHiringOpen] = useState(false);
+  // Ko'rilmagan korxona fikri — tugma yonida son: koordinator uni ochmasdan ham ko'rsin.
+  const newFeedback = (row.employer_feedback ?? []).filter((f) => !f.handled_at).length;
 
   return (
     <Card>
@@ -178,12 +184,18 @@ function Row({
           />
         )}
 
+        {hiringOpen && <HiringPanel row={row} onChanged={onChanged} />}
+
         <div className="flex flex-wrap gap-2">
           {row.explanation && (
             <Button size="sm" variant="outline" onClick={() => setExplainOpen((v) => !v)}>
               {explainOpen ? t("match.hide") : t("match.show")}
             </Button>
           )}
+          <Button size="sm" variant="outline" onClick={() => setHiringOpen((v) => !v)}>
+            {t("hiring.open")}
+            {newFeedback > 0 && <Badge variant="signal">{newFeedback}</Badge>}
+          </Button>
           <Button size="sm" variant="outline" onClick={() => setOpen((v) => !v)}>
             {open ? t("common.cancel") : t("outcome.record")}
           </Button>
@@ -226,10 +238,16 @@ function OutcomeForm({
     started_on: "",
     started_company_id: "",
     started_position: "",
+    reason_code: "",
+    offer_position: "",
+    offer_salary: "",
+    offer_start: "",
   });
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const isStarted = form.new_status === "STARTED";
+  const isOffer = form.new_status === "OFFERED";
+  const needsCode = REASON_REQUIRED.includes(form.new_status);
 
   const submit = async () => {
     setBusy(true);
@@ -242,6 +260,14 @@ function OutcomeForm({
         started_on: isStarted ? form.started_on || null : null,
         started_company_id: isStarted ? form.started_company_id || null : null,
         started_position: isStarted ? form.started_position || null : null,
+        reason_code: form.reason_code || null,
+        offer_details: isOffer
+          ? {
+              position: form.offer_position || null,
+              salary: form.offer_salary || null,
+              start_date: form.offer_start || null,
+            }
+          : null,
       });
       onDone();
     } catch (e) {
@@ -272,6 +298,38 @@ function OutcomeForm({
         onChange={(e) => setForm({ ...form, reason: e.target.value })}
       />
 
+      {/* Rad etish / chiqish sababi KODI (4-bosqich) — tahlil uchun; server
+          REJECTED va WITHDRAWN da talab qiladi. */}
+      {(needsCode || ["CANCELLED", "DECLINED"].includes(form.new_status)) && (
+        <SelectField
+          value={form.reason_code || NONE}
+          onValueChange={(v) => setForm({ ...form, reason_code: v === NONE ? "" : v })}
+          options={[
+            { value: NONE, label: t("outcome.reasonCode") },
+            ...REASON_CODES.map((c) => ({ value: c, label: t(`reason.${c}`) })),
+          ]}
+        />
+      )}
+      {isOffer && (
+        <>
+          <Input
+            placeholder={t("outcome.offerPosition") ?? ""}
+            value={form.offer_position}
+            onChange={(e) => setForm({ ...form, offer_position: e.target.value })}
+          />
+          <Input
+            placeholder={t("outcome.offerSalary") ?? ""}
+            value={form.offer_salary}
+            onChange={(e) => setForm({ ...form, offer_salary: e.target.value })}
+          />
+          <Input
+            type="date"
+            value={form.offer_start}
+            onChange={(e) => setForm({ ...form, offer_start: e.target.value })}
+          />
+        </>
+      )}
+
       {isStarted && (
         <>
           <Input
@@ -300,7 +358,7 @@ function OutcomeForm({
 
       {err && <p className="col-span-full text-xs text-destructive">{err}</p>}
       <div className="col-span-full">
-        <Button size="sm" disabled={busy} onClick={submit}>
+        <Button size="sm" disabled={busy || (needsCode && !form.reason_code)} onClick={submit}>
           {t("outcome.save")}
         </Button>
       </div>

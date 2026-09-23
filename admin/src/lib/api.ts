@@ -317,6 +317,20 @@ export const api = {
     }),
   candidacyHistory: (candidacyId: string) =>
     req<DecisionEvent[]>(`/admin/candidacies/${candidacyId}/history`),
+  // Suhbat (4-bosqich). `scheduled_at` — `datetime-local` qiymati, zonasiz:
+  // server uni markaz (Toshkent) vaqti deb qabul qiladi.
+  scheduleInterview: (
+    candidacyId: string,
+    body: { scheduled_at: string; format: string; location?: string | null; notes?: string | null },
+  ) =>
+    req<Interview>(`/admin/candidacies/${candidacyId}/interviews`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  updateInterview: (id: string, body: Partial<Interview> & { status?: string }) =>
+    req<Interview>(`/admin/interviews/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  handleFeedback: (id: string) =>
+    req<EmployerFeedback>(`/admin/employer-feedback/${id}/handle`, { method: "POST" }),
   sourceVerifyDocument: (documentId: string, reference: string) =>
     req<unknown>(`/admin/documents/${documentId}/source-verify`, {
       method: "POST",
@@ -455,6 +469,24 @@ export const OUTCOME_STATUSES = [
 ] as const;
 export const OUTCOME_SOURCES = ["STAFF", "STUDENT", "EMPLOYER"] as const;
 
+// Rad / voz kechish sabab kodlari (4-bosqich) — REJECTED/WITHDRAWN da majburiy.
+export const REASON_CODES = [
+  "SKILLS_GAP",
+  "EXPERIENCE",
+  "LANGUAGE",
+  "EDUCATION",
+  "POSITION_FILLED",
+  "SALARY",
+  "LOCATION",
+  "SCHEDULE",
+  "NO_SHOW",
+  "OTHER_OFFER",
+  "STUDY",
+  "NO_RESPONSE",
+  "OTHER",
+] as const;
+export const REASON_REQUIRED = ["REJECTED", "WITHDRAWN"];
+export type OfferDetails = { position?: string | null; salary?: string | null; start_date?: string | null };
 export type OutcomeBody = {
   new_status: string;
   reason?: string | null;
@@ -462,6 +494,29 @@ export type OutcomeBody = {
   started_on?: string | null;
   started_company_id?: string | null;
   started_position?: string | null;
+  reason_code?: string | null;
+  offer_details?: OfferDetails | null;
+};
+// ── Ishga olish jarayoni (4-bosqich) ───────────────────────────────────────
+export const INTERVIEW_FORMATS = ["ONSITE", "ONLINE", "PHONE"] as const;
+export type Interview = {
+  id: string;
+  application_id: string;
+  scheduled_at: string;
+  format: string;
+  location: string | null;
+  notes: string | null;
+  status: string; // SCHEDULED | DONE | CANCELLED | NO_SHOW
+  result_note: string | null;
+};
+export type EmployerFeedback = {
+  id: string;
+  decision: string; // INTERESTED | INTERVIEW | NOT_NOW | REJECTED
+  reason_code: string | null;
+  comment: string | null;
+  proposed_times: string | null;
+  handled_at: string | null;
+  created_at: string;
 };
 export type Candidacy = {
   id: string;
@@ -795,6 +850,9 @@ export type WorkbenchItem = {
   korxona?: string | null;
   taqdim_etilgan?: string | null;
   korxona_id?: string;
+  nomzodlik_id?: string;
+  qaror?: string;
+  izoh?: string | null;
 };
 export type Workbench = {
   vaqt: string;
@@ -805,6 +863,9 @@ export type Workbench = {
   korxona_javobi_kutilmoqda: { kunlar: number; jami: number; elementlar: WorkbenchItem[] };
   // Korxona bilan kelishilgan, muddati kelgan qadamlar (migratsiya 0018).
   korxona_qadamlari: { jami: number; kechikkan: number; elementlar: WorkbenchItem[] };
+  // 4-bosqich: ko'rilmagan korxona fikri va yaqin suhbatlar.
+  korxona_fikri: { jami: number; elementlar: WorkbenchItem[] };
+  suhbatlar: { jami: number; elementlar: WorkbenchItem[] };
   // Panelning YAGONA soni: nol bo'lmasa bugun ish bor.
   e_tibor: number;
 };
@@ -880,6 +941,10 @@ export type Candidate = {
   ai_shortlisted_at?: string | null;
   candidacy_status: string;
   explanation?: Explanation | null;
+  interviews?: Interview[];
+  employer_feedback?: EmployerFeedback[];
+  outcome_reason_code?: string | null;
+  offer_details?: OfferDetails | null;
 };
 // ── Izohli saralash (3-bosqich) ────────────────────────────────────────────
 // MET — dalil bor; CLAIMED — talaba aytgan; UNKNOWN — ma'lumot YO'Q ("mos

@@ -37,6 +37,7 @@ from app.models.student import Student
 from app.models.user import User
 from app.schemas.assessment import AssessmentIn, DecisionEventOut, ExplanationOut
 from app.schemas.audit import AuditRow
+from app.schemas.hiring import FeedbackOut, InterviewIn, InterviewOut, InterviewUpdate
 from app.schemas.document import DocumentOut, DocumentReviewIn, ReviewQueueRow, SourceVerifyIn
 from app.schemas.followup import FollowUpOut, ResolveIn, StaffTaskOut
 from app.schemas.request import (
@@ -59,6 +60,7 @@ from app.schemas.job import (
 )
 from app.services import (
     assessment_service,
+    hiring_service,
     candidacy_service,
     job_channel_service,
     document_service,
@@ -280,8 +282,45 @@ async def record_candidacy_outcome(
         started_on=payload.started_on,
         started_company_id=payload.started_company_id,
         started_position=payload.started_position,
+        reason_code=payload.reason_code,
+        offer_details=(
+            payload.offer_details.model_dump(mode="json", exclude_none=True)
+            if payload.offer_details else None
+        ),
         ip=ip,
     )
+
+
+# ── Ishga olish jarayoni (reja 4-bosqich) ──────────────────────────────────
+
+@router.post(
+    "/candidacies/{candidacy_id}/interviews", response_model=InterviewOut, status_code=201
+)
+async def schedule_interview(
+    candidacy_id: uuid.UUID, payload: InterviewIn, officer: OutcomeRecorder, db: DB, ip: ClientIP
+) -> InterviewOut:
+    """Suhbat rejalashtiriladi — talabaga xabar, 24 soat oldin eslatma."""
+    return await hiring_service.schedule(db, officer, candidacy_id, payload, ip=ip)
+
+
+@router.patch("/interviews/{interview_id}", response_model=InterviewOut)
+async def update_interview(
+    interview_id: uuid.UUID,
+    payload: InterviewUpdate,
+    officer: OutcomeRecorder,
+    db: DB,
+    ip: ClientIP,
+) -> InterviewOut:
+    """Vaqtni ko'chirish, bekor qilish yoki natija (bo'ldi / kelmadi)."""
+    return await hiring_service.update(db, officer, interview_id, payload, ip=ip)
+
+
+@router.post("/employer-feedback/{feedback_id}/handle", response_model=FeedbackOut)
+async def handle_employer_feedback(
+    feedback_id: uuid.UUID, officer: OutcomeRecorder, db: DB
+) -> FeedbackOut:
+    """Koordinator korxona fikrini ko'rib chiqdi — ish joyidan tushadi."""
+    return await hiring_service.handle_feedback(db, officer, feedback_id)
 
 
 @router.get("/shortlist-status/{task_id}", response_model=ShortlistStatus)

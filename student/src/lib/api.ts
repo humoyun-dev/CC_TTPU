@@ -391,6 +391,12 @@ export type MyApplication = {
   company_name: string;
   candidacy_status: string;
   match_score: number | null;
+  // Rejalashtirilgan suhbat (4-bosqich) — vaqt, format, joy.
+  next_interview?: {
+    scheduled_at: string;
+    format: string;
+    location: string | null;
+  } | null;
 };
 export type Consent = {
   id: string;

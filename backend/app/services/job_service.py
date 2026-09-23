@@ -499,6 +499,11 @@ async def list_candidates(
         )).scalars()
     )
     explained = await assessment_service.explanations(db, apps)
+    from app.services import hiring_service
+
+    ids = [a.id for a in apps]
+    interviews = await hiring_service.interviews_for(db, ids)
+    feedback = await hiring_service.latest_feedback(db, ids)
     out: list[CandidateRow] = []
     for a in apps:
         s = a.student
@@ -518,6 +523,10 @@ async def list_candidates(
                 ai_shortlisted_at=a.ai_shortlisted_at,
                 candidacy_status=a.candidacy_status,
                 explanation=explained.get(a.id),
+                interviews=interviews.get(a.id, []),
+                employer_feedback=feedback.get(a.id, []),
+                outcome_reason_code=a.outcome_reason_code,
+                offer_details=a.offer_details,
             )
         )
     return out
@@ -574,6 +583,14 @@ async def list_my_applications(db: AsyncSession, student: Student) -> list[MyApp
             .order_by(Application.created_at.desc())
         )
     ).scalars()
+    rows = list(rows)
+    from app.services import hiring_service
+
+    interviews = await hiring_service.interviews_for(db, [a.id for a in rows])
+    upcoming = {
+        app_id: next((iv for iv in ivs if iv.status == "SCHEDULED"), None)
+        for app_id, ivs in interviews.items()
+    }
     return [
         MyApplicationOut(
             id=a.id,
@@ -586,6 +603,7 @@ async def list_my_applications(db: AsyncSession, student: Student) -> list[MyApp
             candidacy_status=a.candidacy_status,
             job_title=a.job.title,
             company_name=a.job.company_name,
+            next_interview=upcoming.get(a.id),
         )
         for a in rows
     ]
