@@ -19,6 +19,7 @@ from __future__ import annotations
 import uuid
 
 from sqlalchemy import ForeignKey, Index, Integer, String, UniqueConstraint
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -48,6 +49,9 @@ class CatalogItem(UUIDMixin, TimestampMixin, Base):
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     # O'chirish EMAS — nofaol qilish. Eski qatorlar unga havola qilib turadi.
     is_active: Mapped[bool] = mapped_column(nullable=False, server_default="true")
+    # Sinonimlar (migratsiya 0019) — hozircha faqat `SKILL` uchun: "python3",
+    # "py" -> Python. Kichik harfda solishtiriladi.
+    aliases: Mapped[list[str]] = mapped_column(ARRAY(String), nullable=False, server_default="{}")
 
     parent: Mapped["CatalogItem | None"] = relationship(remote_side="CatalogItem.id")
 

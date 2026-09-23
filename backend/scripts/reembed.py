@@ -61,7 +61,8 @@ from app.services import job_service, student_service
 # Vakansiya matni faqat o'z ustunlaridan quriladi (`required_skills` —
 # massiv ustun, munosabat emas).
 _TABLES = (
-    ("talabalar", Student, student_service.embedding_text, (selectinload(Student.skills),)),
+    ("talabalar", Student, student_service.embedding_text,
+     (selectinload(Student.skills), selectinload(Student.projects))),
     ("vakansiyalar", Job, job_service.embedding_text, ()),
 )
 

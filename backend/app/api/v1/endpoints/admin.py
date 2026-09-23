@@ -35,8 +35,9 @@ from app.models.job import Job
 from app.models.placement import FollowUpTask
 from app.models.student import Student
 from app.models.user import User
+from app.schemas.assessment import AssessmentIn, DecisionEventOut, ExplanationOut
 from app.schemas.audit import AuditRow
-from app.schemas.document import DocumentOut, DocumentReviewIn, ReviewQueueRow
+from app.schemas.document import DocumentOut, DocumentReviewIn, ReviewQueueRow, SourceVerifyIn
 from app.schemas.followup import FollowUpOut, ResolveIn, StaffTaskOut
 from app.schemas.request import (
     RequestAssignIn,
@@ -57,6 +58,7 @@ from app.schemas.job import (
     StudentSearchRow,
 )
 from app.services import (
+    assessment_service,
     candidacy_service,
     job_channel_service,
     document_service,
@@ -229,6 +231,22 @@ async def job_candidates(
     return await job_service.list_candidates(
         db, officer, job_id, limit=pg.limit, offset=pg.offset
     )
+
+
+@router.post("/candidacies/{candidacy_id}/assessment", response_model=ExplanationOut)
+async def assess_candidacy(
+    candidacy_id: uuid.UUID, payload: AssessmentIn, officer: Shortlister, db: DB, ip: ClientIP
+) -> ExplanationOut:
+    """Xodim talab holatini yoki umumiy xulosani tuzatadi (3-bosqich). Sabab majburiy."""
+    return await assessment_service.add_override(db, officer, candidacy_id, payload, ip=ip)
+
+
+@router.get("/candidacies/{candidacy_id}/history", response_model=list[DecisionEventOut])
+async def candidacy_history(
+    candidacy_id: uuid.UUID, officer: CandidateReader, db: DB
+) -> list[DecisionEventOut]:
+    """Qaror tarixi: holat o'zgarishlari va baho tuzatishlari."""
+    return await assessment_service.history(db, officer, candidacy_id)
 
 
 @router.post("/candidacies/{candidacy_id}/outcome", response_model=CandidacyOut)
@@ -446,6 +464,16 @@ async def review_document(
 ) -> DocumentOut:
     # audit apply_review ning commitи ichida — hujjat holati bilan bitta tranzaksiyada
     return await document_service.apply_review(db, officer, document_id, payload, ip=ip)
+
+
+@router.post("/documents/{document_id}/source-verify", response_model=DocumentOut)
+async def source_verify_document(
+    document_id: uuid.UUID, payload: SourceVerifyIn, officer: DocReviewer, db: DB, ip: ClientIP
+) -> DocumentOut:
+    """Sertifikat rasmiy manbada tekshirildi (3-bosqich)."""
+    return await document_service.source_verify(
+        db, officer, document_id, payload.reference, ip=ip
+    )
 
 
 @router.get("/audit", response_model=list[AuditRow])

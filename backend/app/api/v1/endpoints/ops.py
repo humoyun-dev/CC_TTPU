@@ -18,6 +18,7 @@ from app.core.database import get_db
 from app.core.permissions import Perm, require_perm
 from app.models.user import User
 from app.ai_pipeline import budget as ai_budget
+from app.ai_pipeline import evaluation as ai_eval
 from app.services import ops_service, registry_service
 
 router = APIRouter()
@@ -45,18 +46,24 @@ async def ops_health(reader: OpsReader, db: DB) -> dict:
     # Talabalar reestri (0016): bo'sh bo'lsa HAR yangi talaba
     # "tasdiqlab bo'lmadi" xabarini oladi — bu jim nosozlik.
     registry = await registry_service.stats(db)
+    # AI saralash sifati (3-bosqich): bazaviy o'lchov JORIY model va prompt
+    # bilan olinganmi. Model `.env` da almashsa CI buni bilmaydi — shu yerda
+    # ko'rinadi va `scripts/ai_eval.py` qayta ishga tushiriladi.
+    evaluation = ai_eval.status()
     return {
         "outbox": outbox,
         "followups": followups,
         "embeddings": embeddings,
         "ai": ai,
         "registry": registry,
+        "ai_evaluation": evaluation,
         "needs_attention": (
             outbox["needs_attention"]
             + followups["needs_attention"]
             + embeddings["needs_attention"]
             + ai["needs_attention"]
             + registry["needs_attention"]
+            + evaluation["needs_attention"]
         ),
     }
 

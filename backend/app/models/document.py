@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import CheckConstraint, Enum, ForeignKey, Numeric, String, Text
+from sqlalchemy import CheckConstraint, DateTime, Enum, ForeignKey, Numeric, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -48,6 +49,17 @@ class StudentDocument(UUIDMixin, TimestampMixin, Base):
     verified_by: Mapped[uuid.UUID | None] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
+    # ── To'rt holat ALOHIDA (reja 3-bosqich, migratsiya 0019) ──
+    # Xodim ko'rgan payt (qaror qanday bo'lmasin — tasdiq, rad, qayta so'rov).
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Rasmiy manbada (IELTS TRF portali, beruvchi tashkilot) tekshirilgan.
+    # AI o'qigani va xodim ko'rgani BUNDAN kuchsiz: ikkalasi ham rasmning
+    # o'zini ko'radi, soxta, lekin sifatli rasmni ajrata olmaydi.
+    source_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    source_verified_by: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    source_reference: Mapped[str | None] = mapped_column(Text)
 
     @property
     def criteria(self) -> dict[str, Any]:
@@ -62,6 +74,26 @@ class StudentDocument(UUIDMixin, TimestampMixin, Base):
         return (self.ai_extracted_data or {}).get("_criteria") or {}
 
     @property
+    def checks(self) -> dict[str, bool]:
+        """Sertifikatning to'rt holati — BIR-BIRIGA BOG'LIQ EMAS (reja 3-bosqich).
+
+        `status` bitta qiymat va ularni aralashtirardi: AI ishonch bilan
+        o'qigan sertifikat ham, rasmiy portalda tekshirilgani ham bir xil
+        `AI_VERIFIED` edi. Shubhali belgi bor, lekin xodim tasdiqlagan
+        hujjat esa umuman ko'rinmasdi.
+        """
+        data = self.ai_extracted_data or {}
+        return {
+            # AI javob bergan va xato qaytarmagan.
+            "read": bool(data) and "error" not in data,
+            # Soxtalik belgisi YOKI ism mos kelmadi.
+            "suspicious": bool(self.ai_anomaly_detected)
+            or self.criteria.get("person_match") is False,
+            "staff_reviewed": self.reviewed_at is not None or self.verified_by is not None,
+            "source_verified": self.source_verified_at is not None,
+        }
+
+    @property
     def is_shareable(self) -> bool:
         """Korxonaga ULASHISHGA yaroqlimi (rozilik paytida tanlash uchun).
 
@@ -73,7 +105,9 @@ class StudentDocument(UUIDMixin, TimestampMixin, Base):
         return self.status is DocStatus.AI_VERIFIED and self.verified_by is not None
 
     student: Mapped["Student"] = relationship(back_populates="documents")
-    reviewer: Mapped["User | None"] = relationship()
+    # `foreign_keys` SHART: 0019 dan keyin `users` ga ikki yo'l bor
+    # (`verified_by` — ko'rib chiqqan, `source_verified_by` — manbadan tasdiqlagan).
+    reviewer: Mapped["User | None"] = relationship(foreign_keys=[verified_by])
 
     __table_args__ = (
         CheckConstraint(

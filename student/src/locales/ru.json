@@ -197,5 +197,17 @@
   "profile.emailConfirm": "Подтвердить",
   "profile.emailChange": "Другой адрес",
   "profile.emailAdded": "Почта добавлена",
-  "common.cancel": "Отмена"
+  "common.cancel": "Отмена",
+  "profile.fromCv": "из резюме",
+  "profile.fromCvHint": "Навыки с пометкой «из резюме» ИИ прочитал из вашего резюме. Если неверно — удалите ×.",
+  "profile.removeSkill": "Удалить навык",
+  "profile.projects": "Проекты",
+  "profile.projectsHint": "Проект — подтверждение вашего навыка. Когда центр карьеры рекомендует вас на вакансию, он видит, какой навык показан в проекте.",
+  "profile.projectTitle": "Название проекта",
+  "profile.projectUrl": "Ссылка (GitHub, портфолио)",
+  "profile.projectSkills": "Использованные навыки (через запятую)",
+  "profile.projectDescription": "Краткое описание",
+  "profile.addProject": "Добавить проект",
+  "profile.removeProject": "Удалить проект",
+  "jobs.preferred": "Желательно"
 }

@@ -13,6 +13,18 @@ from app.models.enums import CatalogItemType
 from app.schemas.common import ORMModel, TimestampedOut
 
 
+def _clean_aliases(v: list[str] | None) -> list[str] | None:
+    """Sinonimlar kichik harfda, takrorsiz (solishtirish shunday qilinadi)."""
+    if v is None:
+        return None
+    out: list[str] = []
+    for a in v:
+        k = " ".join(a.lower().split())
+        if k and k not in out:
+            out.append(k)
+    return out
+
+
 class CatalogItemIn(BaseModel):
     """Yangi yozuv. `code` — barqaror mashina kaliti, nom o'zgarsa ham o'zgarmaydi."""
 
@@ -23,11 +35,18 @@ class CatalogItemIn(BaseModel):
     name_en: str | None = Field(default=None, max_length=255)
     parent_id: uuid.UUID | None = None
     sort_order: int = 0
+    # Sinonimlar — hozircha `SKILL` uchun ("python3", "py" -> Python).
+    aliases: list[str] = Field(default_factory=list, max_length=30)
 
     @field_validator("code")
     @classmethod
     def _upper(cls, v: str) -> str:
         return v.strip().upper()
+
+    @field_validator("aliases")
+    @classmethod
+    def _aliases(cls, v: list[str]) -> list[str]:
+        return _clean_aliases(v) or []
 
 
 class CatalogItemUpdate(BaseModel):
@@ -46,6 +65,12 @@ class CatalogItemUpdate(BaseModel):
     # O'chirish EMAS — nofaol qilish. Mavjud talabalar/vakansiyalar havolasi
     # buzilmasin (DB'da RESTRICT turadi).
     is_active: bool | None = None
+    aliases: list[str] | None = Field(default=None, max_length=30)
+
+    @field_validator("aliases")
+    @classmethod
+    def _aliases(cls, v: list[str] | None) -> list[str] | None:
+        return _clean_aliases(v)
 
 
 class CatalogItemOut(TimestampedOut):
@@ -57,6 +82,7 @@ class CatalogItemOut(TimestampedOut):
     parent_id: uuid.UUID | None = None
     sort_order: int
     is_active: bool
+    aliases: list[str] = []
 
 
 class CatalogOption(ORMModel):

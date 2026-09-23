@@ -2,11 +2,14 @@
 
 (1) Qat'iy SQL filtr: program_id (katalog, TENGLIK), current_gpa >= min_gpa,
     language_level >= min_language_level (`cefr_level` PG enum TARTIBI — enum
-    haqiqatan kerak bo'lgan yagona joy).
+    haqiqatan kerak bo'lgan yagona joy). Til darajasi KIRITILMAGAN nomzod
+    chiqarib tashlanmaydi (3-bosqich): ma'lumot yo'qligi talabga mos emaslik
+    emas — izohda UNKNOWN bo'lib ko'rinadi.
 (2) pgvector kosinus: job_embedding <=> profile_embedding bo'yicha prefiltr
     (embedding bo'lmasa — GPA bo'yicha, cheklangan son).
 (3) Anonim kontekstda score_candidate (PII maskalangan, bounded concurrency).
 (4) Yakuniy ball = w1*GPA + w2*skills + w3*semantic + w4*til  -> applications
+    (skills hadi DALIL bo'yicha: `match_explain.skills_coverage`)
     (match_score, ai_reasoning, ai_shortlisted_at). Biznes holati
     (`candidacy_status`) O'ZGARMAYDI — AI nomzodni ilgari surmaydi (reja §5).
 """
@@ -19,7 +22,7 @@ from collections.abc import Callable
 import logging
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
 from app.ai_pipeline.factory import get_ai_provider
@@ -35,7 +38,7 @@ from app.models.application import Application
 from app.models.enums import CEFR_RANK, CandidacyStatus, JobStatus
 from app.models.job import Job
 from app.models.student import Student
-from app.services import job_service
+from app.services import job_service, match_explain, skill_catalog
 from app.workers.celery_app import celery_app, run_async
 
 logger = logging.getLogger("ttpu.shortlist")
@@ -47,25 +50,24 @@ def composite_score(
     *,
     gpa: float,
     gpa_max: float,
-    matched_skills: list[str],
-    required_skills: list[str],
+    skills_coverage: float,
     semantic_score: float | None,
     cefr_rank: int,
     job_requires_language: bool = True,
 ) -> float:
     """0..100 yakuniy moslik balli (toza funksiya — alohida test qilinadi).
 
-    Vakansiyaда `min_language_level` bo'lmasa til hadi (w4) tushiriladi va
+    `skills_coverage` (0..1) — `match_explain.skills_coverage`: tasdiqlangan
+    ko'nikma 1.0, talaba aytgani 0.5, ma'lumot yo'q 0. Ilgari faqat
+    tasdiqlanganlar sanalardi, ya'ni CV'da yoki loyihada ko'rsatilgan
+    ko'nikma butunlay e'tiborsiz edi.
+
+    Vakansiyada `min_language_level` bo'lmasa til hadi (w4) tushiriladi va
     qolgan og'irliklar (GPA/skills/semantic) qayta normallashtiriladi — aks
-    holда sertifikatsiz nomzod til talab qilmagan ish uchun ham jazolanadi.
+    holda sertifikatsiz nomzod til talab qilmagan ish uchun ham jazolanadi.
     """
     g = min(1.0, max(0.0, gpa / gpa_max)) if gpa_max else 0.0
-    if required_skills:
-        req = {s.strip().lower() for s in required_skills if s.strip()}
-        got = {s.strip().lower() for s in matched_skills}
-        sk = len(req & got) / len(req) if req else 1.0
-    else:
-        sk = 1.0
+    sk = min(1.0, max(0.0, skills_coverage))
     sem = 0.0 if semantic_score is None else min(1.0, max(0.0, semantic_score / 100.0))
     lang = min(1.0, cefr_rank / _CEFR_MAX) if cefr_rank else 0.0
 
@@ -102,16 +104,26 @@ async def _filter_candidates(db, job: Job, limit: int) -> list[Student]:
         )
     q = (
         select(Student)
-        .options(selectinload(Student.skills), selectinload(Student.program))
+        .options(
+            selectinload(Student.skills),
+            selectinload(Student.program),
+            selectinload(Student.projects),
+        )
         .where(
             Student.program_id == job.target_program_id,
             Student.current_gpa >= job.min_gpa,
         )
     )
     if job.min_language_level is not None:
+        # Daraja NOMA'LUM nomzod QOLADI (3-bosqich). Ilgari `IS NOT NULL`
+        # sharti uni jimgina chiqarib tashlardi — til sertifikatini hali
+        # yuklamagan kuchli nomzod xodim ko'z o'ngidan butunlay yo'qolardi.
+        # Ma'lum va PAST daraja esa majburiy qoida bo'yicha chiqariladi.
         q = q.where(
-            Student.language_level.is_not(None),
-            Student.language_level >= job.min_language_level,  # PG cefr_level enum tartibi
+            or_(
+                Student.language_level.is_(None),
+                Student.language_level >= job.min_language_level,  # PG enum tartibi
+            )
         )
     if job.job_embedding is not None:
         q = q.order_by(
@@ -141,6 +153,7 @@ def _job_context(job: Job, program_name: str) -> dict:
             "company": job.company_name,
             "program": program_name,
             "required_skills": list(job.required_skills),
+            "preferred_skills": list(job.preferred_skills),
             "min_gpa": float(job.min_gpa),
             "min_language_level": job.min_language_level.value if job.min_language_level else None,
             "description": job.description,
@@ -215,6 +228,8 @@ async def _score_candidates(
                 "graduation_year": student.graduation_year,
                 "bio": student.bio,
                 "skills": [s.skill_name for s in student.skills if s.is_verified],
+                "claimed_skills": [s.skill_name for s in student.skills if not s.is_verified],
+                "projects": [{"title": p.title, "skills": p.skills} for p in student.projects],
             },
             anon_token=build_anon_token(student.id),
         )
@@ -328,20 +343,18 @@ async def run_shortlist(
             candidates, job, language, on_progress, cached=prior
         )
 
-        req_skills = list(job.required_skills)
+        amap = await skill_catalog.alias_map(db)
         rows = []
         skipped_no_ai = 0
         for student, semantic, reasoning, ctx_hash in scored:
             if semantic is None:
                 skipped_no_ai += 1
-            verified = {s.skill_name.lower() for s in student.skills if s.is_verified}
-            matched = sorted({s.lower() for s in req_skills} & verified)
+            explanation = match_explain.explain(job=job, student=student, amap=amap)
             cefr_rank = CEFR_RANK.get(student.language_level, 0) if student.language_level else 0
             score = composite_score(
                 gpa=float(student.current_gpa),
                 gpa_max=settings.GPA_SCALE_MAX,
-                matched_skills=matched,
-                required_skills=req_skills,
+                skills_coverage=match_explain.skills_coverage(explanation),
                 semantic_score=semantic,
                 cefr_rank=cefr_rank,
                 job_requires_language=job.min_language_level is not None,

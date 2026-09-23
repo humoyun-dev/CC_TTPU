@@ -27,6 +27,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    func,
 )
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -139,3 +140,30 @@ class Application(UUIDMixin, TimestampMixin, Base):
             name="ck_applications_outcome_source",
         ),
     )
+
+
+class AssessmentOverride(UUIDMixin, Base):
+    """Xodimning AI/qoida xulosasini tuzatishi — qaror TARIXI (migratsiya 0019).
+
+    `key`: `rule:<nom>` (masalan `rule:language`), `skill:<kanonik nom>` yoki
+    `verdict`. Oxirgi qator amalda; oldingilari tarix — o'chirilmaydi.
+    Sabab MAJBURIY: "nega o'zgartirildi" javobsiz qolsa tuzatish ham
+    tekshirib bo'lmaydigan yangi AI xulosasiga aylanadi.
+    """
+
+    __tablename__ = "assessment_overrides"
+
+    application_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("applications.id", ondelete="CASCADE"), nullable=False
+    )
+    key: Mapped[str] = mapped_column(String(120), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    note: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    author: Mapped["User | None"] = relationship(foreign_keys=[created_by])

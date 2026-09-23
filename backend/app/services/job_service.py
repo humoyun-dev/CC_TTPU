@@ -28,7 +28,7 @@ from app.models.enums import (
 from app.models.job import Job
 from app.models.student import Student
 from app.models.user import User
-from app.services import registry_service
+from app.services import registry_service, skill_catalog
 from app.schemas.job import (
     CandidateRow,
     JobCreate,
@@ -73,6 +73,7 @@ def _job_text(job: Job, program_name: str) -> str:
     vektor to'plami paydo bo'lardi.
     """
     skills = ", ".join(job.required_skills) or "—"
+    preferred = ", ".join(job.preferred_skills) or "—"
     lang = job.min_language_level.value if job.min_language_level else "—"
     ctx = mask_job_context(
         {"title": job.title, "company": job.company_name, "description": job.description}
@@ -81,6 +82,7 @@ def _job_text(job: Job, program_name: str) -> str:
         f"{ctx['title']}. "
         f"Yo'nalish: {program_name}. "
         f"Talab qilinadigan ko'nikmalar: {skills}. "
+        f"Afzal ko'nikmalar: {preferred}. "
         f"Min GPA: {job.min_gpa}. Min til: {lang}. "
         f"{ctx['description']}".strip()
     )
@@ -214,9 +216,26 @@ async def _validate_refs(db: AsyncSession, data: dict) -> None:
             raise HTTPException(status_code=422, detail="Bunday faol viloyat katalogda yo'q")
 
 
+async def _normalize_skills(db: AsyncSession, data: dict) -> None:
+    """Ko'nikmalar katalog orqali kanonik nomga (3-bosqich). Afzal ro'yxatdan
+    majburiyda bor nom olib tashlanadi — bitta ko'nikma ikki marta sanalmasin."""
+    keys = [k for k in ("required_skills", "preferred_skills") if data.get(k) is not None]
+    if not keys:
+        return
+    amap = await skill_catalog.alias_map(db)
+    for k in keys:
+        data[k] = skill_catalog.normalize_list(data[k], amap)
+    if data.get("preferred_skills") is not None and data.get("required_skills") is not None:
+        req = {skill_catalog.key(n) for n in data["required_skills"]}
+        data["preferred_skills"] = [
+            n for n in data["preferred_skills"] if skill_catalog.key(n) not in req
+        ]
+
+
 async def create(db: AsyncSession, officer: User, payload: JobCreate) -> Job:
     data = payload.model_dump()
     await _validate_refs(db, data)
+    await _normalize_skills(db, data)
     job = Job(created_by=officer.id, **data)
     db.add(job)
     await db.flush()
@@ -273,13 +292,14 @@ async def update(db: AsyncSession, viewer: User, job_id, payload: JobUpdate) -> 
     job = await get_or_404(db, job_id, viewer=viewer)
     data = payload.model_dump(exclude_unset=True)
     await _validate_refs(db, data)
+    await _normalize_skills(db, data)
     await _guard_company_change(db, job, data)
     for field, value in data.items():
         setattr(job, field, value)
     await db.flush()
     # `target_program_id` ham embedding matniga kiradi — o'zgarsa qayta quriladi.
     if {
-        "title", "description", "required_skills", "min_gpa",
+        "title", "description", "required_skills", "preferred_skills", "min_gpa",
         "min_language_level", "target_program_id",
     } & data.keys():
         _refresh_embedding(job)
@@ -450,17 +470,22 @@ async def apply(db: AsyncSession, viewer: User, student: Student, job_id) -> App
 async def list_candidates(
     db: AsyncSession, viewer: User, job_id, *, limit: int = 50, offset: int = 0
 ) -> list[CandidateRow]:
-    """Mas'ul xodim uchun — saralangan nomzodlar (de-anonimlashtirilgan), ball bo'yicha."""
+    """Mas'ul xodim uchun — saralangan nomzodlar (de-anonimlashtirilgan), ball bo'yicha.
+
+    Har nomzodga IZOH qo'shiladi (3-bosqich): qaysi talab bajarilgan, qaysi
+    ma'lumot yetishmaydi, dalil nima. Izoh AI chaqiruvisiz, joriy profildan.
+    """
+    # Lokal import: `assessment_service` vakansiya ko'rinishi uchun shu
+    # modulga tayanadi — yuqorida import qilinsa aylanma bo'lardi.
+    from app.services import assessment_service
+
     await get_or_404(db, job_id, viewer=viewer)
-    apps = (
-        await db.execute(
+    apps = list(
+        (await db.execute(
             select(Application)
-            .options(
-                selectinload(Application.student).selectinload(Student.skills),
-                # Yo'nalish nomi CandidateRow ga kerak. Bu qatorsiz atributga
-                # murojaat async sessiyada lazy load -> MissingGreenlet beradi.
-                selectinload(Application.student).selectinload(Student.program),
-            )
+            # Yo'nalish nomi, ko'nikma, loyiha va hujjatlar (dalil) — yuklanmasa
+            # async sessiyada lazy load -> MissingGreenlet.
+            .options(*assessment_service.student_loads())
             .where(
                 Application.job_id == job_id,
                 or_(
@@ -471,8 +496,9 @@ async def list_candidates(
             .order_by(Application.match_score.desc().nulls_last())
             .limit(limit)
             .offset(offset)
-        )
-    ).scalars()
+        )).scalars()
+    )
+    explained = await assessment_service.explanations(db, apps)
     out: list[CandidateRow] = []
     for a in apps:
         s = a.student
@@ -489,7 +515,9 @@ async def list_candidates(
                 verified_skills=[sk.skill_name for sk in s.skills if sk.is_verified],
                 match_score=float(a.match_score) if a.match_score is not None else None,
                 ai_reasoning=a.ai_reasoning,
+                ai_shortlisted_at=a.ai_shortlisted_at,
                 candidacy_status=a.candidacy_status,
+                explanation=explained.get(a.id),
             )
         )
     return out

@@ -34,12 +34,14 @@ class _FakeStudent:
             self.skill_name = n
 
     skills = [_S("CATIA"), _S("SolidWorks")]
+    projects: list = []   # 3-bosqich: loyihasiz talabada matnga qism qo'shilmaydi
 
 
 class _FakeJob:
     title = "Konstruktor muhandis"
     company_name = "UzAuto"
     required_skills = ["CATIA", "GD&T"]
+    preferred_skills: list = []
     min_gpa = 3.0
     min_language_level = CEFRLevel.B2
     description = "Avtomobil shassisi loyihalash"

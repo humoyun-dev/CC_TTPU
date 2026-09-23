@@ -197,5 +197,17 @@
   "profile.emailConfirm": "Tasdiqlash",
   "profile.emailChange": "Boshqa manzil",
   "profile.emailAdded": "Pochta qo'shildi",
-  "common.cancel": "Bekor qilish"
+  "common.cancel": "Bekor qilish",
+  "profile.fromCv": "CV'dan",
+  "profile.fromCvHint": "\"CV'dan\" belgili ko'nikmalarni AI rezyumengizdan o'qigan. Noto'g'ri bo'lsa × bilan o'chiring.",
+  "profile.removeSkill": "Ko'nikmani o'chirish",
+  "profile.projects": "Loyihalar",
+  "profile.projectsHint": "Loyiha — ko'nikmangizning dalili. Karyera markazi sizni vakansiyaga taklif qilganda qaysi ko'nikma loyihada ko'rsatilganini ko'radi.",
+  "profile.projectTitle": "Loyiha nomi",
+  "profile.projectUrl": "Havola (GitHub, portfolio)",
+  "profile.projectSkills": "Ishlatilgan ko'nikmalar (vergul bilan)",
+  "profile.projectDescription": "Qisqacha tavsif",
+  "profile.addProject": "Loyiha qo'shish",
+  "profile.removeProject": "Loyihani o'chirish",
+  "jobs.preferred": "Afzal"
 }

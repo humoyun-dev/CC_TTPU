@@ -10,6 +10,7 @@ import hashlib
 import logging
 import re
 import uuid
+from datetime import UTC, datetime
 
 import filetype
 from fastapi import HTTPException
@@ -25,6 +26,7 @@ from app.models.enums import DocStatus, DocType
 from app.models.student import Student
 from app.models.user import User
 from app.schemas.document import DocumentReviewIn, ReviewQueueRow
+from app.services import skill_catalog
 
 logger = logging.getLogger("ttpu.document")
 
@@ -156,6 +158,7 @@ async def review_queue(
             ai_extracted_data=d.ai_extracted_data,
             ai_anomaly_detected=d.ai_anomaly_detected,
             review_notes=d.review_notes,
+            checks=d.checks,
             download_url=storage.presigned_get_url(storage.object_key(d.file_path)),
             created_at=d.created_at,
         )
@@ -219,11 +222,13 @@ async def apply_review(
     doc.status = payload.status
     doc.review_notes = payload.review_notes
     doc.verified_by = officer.id
+    # "Xodim ko'rdi" — qaror qanday bo'lmasin (3-bosqich, to'rt holat).
+    doc.reviewed_at = datetime.now(UTC)
     # Officer tasdiqласа — AI yo'lиdаgi nojo'ya ta'sирлар (CEFR daraja, verified
     # ko'nikma, CV ko'nikmalari) shu yerда ham qo'llаnади (aks holда review
     # navbатининг asosий maqsади bekor bo'lади).
     if payload.status == DocStatus.AI_VERIFIED:
-        _apply_verified_effects(doc)
+        _apply_verified_effects(doc, await skill_catalog.alias_map(db))
 
     from app.core import audit
 
@@ -241,7 +246,7 @@ async def apply_review(
     return doc
 
 
-def _apply_verified_effects(doc: StudentDocument) -> None:
+def _apply_verified_effects(doc: StudentDocument, amap: dict) -> None:
     """`doc.ai_extracted_data` dan CEFR / verified ko'nikma / CV ko'nikmalari."""
     from app.services.lang_level import parse_cefr
     from app.workers.verification_tasks import _Outcome, _apply_side_effects
@@ -257,4 +262,40 @@ def _apply_verified_effects(doc: StudentDocument) -> None:
         out.new_skills = [
             s for s in (x.get("skills") or []) if isinstance(s, str) and s.strip()
         ][:30]
-    _apply_side_effects(doc.student, out)
+    _apply_side_effects(doc.student, out, document_id=doc.id, amap=amap)
+
+
+_CERTIFICATES = (DocType.LANGUAGE_CERTIFICATE, DocType.ENGINEERING_CERTIFICATE)
+
+
+async def source_verify(
+    db: AsyncSession, officer: User, document_id, reference: str, *, ip: str | None = None
+) -> StudentDocument:
+    """Sertifikat rasmiy manbada tekshirildi (3-bosqich, to'rtinchi holat).
+
+    Faqat SERTIFIKAT va faqat TASDIQLANGAN hujjat: CV'ning "manbasi" yo'q,
+    rad etilgan hujjatni esa avval ko'rib chiqish yo'li bilan qaytarish
+    kerak — aks holda "rad etilgan, lekin manbadan tasdiqlangan" degan
+    ma'nosiz holat paydo bo'lardi.
+    """
+    doc = (
+        await db.execute(select(StudentDocument).where(StudentDocument.id == document_id))
+    ).scalar_one_or_none()
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Hujjat topilmadi")
+    if doc.doc_type not in _CERTIFICATES:
+        raise HTTPException(status_code=409, detail="Manbadan faqat sertifikat tasdiqlanadi")
+    if doc.status != DocStatus.AI_VERIFIED:
+        raise HTTPException(status_code=409, detail="Avval hujjatni tasdiqlang")
+    doc.source_verified_at = datetime.now(UTC)
+    doc.source_verified_by = officer.id
+    doc.source_reference = reference.strip()
+    from app.core import audit
+
+    audit.record(
+        db, action="document.source_verify", actor=officer, target_type="document",
+        target_id=doc.id, meta={"reference": doc.source_reference}, ip=ip,
+    )
+    await db.flush()
+    await db.refresh(doc)
+    return doc

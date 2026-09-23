@@ -49,6 +49,9 @@ const empty: JobBody = {
   work_mode: null,
 };
 
+const splitSkills = (text: string) =>
+  text.split(",").map((s) => s.trim()).filter(Boolean);
+
 export function Jobs() {
   const { t, i18n } = useTranslation();
   const [formOpen, setFormOpen] = useState(false);
@@ -68,7 +71,11 @@ export function Jobs() {
       set({ target_program_id: programs[0].id });
     }
   }, [programs]);
-  const [f, setF] = useState<JobBody & { skillsText: string }>({ ...empty, skillsText: "" });
+  const [f, setF] = useState<JobBody & { skillsText: string; preferredText: string }>({
+    ...empty,
+    skillsText: "",
+    preferredText: "",
+  });
   const [err, setErr] = useState("");
   // Qator darajasidagi xatolar: kalit — vakansiya ID'si.
   const [rowErr, setRowErr] = useState<Record<string, string>>({});
@@ -80,12 +87,10 @@ export function Jobs() {
       await api.createJob({
         ...f,
         min_language_level: f.min_language_level || null,
-        required_skills: f.skillsText
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean),
+        required_skills: splitSkills(f.skillsText),
+        preferred_skills: splitSkills(f.preferredText),
       });
-      setF({ ...empty, skillsText: "" });
+      setF({ ...empty, skillsText: "", preferredText: "" });
       setFormOpen(false);
       await reload();
       toast.success(t("jobs.created"));
@@ -227,7 +232,7 @@ export function Jobs() {
               />
             </div>
           </div>
-          <div className="col-span-2">
+          <div>
             <Label>{t("jobs.skills")}</Label>
             <Input
               value={f.skillsText}
@@ -235,6 +240,17 @@ export function Jobs() {
               placeholder="CATIA, GD&T, SolidWorks"
             />
           </div>
+          <div>
+            <Label>{t("jobs.preferredSkills")}</Label>
+            <Input
+              value={f.preferredText}
+              onChange={(e) => set({ preferredText: e.target.value })}
+              placeholder="ANSYS, Python"
+            />
+          </div>
+          {/* Server nomlarni katalog orqali bir xil shaklga keltiradi
+              ("acad" -> AutoCAD) — talaba bilan solishtirish shunga tayanadi. */}
+          <p className="col-span-2 -mt-1 text-xs text-muted-foreground">{t("jobs.skillsHint")}</p>
           <div className="col-span-2">
             <Label>{t("jobs.description")}</Label>
             <Textarea

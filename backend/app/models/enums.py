@@ -193,6 +193,7 @@ class CatalogItemType(str, enum.Enum):
     PROGRAM = "PROGRAM"        # yo'nalish / fakultet
     REGION = "REGION"          # viloyat
     INDUSTRY = "INDUSTRY"      # korxona sohasi
+    SKILL = "SKILL"            # ko'nikma (migratsiya 0019) — `aliases` bilan
 
 
 class PartnershipStatus(str, enum.Enum):
@@ -203,6 +204,15 @@ class PartnershipStatus(str, enum.Enum):
     ACTIVE = "ACTIVE"
     PAUSED = "PAUSED"
     ENDED = "ENDED"
+
+
+class SkillSource(str, enum.Enum):
+    """Ko'nikma qayerdan kelgan (migratsiya 0019). Dalil darajasi shunga bog'liq."""
+
+    SELF = "SELF"                  # talaba o'zi yozdi
+    CV = "CV"                      # CV'dan AI ajratdi — talaba tuzatishi mumkin
+    CERTIFICATE = "CERTIFICATE"    # tasdiqlangan sertifikatdan
+    STAFF = "STAFF"                # xodim qo'shdi/tasdiqladi
 
 
 class InteractionKind(str, enum.Enum):

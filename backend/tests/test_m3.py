@@ -30,17 +30,15 @@ from _helpers import PROGRAM_CIVIL, PROGRAM_MECHANICAL, program_id  # noqa: E402
 
 def test_composite_full_marks() -> None:
     s = st.composite_score(
-        gpa=4.0, gpa_max=4.0, matched_skills=["python", "fastapi"],
-        required_skills=["Python", "FastAPI"], semantic_score=100.0, cefr_rank=6,
+        gpa=4.0, gpa_max=4.0, skills_coverage=1.0, semantic_score=100.0, cefr_rank=6,
     )
     assert s == 100.0
 
 
 def test_composite_partial() -> None:
-    # GPA 1.0, skills 1/2=0.5, semantic 0.8, lang 4/6
+    # GPA 1.0, skills 0.5, semantic 0.8, lang 4/6
     s = st.composite_score(
-        gpa=4.0, gpa_max=4.0, matched_skills=["python"],
-        required_skills=["Python", "FastAPI"], semantic_score=80.0, cefr_rank=4,
+        gpa=4.0, gpa_max=4.0, skills_coverage=0.5, semantic_score=80.0, cefr_rank=4,
     )
     expected = round(100 * (0.30 * 1.0 + 0.30 * 0.5 + 0.25 * 0.8 + 0.15 * (4 / 6)), 2)
     assert s == expected
@@ -48,8 +46,7 @@ def test_composite_partial() -> None:
 
 def test_composite_no_ai_score_zeroes_semantic() -> None:
     s = st.composite_score(
-        gpa=4.0, gpa_max=4.0, matched_skills=[], required_skills=[],
-        semantic_score=None, cefr_rank=6,
+        gpa=4.0, gpa_max=4.0, skills_coverage=1.0, semantic_score=None, cefr_rank=6,
     )
     # skills yo'q -> 1.0; semantic None -> 0
     assert s == round(100 * (0.30 + 0.30 + 0.0 + 0.15), 2)
@@ -57,8 +54,7 @@ def test_composite_no_ai_score_zeroes_semantic() -> None:
 
 def test_composite_gpa_clamped_and_no_lang() -> None:
     s = st.composite_score(
-        gpa=9.9, gpa_max=4.0, matched_skills=[], required_skills=["X"],
-        semantic_score=0.0, cefr_rank=0,
+        gpa=9.9, gpa_max=4.0, skills_coverage=0.0, semantic_score=0.0, cefr_rank=0,
     )
     # gpa clamp 1.0; skills 0/1=0; sem 0; lang 0
     assert s == round(100 * 0.30, 2)
@@ -67,13 +63,13 @@ def test_composite_gpa_clamped_and_no_lang() -> None:
 def test_composite_language_agnostic_renormalizes() -> None:
     # vakansiya til talab qilmaydi + nomzodда til yo'q -> w4 tushiriladi, 100 ball mumkin
     s = st.composite_score(
-        gpa=4.0, gpa_max=4.0, matched_skills=["python"], required_skills=["Python"],
+        gpa=4.0, gpa_max=4.0, skills_coverage=1.0,
         semantic_score=100.0, cefr_rank=0, job_requires_language=False,
     )
     assert s == 100.0
     # o'sha nomzod til TALAB qilinган ishда jazolаnади
     s2 = st.composite_score(
-        gpa=4.0, gpa_max=4.0, matched_skills=["python"], required_skills=["Python"],
+        gpa=4.0, gpa_max=4.0, skills_coverage=1.0,
         semantic_score=100.0, cefr_rank=0, job_requires_language=True,
     )
     assert s2 == round(100 * (0.30 + 0.30 + 0.25), 2)  # 85.0
@@ -157,7 +153,10 @@ async def _seed_job_and_students():
             ("mid", 3.2, "B2", [("CATIA", True)]),                     # kiradi
             ("wrongdept", 3.9, "C1", []),                              # boshqa yo'nalish -> chiqadi
             ("lowgpa", 2.5, "C1", []),                                 # GPA past -> chiqadi
-            ("nolang", 3.7, None, []),                                 # til yo'q, job B2 talab -> chiqadi
+            # Til darajasi NOMA'LUM, job B2 talab qiladi -> QOLADI (3-bosqich):
+            # ma'lumot yo'qligi talabga mos emaslik emas. Dalil yo'q bo'lgani
+            # uchun balli past bo'ladi — chiqarib tashlanmaydi.
+            ("nolang", 3.7, None, []),
         ]
         user_ids = [officer.id]
         keep_ids = []
@@ -178,7 +177,7 @@ async def _seed_job_and_students():
                 s.skills.append(StudentSkill(skill_name=name, proficiency_level="—", is_verified=verified))
             db.add(s)
             await db.flush()
-            if tag in ("hi", "mid"):
+            if tag in ("hi", "mid", "nolang"):
                 keep_ids.append(s.id)
         await db.commit()
         return job.id, user_ids, keep_ids
@@ -236,8 +235,8 @@ async def test_shortlist_filters_and_scores(monkeypatch) -> None:
         monkeypatch.setattr(st, "get_ai_provider", lambda: rec)
         res = await st.run_shortlist(str(job_id), top_n=10)
 
-        assert res["scored"] == 2  # faqat hi + mid filtrdan o'tadi
-        assert res["shortlisted"] == 2
+        assert res["scored"] == 3  # hi + mid + nolang (til NOMA'LUM — chiqarilmaydi)
+        assert res["shortlisted"] == 3
 
         apps = await _apps_for(job_id)
         assert {a.student_id for a in apps} == set(keep_ids)
@@ -248,8 +247,10 @@ async def test_shortlist_filters_and_scores(monkeypatch) -> None:
         # Talaba bu nomzodlikdan XABARDOR EMAS -> "arizalarim"da chiqmaydi (reja §8).
         assert all(a.invited_at is None for a in apps)
         assert all(a.match_score is not None for a in apps)
-        # ball bo'yicha tartiblangan (hi > mid: yaxshiroq GPA + ko'proq skill)
-        assert apps[0].match_score >= apps[1].match_score
+        # ball bo'yicha tartiblangan (hi > mid: yaxshiroq GPA + ko'proq skill);
+        # dalilsiz "nolang" oxirida — ma'lumot kiritmaslik foyda bermaydi.
+        assert apps[0].match_score >= apps[1].match_score >= apps[2].match_score
+        assert apps[0].student_id == keep_ids[0] and apps[2].student_id == keep_ids[2]
 
         # PII maskalash: yuborilgan kontekstda ism/telefon BO'LMASLIGI kerak
         blob = str(rec.contexts).lower()
@@ -269,8 +270,8 @@ async def test_shortlist_ai_down_still_ranks(monkeypatch) -> None:
 
         monkeypatch.setattr(st, "get_ai_provider", lambda: _Down())
         res = await st.run_shortlist(str(job_id), top_n=10)
-        assert res["scored"] == 2
-        assert res["skipped_no_ai"] == 2  # semantic yo'q, lekin GPA+skill+til bo'yicha ball bor
+        assert res["scored"] == 3
+        assert res["skipped_no_ai"] == 3  # semantic yo'q, lekin GPA+skill+til bo'yicha ball bor
         apps = await _apps_for(job_id)
         assert all(a.match_score is not None and a.match_score > 0 for a in apps)
     finally:

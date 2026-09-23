@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models.enums import DocStatus, DocType
 from app.schemas.common import ORMModel, TimestampedOut
@@ -32,6 +32,19 @@ class DocumentOut(TimestampedOut):
     # ro'yxatida ulashib bo'lmaydigan hujjatni ko'rsatardi va talaba
     # "tanladim, lekin korxona ko'rmayapti" degan holatga tushardi.
     is_shareable: bool = False
+    # To'rt holat ALOHIDA (3-bosqich): o'qildi / shubhali / xodim ko'rdi /
+    # manbadan tasdiqlandi. `status` ularni bitta qiymatga yig'ardi.
+    checks: dict[str, bool] = {}
+    source_verified_at: datetime | None = None
+    source_reference: str | None = None
+
+
+class SourceVerifyIn(BaseModel):
+    """Sertifikat RASMIY MANBADA tekshirildi (IELTS TRF portali, beruvchi
+    tashkilot javobi). `reference` — qayerda va qanday: keyin qayta tekshirish
+    mumkin bo'lishi kerak."""
+
+    reference: str = Field(min_length=3, max_length=500)
 
 
 class DocumentReviewIn(BaseModel):
@@ -54,5 +67,6 @@ class ReviewQueueRow(ORMModel):
     ai_extracted_data: dict[str, Any] = {}
     ai_anomaly_detected: bool = False
     review_notes: str | None = None
+    checks: dict[str, bool] = {}
     download_url: str
     created_at: datetime

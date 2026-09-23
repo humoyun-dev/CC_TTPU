@@ -29,7 +29,7 @@
 |---|---|---|
 | 1 | Pilotga tayyorlash | ✅ bajarildi (2026-09-21, PR #12–#13) |
 | 2 | Koordinator ish joyi | ✅ bajarildi (2026-09-24): ommaviy amallar va muddat eslatmasi (PR #15), korxonalar bilan aloqa tarixi (0018) |
-| 3 | Muhandislik profili va izohli saralash | ⬜ |
+| 3 | Muhandislik profili va izohli saralash | ✅ bajarildi (2026-09-24): katalog, afzal talablar, izohli moslik, xodim tuzatishi, sertifikatning 4 holati, loyihalar, AI baholash to'plami (0019) |
 | 4 | Korxona bilan ishga olish jarayoni | ⬜ |
 | 5 | Talaba uchun karyera yordami | ⬜ |
 | 6 | Bandlik analitikasi va pilot bahosi | ⬜ |
@@ -2372,6 +2372,54 @@ yopildi.
 - ruff, ikkala frontend build, uchala locale to'plamining pariteti;
 - `scripts/pilot.py` — **41 qadam**, bo'shatish oqimi ham ichida;
 - nginx maskalashi ishlab turgan nginx ustida jonli tekshirildi.
+
+## 12 haftalik reja — 3-bosqich: muhandislik profili va izohli saralash (2026-09-24)
+
+Qabul mezoni: **"har tavsiyada mos kelgan talab, yetishmayotgan ma'lumot va
+dalil ko'rinadi; AI mustaqil yakuniy rad javobi bermaydi"**. Qarorlar:
+spetsifikatsiya §4.19, **IP–JB**. Migratsiya 0019.
+
+### Nima qilindi
+
+| Reja bandi | Qilingani |
+|---|---|
+| Ko'nikmalar katalogi | `catalog_items` ga `SKILL` turi + sinonimlar, 41 ta muhandislik ko'nikmasi seed. Talaba, CV, sertifikat va vakansiya ko'nikmalari yozishda kanonik nomga keltiriladi (`acad` → AutoCAD) |
+| Loyiha va sertifikat dalillari | `student_projects`; ko'nikma manbasi (`SELF`/`CV`/`CERTIFICATE`/`STAFF`) va tasdiqlagan hujjat. Sertifikatning to'rt holati alohida; manbadan tasdiqlash endpointi |
+| Majburiy va afzal talablar | `jobs.preferred_skills`; majburiy qoidalar (yo'nalish, GPA, til) qoida bilan, mazmuniy moslik AI bilan |
+| Moslik sabablari | `match_explain` — har talab uchun holat (MET/CLAIMED/UNKNOWN/NOT_MET) va dalil, yetishmayotgan ma'lumot ro'yxati. Nomzodlar ro'yxatida qisqa xulosa + to'liq panel |
+| Xodim tuzatishi va qaror tarixi | `assessment_overrides` — talab holati yoki umumiy xulosa, sabab majburiy; tarix = holat hodisalari + tuzatishlar |
+| AI sifati (reja §AI) | `eval/shortlisting` — mutaxassis oralig'i bilan namunalar, `scripts/ai_eval.py`, prompt izi CI'da, model `ops/health` da |
+| Talaba tuzatishi | CV'dan kelgan ko'nikma belgilanadi va o'chiriladi; loyihalar qo'shiladi |
+
+**Topilgan va tuzatilgan nuqson:** saralash SQL'i til darajasi kiritilmagan
+talabani `IS NOT NULL` bilan jimgina chiqarib tashlardi — reja qoidasiga
+("ma'lumot yo'qligi mos emaslik emas") to'g'ridan-to'g'ri zid edi. Endi u
+qoladi, izohda "Ma'lumot yo'q" bo'lib ko'rinadi, dalili yo'qligi uchun esa
+tasdiqlangan nomzoddan past turadi (qaror IT).
+
+### AI bahosining birinchi o'lchovi
+
+`python -m scripts.ai_eval --write`, model `gemini-2.5-flash`, 6 ta namuna:
+**4/6 mutaxassis oralig'ida**, oraliqdan o'rtacha chetlanish 1.17 ball.
+Model TASDIQLANMAGAN loyiha dalilini ortiqcha baholaydi (90, oraliq 55–85)
+— markaz mutaxassislari haqiqiy namunalarni belgilagach, prompt shu
+bo'yicha sozlanadi. Izohlarda model yangi qoidaga amal qiladi: "profilda
+ko'rsatilmagan", "ma'lumot yetishmaydi" (ilgari "yo'q").
+
+**DIQQAT:** namunalar SINTETIK — mexanizmni tekshiradi, sifatni emas.
+
+### Tekshiruv
+
+- `test_m35` (6, toza mantiq), `test_m36` (5, endpointlar: izoh va dalil,
+  tuzatish va tarix, rahbar 403, xulosa holatni o'zgartirmaydi, manbadan
+  tasdiqlash 409/422, talaba CV ko'nikmasini o'chiradi, IDOR 404, katalog
+  normallashtirishi), `test_m37` (3, baholash qo'riqchisi). `test_m3`
+  yangilandi: til darajasi noma'lum nomzod endi saralanadi va oxirida turadi.
+- CI muhitida (`env -i`, faqat `ci.yml` o'zgaruvchilari) **389 test yashil**,
+  ruff toza, migratsiya aylanmasi o'tdi, ikkala frontend build.
+- Jonli dev: `scripts/pilot.py` **42 qadam** muvaffaqiyatli (0017 ga
+  moslangandan keyin — u 1-qadamda 404 bilan to'xtardi), `ops/health` da
+  `ai_evaluation.up_to_date` hammasi `true`.
 
 ## 12 haftalik reja — 2-bosqich yakuni: korxonalar bilan aloqa tarixi (2026-09-24)
 

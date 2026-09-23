@@ -68,6 +68,11 @@ class Job(UUIDMixin, TimestampMixin, Base):
     required_skills: Mapped[list[str]] = mapped_column(
         ARRAY(String), nullable=False, server_default="{}"
     )
+    # AFZAL (migratsiya 0019): yo'qligi nomzodni pasaytirmaydi, bori ko'taradi.
+    # `required_skills` — MAJBURIY.
+    preferred_skills: Mapped[list[str]] = mapped_column(
+        ARRAY(String), nullable=False, server_default="{}"
+    )
     description: Mapped[str] = mapped_column(Text, nullable=False)
     job_embedding: Mapped[list[float] | None] = mapped_column(Vector(settings.EMBEDDING_DIM))
     # `students.embedding_stale_at` bilan bir xil maqsad (migratsiya 0013).
