@@ -146,6 +146,21 @@ async def programs(tg: int) -> list[dict]:
     return (await _request("GET", "/catalog/PROGRAM/options", headers=_svc_headers(tg))).json()
 
 
+async def registration_status(tg: int) -> dict:
+    """Anketa qayerda to'xtagan, tugaganmi va menyu ochiladimi (0022)."""
+    return (await _request("GET", "/registration/me", headers=_svc_headers(tg))).json()
+
+
+async def registration_answer(tg: int, step: str, value) -> dict:
+    """Bitta javobni DARHOL yozadi; javobda keyingi qadam."""
+    return (
+        await _request(
+            "PATCH", "/registration/me", headers=_svc_headers(tg),
+            json={"step": step, "value": value},
+        )
+    ).json()
+
+
 async def onboard(tg: int, payload: dict) -> dict:
     """Talaba profilini yaratadi (web'dagi bilan BIR XIL endpoint — reja §6)."""
     return (

@@ -48,7 +48,7 @@ _CEFR_MAX = max(CEFR_RANK.values())  # C2 = 6
 
 def composite_score(
     *,
-    gpa: float,
+    gpa: float | None,
     gpa_max: float,
     skills_coverage: float,
     semantic_score: float | None,
@@ -66,7 +66,9 @@ def composite_score(
     qolgan og'irliklar (GPA/skills/semantic) qayta normallashtiriladi — aks
     holda sertifikatsiz nomzod til talab qilmagan ish uchun ham jazolanadi.
     """
-    g = min(1.0, max(0.0, gpa / gpa_max)) if gpa_max else 0.0
+    # GPA NOMA'LUM (0022 dan ixtiyoriy) -> hadi 0, xuddi noma'lum til kabi:
+    # filtrdan chiqarilmaydi, lekin dalilsiz ball ham olmaydi.
+    g = min(1.0, max(0.0, gpa / gpa_max)) if gpa_max and gpa is not None else 0.0
     sk = min(1.0, max(0.0, skills_coverage))
     sem = 0.0 if semantic_score is None else min(1.0, max(0.0, semantic_score / 100.0))
     lang = min(1.0, cefr_rank / _CEFR_MAX) if cefr_rank else 0.0
@@ -111,7 +113,11 @@ async def _filter_candidates(db, job: Job, limit: int) -> list[Student]:
         )
         .where(
             Student.program_id == job.target_program_id,
-            Student.current_gpa >= job.min_gpa,
+            # GPA NOMA'LUM nomzod QOLADI (0022: GPA ixtiyoriy) — til bilan
+            # bir xil qoida. Ma'lum va PAST GPA chiqariladi.
+            or_(Student.current_gpa.is_(None), Student.current_gpa >= job.min_gpa),
+            # "Korxonaga ulashmang" degan talaba saralanmaydi (0022).
+            Student.share_with_employers.is_not(False),
         )
     )
     if job.min_language_level is not None:
@@ -130,7 +136,7 @@ async def _filter_candidates(db, job: Job, limit: int) -> list[Student]:
             Student.profile_embedding.cosine_distance(job.job_embedding).nulls_last()
         )
     else:
-        q = q.order_by(Student.current_gpa.desc())
+        q = q.order_by(Student.current_gpa.desc().nulls_last())
     q = q.limit(limit)
     return list((await db.execute(q)).scalars())
 
@@ -352,7 +358,7 @@ async def run_shortlist(
             explanation = match_explain.explain(job=job, student=student, amap=amap)
             cefr_rank = CEFR_RANK.get(student.language_level, 0) if student.language_level else 0
             score = composite_score(
-                gpa=float(student.current_gpa),
+                gpa=float(student.current_gpa) if student.current_gpa is not None else None,
                 gpa_max=settings.GPA_SCALE_MAX,
                 skills_coverage=match_explain.skills_coverage(explanation),
                 semantic_score=semantic,

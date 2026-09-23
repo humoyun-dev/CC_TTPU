@@ -61,16 +61,16 @@ export function ProfileForm({
           <Input
             type="number"
             step="0.01"
-            value={f.current_gpa}
-            onChange={(e) => onChange("current_gpa", Number(e.target.value))}
+            value={f.current_gpa ?? ""}
+            onChange={(e) => onChange("current_gpa", e.target.value === "" ? null : Number(e.target.value))}
           />
         </div>
         <div>
           <Label>{t("onboarding.gradYear")}</Label>
           <Input
             type="number"
-            value={f.graduation_year}
-            onChange={(e) => onChange("graduation_year", Number(e.target.value))}
+            value={f.graduation_year ?? ""}
+            onChange={(e) => onChange("graduation_year", e.target.value === "" ? null : Number(e.target.value))}
           />
         </div>
       </div>
@@ -135,8 +135,8 @@ export function emptyProfile(): OnboardingBody {
     first_name: "",
     last_name: "",
     program_id: "",
-    current_gpa: 3.0,
-    graduation_year: new Date().getFullYear() + 1,
+    current_gpa: null,
+    graduation_year: null,
     phone_number: "",
     bio: "",
     // Standart "ish izlayapti": platformaning maqsadi shu va talaba

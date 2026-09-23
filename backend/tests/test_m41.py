@@ -1,0 +1,435 @@
+"""Botda ro'yxatdan o'tish anketasi (migratsiya 0022) va AI yordamchi chegarasi.
+
+    docker compose run --rm api pytest -q tests/test_m41.py
+
+Egasi oqimi: ism -> familiya -> sana -> talaba ID -> telefon -> jins -> hudud
+-> yo'nalish -> ishlaysizmi? -> (tarmoqlar) -> tasdiq. Har javob bazada;
+tasdiq "yo'q" bo'lsa bandlik savolidan qaytadan; menyu faqat tasdiqlanganga.
+"""
+from __future__ import annotations
+
+import os
+import sys
+import uuid
+from datetime import date
+from pathlib import Path
+
+os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://ttpu:ttpu_secret@db:5432/ttpu_placement")
+os.environ.setdefault("JWT_SECRET_KEY", "test-secret-test-secret-test-secret-32")
+os.environ.setdefault("TELEGRAM_BOT_TOKEN", "test:token")
+os.environ.setdefault("GEMINI_API_KEY", "test")
+os.environ["ENVIRONMENT"] = "staging"
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import pytest  # noqa: E402
+from sqlalchemy import select, text  # noqa: E402
+
+from _helpers import program_id  # noqa: E402
+from app.core.config import settings  # noqa: E402
+from app.core.database import AsyncSessionLocal  # noqa: E402
+from app.models.placement import EmploymentRequest, EmploymentSurvey  # noqa: E402
+from app.models.registry import StudentRegistryEntry  # noqa: E402
+from app.models.student import Student  # noqa: E402
+from app.models.user import User  # noqa: E402
+from app.services import registration_service as rs  # noqa: E402
+
+_SHEET = "test_m41"
+
+
+@pytest.fixture(autouse=True)
+async def _dispose():
+    yield
+    from app.core.database import engine
+
+    await engine.dispose()
+
+
+async def _client():
+    import httpx
+
+    from main import app
+
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test/api/v1")
+
+
+def _h(tg: int) -> dict:
+    return {"Authorization": f"Bearer {settings.TELEGRAM_BOT_TOKEN}", "X-Telegram-Id": str(tg)}
+
+
+def _ids() -> tuple[int, str]:
+    return 5_400_000 + uuid.uuid4().int % 100_000, f"RF{uuid.uuid4().hex[:6].upper()}1"
+
+
+async def _purge(tg: int) -> None:
+    async with AsyncSessionLocal() as db:
+        sub = "SELECT id FROM students WHERE user_id IN (SELECT id FROM users WHERE telegram_id = :t)"
+        for q in (
+            f"DELETE FROM status_events WHERE entity_id IN (SELECT id FROM employment_requests WHERE student_id IN ({sub}))",
+            f"DELETE FROM employment_requests WHERE student_id IN ({sub})",
+            f"DELETE FROM employment_surveys WHERE student_id IN ({sub})",
+            f"DELETE FROM student_documents WHERE student_id IN ({sub})",
+            "DELETE FROM notification_outbox WHERE recipient_user_id IN (SELECT id FROM users WHERE telegram_id = :t)",
+            "DELETE FROM students WHERE user_id IN (SELECT id FROM users WHERE telegram_id = :t)",
+            "DELETE FROM audit_log WHERE target_id IN (SELECT id::text FROM users WHERE telegram_id = :t)",
+            "DELETE FROM users WHERE telegram_id = :t",
+        ):
+            await db.execute(text(q), {"t": tg})
+        await db.execute(text("DELETE FROM student_registry WHERE source_sheet = :x"), {"x": _SHEET})
+        await db.commit()
+
+
+async def _profile(c, tg: int, sid: str, *, first="Aziz", last="Karimov", born="15.03.2004") -> dict:
+    """Profil qismini bot kabi qadamma-qadam to'ldiradi."""
+    r = await c.post("/auth/bot/register", headers=_h(tg), json={"telegram_id": tg, "language": "UZ"})
+    assert r.status_code in (200, 201), r.text
+    async with AsyncSessionLocal() as db:
+        pid = str(await program_id(db))
+    st = None
+    for step, value in (
+        ("first_name", first), ("last_name", last), ("birth_date", born),
+        ("student_id_number", sid), ("phone", "90 123 45 67"), ("gender", "MALE"),
+        ("region_id", None), ("program_id", pid),
+    ):
+        r = await c.patch("/registration/me", headers=_h(tg), json={"step": step, "value": value})
+        assert r.status_code == 200, (step, r.text)
+        st = r.json()
+    return st
+
+
+# ── Toza funksiyalar ─────────────────────────────────────────────────────
+
+def test_next_step_follows_the_owner_flow() -> None:
+    a: dict = {}
+    order = []
+    for k in rs.PROFILE_STEPS:
+        order.append(rs.next_step(a))
+        a[k] = "x"
+    assert order == list(rs.PROFILE_STEPS)
+    assert rs.next_step(a) == "employment"
+
+    emp = {**a, "employment": "EMPLOYED"}
+    seen = []
+    while (s := rs.next_step(emp)) is not None:
+        seen.append(s)
+        emp[s] = True
+    assert seen == ["company", "position", "employment_proof", "suggestion", "confirm"]
+
+    help_ = {**a, "employment": "UNEMPLOYED"}
+    assert rs.next_step(help_) == "wants_help"
+    help_["wants_help"] = True
+    seen = []
+    while (s := rs.next_step(help_)) is not None:
+        seen.append(s)
+        help_[s] = True
+    assert seen == ["share_with_employers", "cv", "certificates", "suggestion", "confirm"]
+
+    # Yordam istamaydi — taklif va TAMOM (tasdiq so'ralmaydi).
+    no = {**a, "employment": "UNEMPLOYED", "wants_help": False}
+    assert rs.next_step(no) == "suggestion"
+    no["suggestion"] = None   # o'tkazib yuborilgan ham javob
+    assert rs.next_step(no) is None
+
+
+def test_birth_date_and_phone_normalisation() -> None:
+    today = date(2026, 9, 24)
+    assert rs.parse_birth_date("15.03.2004", today=today) == date(2004, 3, 15)
+    assert rs.parse_birth_date("5/3/2004", today=today) == date(2004, 3, 5)
+    assert rs.parse_birth_date("2004-03-15", today=today) == date(2004, 3, 15)
+    assert rs.parse_birth_date("31.02.2004", today=today) is None
+    assert rs.parse_birth_date("15.03.2020", today=today) is None, "6 yoshli talaba"
+    assert rs.parse_birth_date("Aziz", today=today) is None
+    assert rs.normalize_phone("90 123 45 67") == "+998901234567"
+    assert rs.normalize_phone("+998 (90) 123-45-67") == "+998901234567"
+    assert rs.normalize_phone("12345") is None
+
+
+def test_assistant_prompts_carry_scope_rules() -> None:
+    """Jonli sinovda model kod tuzatdi va qaysi model ekanini aytdi — chegara
+    ikkala rejimda ham, vakansiyaga moslangan suhbatda ham bo'lishi SHART."""
+    from app.ai_pipeline.prompts.assistant import (
+        CAREER_SYSTEM,
+        INTERVIEW_SYSTEM,
+        SCOPE_RULES,
+        interview_system,
+    )
+
+    for prompt in (
+        CAREER_SYSTEM, INTERVIEW_SYSTEM,
+        interview_system(job_title="Muhandis", requirements=["CAD"], program=None),
+    ):
+        assert SCOPE_RULES in prompt
+    assert "kod yozish" in SCOPE_RULES and "qaysi model" in SCOPE_RULES
+
+
+def test_language_certificate_result_is_validated() -> None:
+    from types import SimpleNamespace
+
+    from app.workers.verification_tasks import language_result
+
+    topik = SimpleNamespace(cefr_level="b2", language_code="KO", certificate_type="TOPIK", score_or_grade="Level 4")
+    assert language_result(topik) == ("B2", "ko")
+    # Model CEFR bermasa — eski yo'l (IELTS balidan), til kodi so'z bo'lsa None.
+    ielts = SimpleNamespace(cefr_level=None, language_code="English", certificate_type="IELTS", score_or_grade="7.0")
+    assert language_result(ielts) == ("C1", None)
+
+
+def test_foreign_language_level_does_not_satisfy_english_requirement() -> None:
+    """Koreys B2 `language_level` ga (vakansiyadagi ingliz talabi) YOZILMAYDI,
+    lekin tillar ro'yxatiga tasdiqlangan bo'lib tushadi."""
+    from app.models.enums import CEFRLevel
+    from app.workers.verification_tasks import _apply_side_effects, _Outcome
+
+    st = Student(first_name="A", last_name="B")
+    st.skills, st.languages = [], []
+    doc_id = uuid.uuid4()
+    _apply_side_effects(st, _Outcome(status=None, reason=None, extracted={}, cefr="B2", language_code="ko"),
+                        document_id=doc_id)
+    assert st.language_level is None
+    assert [(x.language_code, x.level, x.is_verified) for x in st.languages] == [("ko", CEFRLevel.B2, True)]
+    _apply_side_effects(st, _Outcome(status=None, reason=None, extracted={}, cefr="C1", language_code="en"),
+                        document_id=doc_id)
+    assert st.language_level == CEFRLevel.C1
+
+
+# ── To'liq oqim (API orqali, bot kabi) ───────────────────────────────────
+
+async def test_employed_branch_saves_each_step_and_finishes_with_a_survey() -> None:
+    tg, sid = _ids()
+    try:
+        async with await _client() as c:
+            st = await _profile(c, tg, sid)
+            assert st["step"] == "employment" and not st["completed"]
+            # Qolib ketdi -> qaytdi: server shu joydan davom ettiradi.
+            again = (await c.get("/registration/me", headers=_h(tg))).json()
+            assert again["step"] == "employment"
+            assert again["answers"]["phone"] == "+998901234567"
+            for step, value in (
+                ("employment", "EMPLOYED"), ("company", "Uzauto Motors"),
+                ("position", "Muhandis"), ("employment_proof", "done"),
+                ("suggestion", "Amaliyot ko'proq bo'lsin"),
+            ):
+                r = await c.patch("/registration/me", headers=_h(tg), json={"step": step, "value": value})
+                assert r.status_code == 200, (step, r.text)
+            assert r.json()["step"] == "confirm"
+            done = (await c.patch("/registration/me", headers=_h(tg),
+                                  json={"step": "confirm", "value": True})).json()
+            assert done["completed"] and done["step"] is None
+        async with AsyncSessionLocal() as db:
+            student = (await db.execute(select(Student).where(Student.student_id_number == sid))).scalar_one()
+            assert student.birth_date == date(2004, 3, 15) and student.gender.value == "MALE"
+            assert student.current_gpa is None, "GPA so'ralmaydi (egasi qarori)"
+            survey = (await db.execute(
+                select(EmploymentSurvey).where(EmploymentSurvey.student_id == student.id)
+            )).scalar_one()
+            assert (survey.status.value, survey.company_name, survey.position) == (
+                "EMPLOYED", "Uzauto Motors", "Muhandis")
+            assert survey.answers["suggestion"] == "Amaliyot ko'proq bo'lsin"
+            assert not (await db.execute(
+                select(EmploymentRequest).where(EmploymentRequest.student_id == student.id)
+            )).scalars().all(), "ishlayotganga yordam arizasi ochilmaydi"
+    finally:
+        await _purge(tg)
+
+
+async def test_confirm_no_restarts_from_employment_and_keeps_the_profile() -> None:
+    tg, sid = _ids()
+    try:
+        async with await _client() as c:
+            await _profile(c, tg, sid)
+            for step, value in (
+                ("employment", "UNEMPLOYED"), ("wants_help", True),
+                ("share_with_employers", True), ("cv", "done"), ("certificates", "done"),
+                ("suggestion", None),
+            ):
+                r = await c.patch("/registration/me", headers=_h(tg), json={"step": step, "value": value})
+                assert r.status_code == 200, (step, r.text)
+            st = (await c.patch("/registration/me", headers=_h(tg),
+                                json={"step": "confirm", "value": False})).json()
+            assert st["step"] == "employment" and not st["completed"]
+            assert "wants_help" not in st["answers"] and st["answers"]["first_name"] == "Aziz"
+    finally:
+        await _purge(tg)
+
+
+async def test_help_without_sharing_opens_a_request_but_keeps_student_off_lists() -> None:
+    """Yordam so'radi, ulashishga "yo'q" dedi: xodim navbatiga ariza tushadi,
+    lekin talaba nomzodlar ro'yxatiga qo'shilmaydi (egasi qarori)."""
+    from fastapi import HTTPException
+
+    from app.models.enums import DocStatus, DocType
+    from app.models.document import StudentDocument
+
+    tg, sid = _ids()
+    try:
+        async with await _client() as c:
+            await _profile(c, tg, sid)
+            for step, value in (("employment", "UNEMPLOYED"), ("wants_help", True),
+                                ("share_with_employers", False)):
+                assert (await c.patch("/registration/me", headers=_h(tg),
+                                      json={"step": step, "value": value})).status_code == 200
+            # Ikki sertifikat yuklangan — qadam javobi ularni o'zi oladi.
+            async with AsyncSessionLocal() as db:
+                student = (await db.execute(select(Student).where(Student.student_id_number == sid))).scalar_one()
+                for i in range(2):
+                    db.add(StudentDocument(student_id=student.id, doc_type=DocType.LANGUAGE_CERTIFICATE,
+                                           file_path=f"t/{i}", file_hash=f"{i:064d}", status=DocStatus.PENDING))
+                await db.commit()
+            for step, value in (("cv", "done"), ("certificates", "done"), ("suggestion", None)):
+                r = await c.patch("/registration/me", headers=_h(tg), json={"step": step, "value": value})
+                assert r.status_code == 200, r.text
+            assert len(r.json()["answers"]["certificates"]) == 2
+            assert r.json()["answers"]["cv"] is None
+            done = (await c.patch("/registration/me", headers=_h(tg),
+                                  json={"step": "confirm", "value": True})).json()
+            assert done["completed"]
+        async with AsyncSessionLocal() as db:
+            student = (await db.execute(select(Student).where(Student.student_id_number == sid))).scalar_one()
+            assert student.share_with_employers is False
+            req = (await db.execute(
+                select(EmploymentRequest).where(EmploymentRequest.student_id == student.id)
+            )).scalar_one()
+            assert (req.type.value, req.status.value) == ("JOB", "SUBMITTED")
+            survey = (await db.execute(
+                select(EmploymentSurvey).where(EmploymentSurvey.student_id == student.id)
+            )).scalar_one()
+            assert survey.status.value == "SEEKING"
+
+            from app.services import candidate_list_service
+
+            clist = type("L", (), {"status": None, "members": []})()
+            with pytest.raises(HTTPException) as exc:
+                await candidate_list_service.add_member(db, None, clist, student.id)
+            assert exc.value.status_code == 409
+    finally:
+        await _purge(tg)
+
+
+async def test_no_help_branch_finishes_without_confirmation() -> None:
+    tg, sid = _ids()
+    try:
+        async with await _client() as c:
+            await _profile(c, tg, sid)
+            for step, value in (("employment", "UNEMPLOYED"), ("wants_help", False)):
+                await c.patch("/registration/me", headers=_h(tg), json={"step": step, "value": value})
+            done = (await c.patch("/registration/me", headers=_h(tg),
+                                  json={"step": "suggestion", "value": "Kutubxona kechgacha ochiq bo'lsin"})).json()
+            assert done["completed"], "yordam istamagan talabaga tasdiq so'ralmaydi"
+        async with AsyncSessionLocal() as db:
+            student = (await db.execute(select(Student).where(Student.student_id_number == sid))).scalar_one()
+            survey = (await db.execute(
+                select(EmploymentSurvey).where(EmploymentSurvey.student_id == student.id)
+            )).scalar_one()
+            assert survey.status.value == "NOT_SEEKING", "alohida guruh"
+    finally:
+        await _purge(tg)
+
+
+async def test_invalid_answers_are_rejected_and_profile_is_locked_after_creation() -> None:
+    tg, sid = _ids()
+    tg2, _ = _ids()
+    try:
+        async with await _client() as c:
+            await c.post("/auth/bot/register", headers=_h(tg), json={"telegram_id": tg, "language": "UZ"})
+            bad = await c.patch("/registration/me", headers=_h(tg), json={"step": "first_name", "value": "Aziz1"})
+            assert bad.status_code == 422
+            jump = await c.patch("/registration/me", headers=_h(tg), json={"step": "program_id", "value": None})
+            assert jump.status_code == 409, "navbatdan tashqari qadam qabul qilindi"
+            await _profile(c, tg, sid)
+            locked = await c.patch("/registration/me", headers=_h(tg), json={"step": "first_name", "value": "Ali"})
+            assert locked.status_code == 409
+            # Boshqa hisob shu ID bilan — band.
+            await c.post("/auth/bot/register", headers=_h(tg2), json={"telegram_id": tg2, "language": "UZ"})
+            for step, value in (("first_name", "Ali"), ("last_name", "Valiyev")):
+                await c.patch("/registration/me", headers=_h(tg2), json={"step": step, "value": value})
+            date_bad = await c.patch("/registration/me", headers=_h(tg2),
+                                     json={"step": "birth_date", "value": "2004.15.03"})
+            assert date_bad.status_code == 422
+            await c.patch("/registration/me", headers=_h(tg2), json={"step": "birth_date", "value": "01.02.2003"})
+            taken = await c.patch("/registration/me", headers=_h(tg2),
+                                  json={"step": "student_id_number", "value": sid})
+            assert taken.status_code == 409 and "boshqa hisob" in taken.json()["detail"]
+    finally:
+        await _purge(tg)
+        await _purge(tg2)
+
+
+async def test_registry_check_uses_name_and_birth_date_and_staff_can_verify() -> None:
+    tg, sid = _ids()
+    tg2, sid2 = _ids()
+    try:
+        async with AsyncSessionLocal() as db:
+            for s in (sid, sid2):
+                db.add(StudentRegistryEntry(
+                    student_id_number=s, full_name="KARIMOV AZIZ VALI O'G'LI", birth_date=date(2004, 3, 15),
+                    source_sheet=_SHEET, source_file="m41.xlsx", import_batch=uuid.uuid4(),
+                ))
+            await db.commit()
+        async with await _client() as c:
+            ok = await _profile(c, tg, sid)
+            assert ok["registry"] == "ok" and ok["verified"]
+            # Begona ID: ism mos emas -> tasdiqlanmaydi, menyu yopiq.
+            bad = await _profile(c, tg2, sid2, first="Ali", last="Valiyev")
+            assert bad["registry"] == "name_mismatch" and not bad["verified"]
+
+        async with AsyncSessionLocal() as db:
+            student = (await db.execute(select(Student).where(Student.student_id_number == sid2))).scalar_one()
+            assert student.registry_matched_at is None
+            officer = (await db.execute(
+                select(User).where(User.role != "STUDENT").limit(1)
+            )).scalar_one()
+            await rs.staff_verify(db, student, actor=officer)
+            await db.commit()
+            assert student.registry_verified_by == officer.id
+            outbox = (await db.execute(text(
+                "SELECT template_key FROM notification_outbox WHERE recipient_user_id = :u"
+            ), {"u": student.user_id})).scalars().all()
+            assert "notify.registry_verified" in outbox
+        async with await _client() as c:
+            assert (await c.get("/registration/me", headers=_h(tg2))).json()["verified"]
+    finally:
+        await _purge(tg)
+        await _purge(tg2)
+
+
+async def test_menu_gate_blocks_unfinished_and_unverified_students() -> None:
+    """Menyu middleware'i: anketa chala -> "avval yakunlang"; tugagan, lekin
+    tasdiqlanmagan -> "tasdiqlang"; tasdiqlangan -> handler ishlaydi."""
+    from app.bot.middlewares import gate
+
+    calls, answers = [], []
+
+    class _State:
+        def __init__(self):
+            self.d = {}
+
+        async def get_data(self):
+            return self.d
+
+        async def update_data(self, **kw):
+            self.d.update(kw)
+
+    class _Msg:
+        async def answer(self, text, **kw):
+            answers.append(text)
+
+    async def handler(event, data):
+        calls.append(event)
+
+    user = type("U", (), {"id": 1})()
+    mw = gate.VerifiedOnly()
+    for st, expect_call in (
+        ({"completed": False, "verified": False}, False),
+        ({"completed": True, "verified": False}, False),
+        ({"completed": True, "verified": True}, True),
+    ):
+        async def fake(tg, _st=st):
+            return _st
+        gate.api.registration_status, orig = fake, gate.api.registration_status
+        try:
+            calls.clear()
+            await mw(handler, _Msg(), {"event_from_user": user, "state": _State()})
+        finally:
+            gate.api.registration_status = orig
+        assert bool(calls) is expect_call, st
+    assert any("/start" in a for a in answers) and any(settings.REGISTRY_VERIFY_OFFICE in a for a in answers)

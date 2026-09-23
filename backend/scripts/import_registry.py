@@ -14,9 +14,10 @@ ya'ni keyingi yil fayli boshqacha nomlanadi. Nomga bog'langan jadval har
 yil buzilardi. Mazmun bo'yicha topish esa chalg'ishi mumkin — shuning
 uchun quruq ish natijasi operatorga KO'RSATILADI.
 
-MAXFIYLIK: faylda pasport, JSHSHIR, telefon va tug'ilgan sana ham bor —
-ULAR IMPORT QILINMAYDI. "Bu odam talabami?" savoliga ular kerak emas
-(reja §13 ma'lumot minimizatsiyasi).
+MAXFIYLIK: faylda pasport, JSHSHIR va telefon ham bor — ULAR IMPORT
+QILINMAYDI. "Bu odam talabami?" savoliga ular kerak emas (reja §13 ma'lumot
+minimizatsiyasi). Tug'ilgan sana 0022 dan beri OLINADI: egasi tasdiqlashni
+ID + ism + sana bo'yicha qilishni talab qildi — sana aynan shu savolga kerak.
 """
 from __future__ import annotations
 
@@ -26,14 +27,16 @@ import collections
 import re
 import sys
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
-from sqlalchemy import insert, text, update
+from sqlalchemy import insert, select, text, update
 
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.models.registry import StudentRegistryEntry
+from app.models.student import Student
+from app.services import registry_service, student_service
 from app.services.registry_service import normalize_id, normalize_name
 
 # Talaba ID: harf prefiksi + raqam (`U14088`, `ADN17002`, `BMN17124`).
@@ -123,13 +126,44 @@ def _detect(rows: list[tuple]) -> dict[str, int | None]:
         (c for c in right if _fraction(cols[c], _is_year) >= 0.9),
         None,
     )
+    # Tug'ilgan sana — to'ldirilgan kataklarining 80%+ sana bo'lgan ustun.
+    # Faqat asosiy varaqda bor; topilmasa sana solishtirilmaydi.
+    raw_cols: dict[int, list] = {}
+    for r in rows:
+        for c, v in enumerate(r):
+            if v is not None and _cell(v):
+                raw_cols.setdefault(c, []).append(v)
+    birth = next(
+        (c for c in sorted(raw_cols) if c != id_col and _fraction(raw_cols[c], lambda x: _birth(x) is not None) >= 0.8),
+        None,
+    )
     return {
         "id": id_col,
+        "birth": birth,
         "name": names[0] if names else None,
         "group": group,
         "year": year,
         "program": program,
     }
+
+
+_DMY = re.compile(r"^(\d{1,2})[./-](\d{1,2})[./-]((?:19|20)\d\d)$")
+
+
+def _birth(value) -> date | None:
+    """Tug'ilgan sana: Excel sanasi yoki `KK.OO.YYYY` matni; 1950–2015 oralig'i."""
+    if isinstance(value, datetime):
+        value = value.date()
+    if isinstance(value, date):
+        return value if 1950 <= value.year <= 2015 else None
+    m = _DMY.match(_cell(value))
+    if not m:
+        return None
+    try:
+        parsed = date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+    except ValueError:
+        return None
+    return parsed if 1950 <= parsed.year <= 2015 else None
 
 
 def _is_year(value: str) -> bool:
@@ -183,6 +217,10 @@ def read_workbook(path: Path) -> tuple[list[dict], dict[str, dict]]:
                     "group_name": col("group")[:50] or None,
                     "course_year": int(float(col("year"))) if _is_year(col("year")) else None,
                     "program_hint": col("program")[:120] or None,
+                    "birth_date": (
+                        _birth(row[cmap["birth"]])
+                        if cmap.get("birth") is not None and cmap["birth"] < len(row) else None
+                    ),
                     "source_sheet": ws.title[:64],
                 }
                 out.append(entry)
@@ -230,21 +268,6 @@ def dedupe(entries: list[dict], report: dict[str, dict]) -> tuple[list[dict], li
 #
 # Teskari yo'nalish YO'Q: qatori nofaol bo'lgan talabadan tasdiqni OLMAYMIZ.
 # Bitirgan talaba yangi ro'yxatda bo'lmaydi, lekin u talaba bo'lgan.
-_BACKFILL = text(
-    """UPDATE students s
-          SET registry_entry_id = r.id, registry_matched_at = now()
-         FROM student_registry r
-        WHERE s.registry_matched_at IS NULL
-          AND r.is_active
-          AND upper(regexp_replace(s.student_id_number, '[^A-Za-z0-9]', '', 'g'))
-              = r.student_id_number
-          -- Bir nechta mos qator bo'lsa TEGMAYMIZ: qaysi biri ekani noma'lum
-          -- (`registry_service.lookup` bilan bir xil qoida).
-          AND (SELECT count(*) FROM student_registry d
-                WHERE d.is_active AND d.student_id_number = r.student_id_number) = 1"""
-)
-
-
 # Import PAYTIDA mos kelmagan talabalarga xabar. Kerak, chunki reestr bo'sh
 # bo'lganda ro'yxatdan o'tgan talabaga hech narsa aytilmagan (o'sha paytda
 # solishtiradigan narsa yo'q edi). Import bo'lgach u to'satdan ariza bera
@@ -273,6 +296,33 @@ _NOTIFY_UNMATCHED = text(
 )
 
 
+async def _backfill(db) -> int:
+    """Import OLDIN ro'yxatdan o'tgan talabalarni yangi reestr bilan solishtiradi.
+
+    `registry_service.lookup` ORQALI, SQL bilan emas: tasdiq ID + ism + sana
+    bo'yicha (0022), ism solishtirish esa tartibsiz so'z to'plami — SQL'da
+    qayta yozilsa ikki qoida vaqt o'tib bir-biridan uzoqlashardi.
+    """
+    students = (
+        await db.execute(
+            select(Student).where(
+                Student.registry_matched_at.is_(None), Student.archived_at.is_(None)
+            )
+        )
+    ).scalars().all()
+    matched = 0
+    for st in students:
+        m = await registry_service.lookup(
+            db, st.student_id_number,
+            first_name=st.first_name, last_name=st.last_name, birth_date=st.birth_date,
+        )
+        if m.verified:
+            student_service.apply_registry_match(st, m)
+            matched += 1
+    await db.flush()
+    return matched
+
+
 async def write(entries: list[dict], source_file: str) -> dict:
     """Snapshotni yozadi: eskisi NOFAOL bo'ladi, yangisi qo'shiladi.
 
@@ -292,7 +342,7 @@ async def write(entries: list[dict], source_file: str) -> dict:
             .values(is_active=False, updated_at=datetime.now(UTC))
         )
         await db.execute(insert(StudentRegistryEntry), rows)
-        matched = (await db.execute(_BACKFILL)).rowcount
+        matched = await _backfill(db)
         notified = (
             await db.execute(
                 _NOTIFY_UNMATCHED,

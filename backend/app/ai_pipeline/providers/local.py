@@ -35,7 +35,9 @@ _DOC_JSON = (
     'Faqat JSON qaytaring: {"certificate_type": str, "extracted_name": str|null, '
     '"serial_number": str|null, "score_or_grade": str|null, "issue_date": '
     '"YYYY-MM-DD"|null, "expiry_date": "YYYY-MM-DD"|null, "is_visually_tampered": '
-    'bool, "anomaly_reason": str|null, "confidence_score": 0..100}'
+    'bool, "anomaly_reason": str|null, "confidence_score": 0..100, '
+    '"language_code": str|null, "cefr_level": "A1".."C2"|null, '
+    '"organization": str|null, "position": str|null}'
 )
 _RESUME_JSON = (
     'Faqat JSON qaytaring: {"full_name": str|null, "emails": [str], "phones": [str], '

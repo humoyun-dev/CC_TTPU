@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core import audit
+from app.core.i18n import t
 from app.models.application import Application
 from app.models.company import Company
 from app.models.document import StudentDocument
@@ -207,6 +208,10 @@ async def add_member(
     # qaraydigan chekkasi. Tasdiqlanmagan talaba bu yerdan o'tmaydi (0017) —
     # xodim uni avval tasdiqlashi kerak.
     await registry_service.require_verified(db, student, detail_key="registry.readonly_staff")
+    if student.share_with_employers is False:
+        # Ro'yxatdan o'tishda "korxonaga ulashmang" degan (0022). Markaz unga
+        # maslahat bilan yordam beradi, lekin korxonaga taqdim etmaydi.
+        raise HTTPException(status_code=409, detail=t("regflow.no_share_staff"))
 
     for existing in clist.members:
         if existing.student_id == student_id and existing.removed_at is None:

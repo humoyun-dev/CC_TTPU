@@ -154,7 +154,7 @@ function Row({
           )}
         </div>
         <div className="text-xs text-muted-foreground">
-          {catalogLabel(row.program, i18n.language)} · GPA {row.current_gpa} ·{" "}
+          {catalogLabel(row.program, i18n.language)} · GPA {row.current_gpa ?? "—"} ·{" "}
           {row.language_level ?? "—"}
         </div>
         <div className="text-xs text-muted-foreground">

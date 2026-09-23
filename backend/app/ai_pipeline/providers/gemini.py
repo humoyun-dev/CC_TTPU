@@ -52,6 +52,10 @@ class _GDoc(BaseModel):
     is_visually_tampered: bool = False
     anomaly_reason: str | None = None
     confidence_score: float = Field(ge=0, le=100)
+    language_code: str | None = None
+    cefr_level: str | None = None
+    organization: str | None = None
+    position: str | None = None
 
 
 class _GResume(BaseModel):

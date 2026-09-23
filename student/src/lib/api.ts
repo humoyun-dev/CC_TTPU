@@ -354,8 +354,9 @@ export type OnboardingBody = {
   first_name: string;
   last_name: string;
   program_id: string;
-  current_gpa: number;
-  graduation_year: number;
+  // Ixtiyoriy (0022): botda so'ralmaydi, bo'sh bo'lsa saralash "ma'lumot yo'q" deydi.
+  current_gpa?: number | null;
+  graduation_year?: number | null;
   phone_number?: string | null;
   bio?: string | null;
   /**
@@ -407,8 +408,10 @@ export type Student = {
   phone_number: string | null;
   program_id: string;
   program?: CatalogRef | null;
-  current_gpa: number;
-  graduation_year: number;
+  current_gpa: number | null;
+  graduation_year: number | null;
+  birth_date?: string | null;
+  gender?: "MALE" | "FEMALE" | null;
   language_level: string | null;
   bio: string | null;
   skills: Skill[];

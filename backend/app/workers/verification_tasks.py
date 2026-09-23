@@ -12,7 +12,6 @@ from __future__ import annotations
 import json
 import logging
 import mimetypes
-import re
 from dataclasses import dataclass, field
 
 import httpx
@@ -28,28 +27,14 @@ from app.core.database import AsyncSessionLocal
 from app.core.i18n import t
 from app.models.enums import CEFR_RANK, CEFRLevel, DocStatus, DocType, SkillSource
 from app.models.document import StudentDocument
-from app.models.student import Student, StudentSkill
+from app.models.student import Student, StudentLanguage, StudentSkill
 from app.services import skill_catalog
 from app.services.lang_level import parse_cefr
+from app.services.registry_service import name_matches  # noqa: F401 — testlar vt.name_matches
 from app.services.skill_catalog import canonical, key
 from app.workers.celery_app import celery_app, run_async
 
 logger = logging.getLogger("ttpu.verify")
-
-_WORD_RE = re.compile(r"[^\W\d_]+", re.UNICODE)
-_APOSTROPHES = str.maketrans("", "", "'’ʼʻ`'-")  # o' g' G'ulomov -> gulomov
-
-
-def _tokens(text: str) -> set[str]:
-    return set(_WORD_RE.findall(text.translate(_APOSTROPHES).lower()))
-
-
-def name_matches(extracted_name: str | None, first_name: str, last_name: str) -> bool:
-    """Hujjatdagi ism profildagi F.I.Sh. ga mos keladimi (tartibdan qat'i nazar)."""
-    if not extracted_name:
-        return False
-    want = _tokens(first_name) | _tokens(last_name)
-    return len(want) >= 2 and want.issubset(_tokens(extracted_name))
 
 
 def _cv_criteria(res, ats: float | None) -> dict:
@@ -106,6 +91,7 @@ class _Outcome:
     new_skills: list[str] = field(default_factory=list)  # is_verified=False bilan qo'shiladi
     verified_skill: str | None = None                    # is_verified=True
     cefr: str | None = None                              # CEFRLevel.value
+    language_code: str | None = None                     # ISO 639-1 (0022)
 
 
 async def _analyze(doc: StudentDocument, student: Student, lang: str) -> _Outcome:
@@ -187,8 +173,7 @@ async def _analyze(doc: StudentDocument, student: Student, lang: str) -> _Outcom
             if doc.doc_type == DocType.ENGINEERING_CERTIFICATE and res.certificate_type:
                 out.verified_skill = res.certificate_type.strip()[:100]
             elif doc.doc_type == DocType.LANGUAGE_CERTIFICATE:
-                cefr = parse_cefr(res.certificate_type, res.score_or_grade)
-                out.cefr = cefr.value if cefr else None
+                out.cefr, out.language_code = language_result(res)
         return out
     except NotImplementedError:
         raise  # lokal provayder tayyor emas — Celery xatoni ko'rsatsin
@@ -203,6 +188,23 @@ async def _analyze(doc: StudentDocument, student: Student, lang: str) -> _Outcom
             DocStatus.NEEDS_REVIEW, t("verify.internal_error", lang),
             {"error": f"{type(exc).__name__}: {exc}"},
         )
+
+
+def language_result(res) -> tuple[str | None, str | None]:
+    """(CEFR, til kodi) — model javobidan, TEKSHIRILGAN holda.
+
+    Modelning `cefr_level` i faqat haqiqiy CEFR qiymati bo'lsa olinadi; aks
+    holda eski yo'l (IELTS/TOEFL/Duolingo balini o'zimiz o'tkazamiz). Til kodi
+    ikki harfli ISO bo'lishi shart — "English" kabi so'z kelsa `None`.
+    """
+    raw = (res.cefr_level or "").strip().upper()
+    if raw in {lvl.value for lvl in CEFRLevel}:
+        cefr = raw
+    else:
+        parsed = parse_cefr(res.certificate_type, res.score_or_grade)
+        cefr = parsed.value if parsed else None
+    code = (res.language_code or "").strip().lower()
+    return cefr, code if len(code) == 2 and code.isalpha() else None
 
 
 def _apply_side_effects(
@@ -238,8 +240,28 @@ def _apply_side_effects(
         cur.source_document_id = document_id
     if out.cefr:
         new_level = CEFRLevel(out.cefr)
-        if student.language_level is None or CEFR_RANK[new_level] > CEFR_RANK[student.language_level]:
+        if out.language_code:
+            _upsert_language(student, out.language_code, new_level, document_id)
+        # `language_level` — vakansiyadagi `min_language_level` bilan
+        # solishtiriladi, u esa INGLIZ tili (o'qish tili). Rus yoki koreys B2
+        # ingliz talabini qondirmasin: faqat `en` yoki til noma'lum (eski
+        # IELTS/TOEFL oqimi) yangilaydi.
+        if out.language_code in (None, "en") and (
+            student.language_level is None
+            or CEFR_RANK[new_level] > CEFR_RANK[student.language_level]
+        ):
             student.language_level = new_level
+
+
+def _upsert_language(student: Student, code: str, level: CEFRLevel, document_id) -> None:
+    """Tasdiqlangan til darajasi — til bo'yicha BITTA qator, eng yuqorisi qoladi."""
+    cur = next((x for x in student.languages if x.language_code == code), None)
+    if cur is None:
+        student.languages.append(StudentLanguage(
+            language_code=code, level=level, is_verified=True, source_document_id=document_id,
+        ))
+    elif not cur.is_verified or CEFR_RANK[level] > CEFR_RANK[cur.level]:
+        cur.level, cur.is_verified, cur.source_document_id = level, True, document_id
 
 
 async def run_verification(document_id: str) -> dict:
@@ -250,6 +272,7 @@ async def run_verification(document_id: str) -> dict:
                 .options(
                     selectinload(StudentDocument.student).selectinload(Student.user),
                     selectinload(StudentDocument.student).selectinload(Student.skills),
+                    selectinload(StudentDocument.student).selectinload(Student.languages),
                 )
                 .where(StudentDocument.id == document_id)
                 .with_for_update()  # bir vaqtda ikki worker bir hujjatni ishlamasin

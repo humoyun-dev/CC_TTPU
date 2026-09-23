@@ -142,7 +142,9 @@ async def generate_dossier(
                     "name": f"{a.student.first_name} {a.student.last_name}",
                     "student_id_number": a.student.student_id_number,
                     "program": a.student.program.name_uz,
-                    "current_gpa": float(a.student.current_gpa),
+                    "current_gpa": (
+                        float(a.student.current_gpa) if a.student.current_gpa is not None else None
+                    ),
                     "graduation_year": a.student.graduation_year,
                     "language_level": (
                         a.student.language_level.value if a.student.language_level else None

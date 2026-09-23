@@ -568,7 +568,7 @@ function MemberSearch({ list, onAdded }: { list: CandidateList; onAdded: () => v
             <Badge variant="warning">{t("lists.notInRegistry")}</Badge>
           )}
           <span className="text-muted-foreground">
-            {s.student_id_number} · {catalogLabel(s.program, i18n.language)} · GPA {s.current_gpa}
+            {s.student_id_number} · {catalogLabel(s.program, i18n.language)} · GPA {s.current_gpa ?? "—"}
             {s.language_level ? ` · ${s.language_level}` : ""}
           </span>
           {s.verified_skills.length > 0 && <Badge variant="success">{s.verified_skills.join(", ")}</Badge>}

@@ -102,7 +102,12 @@ class StudentDocument(UUIDMixin, TimestampMixin, Base):
         ikki xil shart bo'lsa, talaba tanlay oladigan, lekin korxona
         ocha olmaydigan hujjat paydo bo'lardi.
         """
-        return self.status is DocStatus.AI_VERIFIED and self.verified_by is not None
+        return (
+            self.status is DocStatus.AI_VERIFIED
+            and self.verified_by is not None
+            # Ish joyi hujjati markaz uchun (0022) — korxonaga ketmaydi.
+            and self.doc_type is not DocType.EMPLOYMENT_PROOF
+        )
 
     student: Mapped["Student"] = relationship(back_populates="documents")
     # `foreign_keys` SHART: 0019 dan keyin `users` ga ikki yo'l bor

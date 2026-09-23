@@ -71,12 +71,17 @@ def _profile_text(student: Student, program_name: str) -> str:
     )
     return (
         f"Yo'nalish: {program_name}. "
-        f"GPA: {student.current_gpa}. Bitiruv yili: {student.graduation_year}. "
+        # GPA/yil 0022 dan beri ixtiyoriy: "None" matni vektorga tushmasin.
+        f"GPA: {_or_dash(student.current_gpa)}. Bitiruv yili: {_or_dash(student.graduation_year)}. "
         f"Til darajasi: {student.language_level.value if student.language_level else '—'}. "
         f"Ko'nikmalar: {skills}. "
         + (f"Loyihalar: {projects}. " if projects else "")
         + f"{student.bio or ''}"
     ).strip()
+
+
+def _or_dash(value) -> str:
+    return "—" if value is None else str(value)
 
 
 async def _safe_embed(text: str) -> list[float] | None:
@@ -119,6 +124,42 @@ def _refresh_embedding(student: Student) -> None:
     daqiqaga ro'yxatdan tushib ketardi.
     """
     student.embedding_stale_at = datetime.now(UTC)
+
+
+refresh_embedding = _refresh_embedding  # ro'yxatdan o'tish anketasi uchun (0022)
+
+
+def apply_registry_match(student: Student, match: registry_service.RegistryMatch) -> None:
+    """Reestr natijasini profilga yozadi. Web onboarding ham, bot anketasi ham.
+
+    Kurs REESTRDAN olinadi, agar talaba aytmagan bo'lsa. Ismni ALMASHTIRMAYMIZ:
+    reestrda u bitta satr ("FAMILIYA ISM OTASINING ISMI") va uni ism/familiyaga
+    bo'lish taxmin bo'lardi — bir nechta so'zli familiyalarda xato beradi.
+    """
+    if match.verified and match.entry is not None:
+        student.registry_entry_id = match.entry.id
+        student.registry_matched_at = datetime.now(UTC)
+        if student.course_year is None and match.entry.course_year:
+            student.course_year = match.entry.course_year
+
+
+async def assign_login(db: AsyncSession, user: User, student_id_number: str) -> None:
+    """WEB'GA KIRISH NOMI = talaba ID (migratsiya 0017).
+
+    Xodimning `username` i bilan to'qnashsa TEGILMAYDI: begona hisobning
+    login nomini o'g'irlagandan ko'ra talabani pochta/Telegram bilan
+    qoldirgan ma'qul. Bu juda kam uchraydi va xodim ko'radi.
+    """
+    login_name = registry_service.normalize_id(student_id_number).lower()
+    taken = (
+        await db.execute(select(User.id).where(User.username == login_name))
+    ).scalar_one_or_none()
+    if user.username is None and taken is None:
+        user.username = login_name[:50]
+    elif taken is not None:
+        logger.warning(
+            "talaba ID login nomi band, tegilmadi: %s (talaba %s)", login_name, student_id_number,
+        )
 
 
 async def get_by_user(db: AsyncSession, user_id, *, required: bool = True) -> Student | None:
@@ -214,36 +255,14 @@ async def onboard(db: AsyncSession, user: User, payload: StudentOnboarding) -> S
     #
     # To'siq YO'Q: topilmagan talaba ham ro'yxatdan o'tadi. Uning o'rniga
     # pastda xabar navbatga qo'yiladi — "shaxsan kelib tasdiqlang".
-    match = await registry_service.lookup(db, payload.student_id_number)
-    if match.verified and match.entry is not None:
-        student.registry_entry_id = match.entry.id
-        student.registry_matched_at = datetime.now(UTC)
-        # Kurs REESTRDAN olinadi, agar talaba aytmagan bo'lsa. Ismni
-        # ALMASHTIRMAYMIZ: reestrda u bitta satr ("FAMILIYA ISM OTASINING
-        # ISMI") va uni ism/familiyaga bo'lish taxmin bo'lardi — bir
-        # nechta so'zli familiyalarda xato beradi.
-        if student.course_year is None and match.entry.course_year:
-            student.course_year = match.entry.course_year
+    match = await registry_service.lookup(
+        db, payload.student_id_number,
+        first_name=payload.first_name, last_name=payload.last_name,
+    )
+    apply_registry_match(student, match)
 
     db.add(student)
-    # WEB'GA KIRISH NOMI = talaba ID (migratsiya 0017). Shu yerda, chunki
-    # `student_id_number` aynan shu paytda tekshiriladi va u boshqa
-    # o'zgarmaydi (`StudentProfileUpdate` ga kirmaydi).
-    #
-    # Xodimning `username` i bilan to'qnashsa TEGILMAYDI: begona hisobning
-    # login nomini o'g'irlagandan ko'ra talabani pochta/Telegram bilan
-    # qoldirgan ma'qul. Bu juda kam uchraydi va xodim ko'radi.
-    login_name = registry_service.normalize_id(payload.student_id_number).lower()
-    taken = (
-        await db.execute(select(User.id).where(User.username == login_name))
-    ).scalar_one_or_none()
-    if user.username is None and taken is None:
-        user.username = login_name[:50]
-    elif taken is not None:
-        logger.warning(
-            "talaba ID login nomi band, tegilmadi: %s (talaba %s)",
-            login_name, payload.student_id_number,
-        )
+    await assign_login(db, user, payload.student_id_number)
     await db.flush()
 
     # Qaror K: so'rovnoma ro'yxatdan o'tish javoblaridan AVTOMATIK yaratiladi —
@@ -475,7 +494,7 @@ async def staff_search(
             )
         )
     stmt = (
-        stmt.order_by(Student.current_gpa.desc(), Student.last_name)
+        stmt.order_by(Student.current_gpa.desc().nulls_last(), Student.last_name)
         .limit(limit)
         .offset(offset)
     )

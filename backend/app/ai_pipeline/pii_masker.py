@@ -91,7 +91,7 @@ def mask_student_profile(student: dict, *, anon_token: str) -> dict:
         # ko'rinsin. Ilgari `None` jimgina `"department": null` bo'lib modelga
         # ketib, nomzod yo'nalish kontekstisiz baholanardi.
         "program": student["program"],
-        "current_gpa": float(student["current_gpa"]),
+        "current_gpa": float(student["current_gpa"]) if student["current_gpa"] is not None else None,
         "graduation_year": student["graduation_year"],
         "verified_skills": list(student.get("skills", [])),
         "claimed_skills": list(student.get("claimed_skills", [])),

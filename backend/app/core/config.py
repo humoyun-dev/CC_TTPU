@@ -203,7 +203,7 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-2.5-flash"  # asosiy — barcha vazifalar (multimodal + matn)
     # 503 UNAVAILABLE / 429 RESOURCE_EXHAUSTED / tarmoq uzilishida 1 marta qayta urinish:
-    GEMINI_FALLBACK_MODEL: str = "gemini-2.5-flash-lite"  # matnli metodlar zaxirasi
+    GEMINI_FALLBACK_MODEL: str = "gemini-3.5-flash-lite"  # matnli metodlar zaxirasi
     GEMINI_VISION_FALLBACK_MODEL: str = "gemini-2.5-pro"  # multimodal (hujjat) — boshqa klaster
     GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
 

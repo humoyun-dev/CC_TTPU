@@ -251,5 +251,6 @@
   "career.highlight": "CV'da ko'proq ta'kidlang",
   "career.learn": "O'rganish kerak (CV'ga hali yozmang)",
   "career.aiUnavailable": "AI tavsiyasi hozir mavjud emas — birozdan so'ng qayta urinib ko'ring.",
-  "career.fit": "Tanlangan vakansiyaga moslik"
+  "career.fit": "Tanlangan vakansiyaga moslik",
+  "doctype.EMPLOYMENT_PROOF": "Ish joyi hujjati"
 }

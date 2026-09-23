@@ -95,6 +95,12 @@ def test_picker_keeps_fitting_with_many_documents() -> None:
         "lg:n:{link_token}",
         # 5-bosqich: vakansiyaga tayyorgarlik tugmasi.
         "prep:{uuid}",
+        # 0022 anketa: qadam nomi tugmada (eski «Ha» boshqa savolga ketmasin).
+        # Eng uzuni — katalog UUID'li qadam.
+        "rf:v:program_id:{uuid}",
+        "rf:v:region_id:{uuid}",
+        "rf:b:share_with_employers:1",
+        "rf:s:employment_proof",
     ],
 )
 def test_dynamic_callback_templates_fit_the_limit(template: str) -> None:
@@ -128,7 +134,7 @@ def test_no_new_dynamic_callback_escapes_the_guard() -> None:
     known = {
         "apply:", "prep:", "cons:y:", "cons:n:", "cdoc:", "cdok:", "crev:",
         "reg:prog:", "req:region:", "fu:y:", "fu:n:",
-        "rg:y:", "rg:n:", "lg:y:", "lg:n:",
+        "rg:y:", "rg:n:", "lg:y:", "lg:n:", "rf:v:", "rf:b:", "rf:s:",
         # Qiymatlari QISQA va QOTIRILGAN (enum/til kodi/qadam nomi) —
         # ular o'sib ketmaydi.
         "ut:", "lang:", "reg:lang:", "reg:emp:", "req:mode:", "req:type:",

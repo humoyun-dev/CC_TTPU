@@ -366,8 +366,6 @@ def test_onboarding_required_fields_are_known() -> None:
         "first_name",
         "last_name",
         "program_id",
-        "current_gpa",
-        "graduation_year",
         "employment_status",
     }, (
         f"majburiy maydonlar o'zgardi: {sorted(required)} — "

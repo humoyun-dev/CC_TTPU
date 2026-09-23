@@ -25,7 +25,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.config import settings
 from app.models.base import Base, CreatedAtMixin, TimestampMixin, UUIDMixin, pg_enum
-from app.models.enums import CEFRLevel, DataSource, DepartmentType, WorkMode
+from app.models.enums import CEFRLevel, DataSource, DepartmentType, Gender, WorkMode
 
 if TYPE_CHECKING:
     from app.models.application import Application
@@ -57,6 +57,9 @@ class Student(UUIDMixin, TimestampMixin, Base):
     first_name: Mapped[str] = mapped_column(String(100), nullable=False)
     last_name: Mapped[str] = mapped_column(String(100), nullable=False)
     phone_number: Mapped[str | None] = mapped_column(String(20))
+    # 0022: ro'yxatdan o'tish anketasi. Sana reestr bilan solishtiriladi.
+    birth_date: Mapped[date | None] = mapped_column(Date)
+    gender: Mapped[Gender | None] = mapped_column(pg_enum(Gender, "gender_enum"))
 
     # MUZLATILGAN SNAPSHOT (0006). Hech kim YOZMAYDI va hech qaysi filtr
     # O'QIMAYDI — u faqat 0006 dan oldingi qatorlarda enum aynan nima deganini
@@ -70,8 +73,11 @@ class Student(UUIDMixin, TimestampMixin, Base):
         ForeignKey("catalog_items.id", ondelete="RESTRICT"),
         nullable=False,
     )
-    current_gpa: Mapped[float] = mapped_column(Numeric(4, 2), nullable=False)
-    graduation_year: Mapped[int] = mapped_column(Integer, nullable=False)
+    # IXTIYORIY (0022): botda so'ralmaydi. NULL = "ma'lumot yo'q" — saralash
+    # uni filtrdan CHIQARMAYDI va izohda UNKNOWN deb ko'rsatadi (qaror M
+    # bekor qilindi: ilgari NULL talabani har ro'yxatdan jimgina chiqarardi).
+    current_gpa: Mapped[float | None] = mapped_column(Numeric(4, 2))
+    graduation_year: Mapped[int | None] = mapped_column(Integer)
     # 1-4 = o'qiyotgan kurs, 5 = bitirgan. `graduation_year` dan aniq hisoblanmaydi
     # (akademik ta'til, ko'chirish), shuning uchun alohida so'raladi.
     course_year: Mapped[int | None] = mapped_column(SmallInteger)
@@ -131,6 +137,15 @@ class Student(UUIDMixin, TimestampMixin, Base):
     registry_entry_id: Mapped[uuid.UUID | None] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("student_registry.id", ondelete="SET NULL")
     )
+    # Reestrda topilmagan talabani markazda QO'LDA tasdiqlagan xodim (0022).
+    # NULL + `registry_matched_at` to'la = reestr avtomatik tasdiqladi.
+    registry_verified_by: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    # Korxonaga ma'lumot ulashishga roziligi (0022, ro'yxatdan o'tish anketasi).
+    # FALSE = markaz yordam beradi, lekin nomzodlar ro'yxatiga TUSHMAYDI.
+    # NULL = so'ralmagan (eski talaba) — nomzodlik rozilig'i hal qiladi.
+    share_with_employers: Mapped[bool | None] = mapped_column()
 
     # `foreign_keys` MAJBURIY: `students` dan `users` ga ikki yo'l bor
     # (`user_id` — egasi, `verified_by` — tasdiqlagan xodim).

@@ -1,0 +1,476 @@
+"""Ro'yxatdan o'tish anketasi (migratsiya 0022) — loyiha egasining oqimi.
+
+    ism -> familiya -> tug'ilgan sana -> talaba ID (reestr tekshiruvi) ->
+    telefon -> jins -> hudud -> yo'nalish  [PROFIL shu yerda yaratiladi]
+    -> bandlik: ishlaydi | ishlamaydi
+       ishlaydi:   qayerda -> lavozim -> tasdiqlovchi hujjat? -> taklif? -> tasdiq
+       ishlamaydi: yordam kerakmi?
+                     yo'q -> taklif? -> TUGADI ("yordam istamaydi" guruhi)
+                     ha   -> korxonaga ulashish? -> CV? -> til sertifikatlari?
+                             -> taklif? -> tasdiq
+       tasdiq "yo'q" -> bandlik savolidan qaytadan (profil saqlanadi)
+
+QADAM TARTIBI SHU YERDA, botda emas: bot `next_step` ni so'raydi va javobni
+yuboradi, xodim esa admin panelda xuddi shu `save_answer` orqali to'ldiradi.
+Tartib ikki joyda bo'lsa, bot bilan admin bir-biridan uzoqlashib ketardi.
+
+Har javob DARHOL bazaga yoziladi (egasi: "qaysidir qismda qolib ketgan bo'lsa
+ham davom etishi va biz aloqaga chiqib to'ldirib qo'ya olishimiz uchun").
+Kalit BOR = savol javoblangan, qiymat `None` = o'tkazib yuborilgan.
+
+Profil (Student qatori) yo'nalishdan keyin yaratiladi: CV va sertifikat
+yuklash talaba qatoriga bog'lanadi, u esa yo'nalishsiz yaratilmaydi.
+"""
+from __future__ import annotations
+
+import logging
+import re
+import uuid
+from datetime import UTC, date, datetime
+from typing import Any
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core import audit
+from app.core.i18n import t
+from app.models.catalog import CatalogItem
+from app.models.document import StudentDocument
+from app.models.enums import (
+    CatalogItemType,
+    DocType,
+    EmploymentStatus,
+    Gender,
+    NotificationChannel,
+    RequestStatus,
+    RequestType,
+    SurveySource,
+)
+from app.models.placement import EmploymentRequest
+from app.models.registration import RegistrationDraft
+from app.models.student import Student
+from app.models.user import User
+from app.schemas.survey import SurveyIn
+from app.services import outbox_service, registry_service, student_service, survey_service
+
+logger = logging.getLogger("ttpu.registration")
+
+PROFILE_STEPS = (
+    "first_name", "last_name", "birth_date", "student_id_number",
+    "phone", "gender", "region_id", "program_id",
+)
+_EMPLOYED_STEPS = ("company", "position", "employment_proof", "suggestion", "confirm")
+_HELP_STEPS = ("share_with_employers", "cv", "certificates", "suggestion", "confirm")
+_NO_HELP_STEPS = ("suggestion",)
+APPLICATION_KEYS = frozenset(
+    {"employment", "wants_help", *_EMPLOYED_STEPS, *_HELP_STEPS}
+)
+# O'tkazib yuborish mumkin bo'lgan qadamlar. Hudud — faqat katalog bo'sh
+# bo'lganda (bot tanlov ko'rsata olmaydi); boshqa holda bot so'raydi.
+SKIPPABLE = frozenset({"employment_proof", "cv", "certificates", "suggestion", "region_id"})
+_FILE_STEPS = {
+    "employment_proof": DocType.EMPLOYMENT_PROOF,
+    "cv": DocType.RESUME_CV,
+    "certificates": DocType.LANGUAGE_CERTIFICATE,
+}
+_BOOL_STEPS = frozenset({"wants_help", "share_with_employers", "confirm"})
+ALL_STEPS = (*PROFILE_STEPS, "employment", "wants_help", *dict.fromkeys(_EMPLOYED_STEPS + _HELP_STEPS))
+
+
+def next_step(answers: dict[str, Any]) -> str | None:
+    """Keyingi so'raladigan qadam; `None` = anketa tugadi."""
+    for key in PROFILE_STEPS:
+        if key not in answers:
+            return key
+    if "employment" not in answers:
+        return "employment"
+    if answers["employment"] == "EMPLOYED":
+        seq = _EMPLOYED_STEPS
+    else:
+        if "wants_help" not in answers:
+            return "wants_help"
+        seq = _HELP_STEPS if answers["wants_help"] else _NO_HELP_STEPS
+    return next((k for k in seq if k not in answers), None)
+
+
+# ── Qiymatlarni tekshirish ─────────────────────────────────────────────
+
+_DATE_RE = re.compile(r"^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$")
+
+
+def _bad(lang: str, key: str) -> HTTPException:
+    return HTTPException(status_code=422, detail=t(f"regflow.invalid.{key}", lang))
+
+
+def _clean_name(value: Any, lang: str, key: str) -> str:
+    text = re.sub(r"\s+", " ", str(value or "")).strip()
+    letters = sum(ch.isalpha() for ch in text)
+    if not 2 <= len(text) <= 100 or letters < 2 or any(ch.isdigit() for ch in text):
+        raise _bad(lang, key)
+    return text
+
+
+def parse_birth_date(value: Any, *, today: date | None = None) -> date | None:
+    """`KK.OO.YYYY` (bot) yoki ISO `YYYY-MM-DD` (admin). Yosh 15–70."""
+    raw = str(value or "").strip()
+    try:
+        m = _DATE_RE.match(raw)
+        parsed = (
+            date(int(m.group(3)), int(m.group(2)), int(m.group(1))) if m else date.fromisoformat(raw)
+        )
+    except ValueError:
+        return None
+    today = today or datetime.now(UTC).date()
+    age = today.year - parsed.year - ((today.month, today.day) < (parsed.month, parsed.day))
+    return parsed if 15 <= age <= 70 else None
+
+
+def normalize_phone(value: Any) -> str | None:
+    """Raqamlar -> `+998XXXXXXXXX`. 9 xonali mahalliy raqamga 998 qo'shiladi."""
+    digits = re.sub(r"\D", "", str(value or ""))
+    if len(digits) == 9:
+        digits = "998" + digits
+    return f"+{digits}" if 11 <= len(digits) <= 15 else None
+
+
+async def _catalog_ok(db: AsyncSession, raw: Any, kind: CatalogItemType) -> uuid.UUID | None:
+    try:
+        item_id = uuid.UUID(str(raw))
+    except ValueError:
+        return None
+    found = (
+        await db.execute(
+            select(CatalogItem.id).where(
+                CatalogItem.id == item_id, CatalogItem.type == kind, CatalogItem.is_active.is_(True)
+            )
+        )
+    ).scalar_one_or_none()
+    return found
+
+
+async def _doc_ids(db: AsyncSession, student_id: uuid.UUID, doc_type: DocType) -> list[str]:
+    rows = (
+        await db.execute(
+            select(StudentDocument.id)
+            .where(StudentDocument.student_id == student_id, StudentDocument.doc_type == doc_type)
+            .order_by(StudentDocument.created_at)
+        )
+    ).scalars()
+    return [str(x) for x in rows]
+
+
+async def _validate(
+    db: AsyncSession, user: User, draft: RegistrationDraft, step: str, value: Any, lang: str
+) -> Any:
+    """Qadam qiymatini tekshiradi va SAQLANADIGAN shaklga keltiradi."""
+    if value is None and step in SKIPPABLE and step not in _FILE_STEPS:
+        return None
+    if step in ("first_name", "last_name"):
+        return _clean_name(value, lang, step)
+    if step == "birth_date":
+        parsed = parse_birth_date(value)
+        if parsed is None:
+            raise _bad(lang, step)
+        return parsed.isoformat()
+    if step == "student_id_number":
+        sid = str(value or "").strip()
+        if not registry_service.is_valid_student_id(sid):
+            raise _bad(lang, step)
+        taken = (
+            await db.execute(
+                select(Student.user_id).where(Student.student_id_number == sid)
+            )
+        ).scalar_one_or_none()
+        if taken is not None and taken != user.id:
+            raise HTTPException(status_code=409, detail=t("regflow.student_id_taken", lang))
+        return sid
+    if step == "phone":
+        phone = normalize_phone(value)
+        if phone is None:
+            raise _bad(lang, step)
+        return phone
+    if step == "gender":
+        if value not in {g.value for g in Gender}:
+            raise _bad(lang, step)
+        return value
+    if step in ("region_id", "program_id"):
+        kind = CatalogItemType.REGION if step == "region_id" else CatalogItemType.PROGRAM
+        item_id = await _catalog_ok(db, value, kind)
+        if item_id is None:
+            raise _bad(lang, step)
+        return str(item_id)
+    if step == "employment":
+        if value not in ("EMPLOYED", "UNEMPLOYED"):
+            raise _bad(lang, step)
+        return value
+    if step in _BOOL_STEPS:
+        if not isinstance(value, bool):
+            raise _bad(lang, "yes_no")
+        return value
+    if step in ("company", "position"):
+        text = re.sub(r"\s+", " ", str(value or "")).strip()
+        if not 2 <= len(text) <= 255:
+            raise _bad(lang, step)
+        return text
+    if step == "suggestion":
+        text = str(value).strip()
+        return text[:2000] or None
+    if step in _FILE_STEPS:
+        # Mijoz yuborgan qiymat E'TIBORSIZ: fayl yuklanganda u allaqachon
+        # `student_documents` da. Javob — talabaning SHU turdagi hujjatlari
+        # ro'yxati. Bot restart bo'lib FSM'dagi ro'yxat yo'qolsa ham to'g'ri.
+        student = await student_service.get_by_user(db, user.id)
+        ids = await _doc_ids(db, student.id, _FILE_STEPS[step])
+        if step == "certificates":
+            return ids
+        return ids[-1] if ids else None
+    raise HTTPException(status_code=422, detail=t("regflow.unknown_step", lang))
+
+
+# ── Qoralama ───────────────────────────────────────────────────────────
+
+async def get_draft(
+    db: AsyncSession, user_id: uuid.UUID, *, create: bool = False, lock: bool = False
+) -> RegistrationDraft | None:
+    draft = await db.get(RegistrationDraft, user_id, with_for_update=lock)
+    if draft is None and create:
+        draft = RegistrationDraft(user_id=user_id, answers={}, step=PROFILE_STEPS[0])
+        db.add(draft)
+        await db.flush()
+    return draft
+
+
+async def is_verified(db: AsyncSession, student: Student | None) -> bool:
+    """Menyu ochiladimi. Reestr BO'SH bo'lsa hamma o'tadi — `require_verified`
+    bilan bir xil qoida (bo'sh reestr = hali yuklanmagan, "hech kim" emas)."""
+    if student is None:
+        return False
+    return student.registry_matched_at is not None or not await registry_service.has_data(db)
+
+
+async def status(db: AsyncSession, user: User) -> dict[str, Any]:
+    """Bot `/start` da so'raydi: qayerdan davom etish va menyu ochiladimi."""
+    student = await student_service.get_by_user(db, user.id, required=False)
+    draft = await get_draft(db, user.id)
+    if draft is None and student is not None:
+        # 0022 dan oldin eski oqimda ro'yxatdan o'tgan — anketa talab qilinmaydi.
+        completed, step, answers = True, None, {}
+    else:
+        if draft is None:
+            draft = await get_draft(db, user.id, create=True)
+        completed, step, answers = draft.completed_at is not None, draft.step, draft.answers
+    return {
+        "step": step,
+        "completed": completed,
+        "answers": answers,
+        "verified": await is_verified(db, student),
+        "registry": answers.get("registry_check"),
+    }
+
+
+async def _registry_check(db: AsyncSession, answers: dict[str, Any]) -> registry_service.RegistryMatch:
+    return await registry_service.lookup(
+        db,
+        answers.get("student_id_number"),
+        first_name=answers.get("first_name"),
+        last_name=answers.get("last_name"),
+        birth_date=date.fromisoformat(answers["birth_date"]) if answers.get("birth_date") else None,
+    )
+
+
+async def save_answer(
+    db: AsyncSession,
+    user: User,
+    step: str,
+    value: Any,
+    *,
+    actor: User | None = None,
+) -> dict[str, Any]:
+    """Bitta javobni yozadi. `actor` — xodim to'ldirsa (admin panel)."""
+    lang = user.language.value
+    await get_draft(db, user.id, create=True)
+    # QULF: tugma ikki marta bosilsa ikki parallel so'rov ikkita profil
+    # yaratishga urinardi (`students.user_id` UNIQUE -> 500). Talaba bo'yicha
+    # navbat — qator qulfi.
+    draft = await get_draft(db, user.id, lock=True)
+    if draft.completed_at is not None:
+        raise HTTPException(status_code=409, detail=t("regflow.already_done", lang))
+    if step not in ALL_STEPS:
+        raise HTTPException(status_code=422, detail=t("regflow.unknown_step", lang))
+    answers = dict(draft.answers)
+    if step != next_step(answers) and step not in answers:
+        # Oldinga sakrash yo'q: yo'nalish ismdan oldin kelsa profil qismsiz
+        # qolardi. Javoblangan qadamni QAYTA javoblash mumkin (tuzatish).
+        raise HTTPException(status_code=409, detail=t("regflow.wrong_step", lang))
+    student = await student_service.get_by_user(db, user.id, required=False)
+    if step in PROFILE_STEPS and student is not None and step != "program_id":
+        # Profil yaratilgan — ism/ID o'zgartirish profil orqali (xodim), anketa emas.
+        raise HTTPException(status_code=409, detail=t("regflow.profile_locked", lang))
+    if step in APPLICATION_KEYS and student is None:
+        raise HTTPException(status_code=409, detail=t("regflow.profile_first", lang))
+
+    stored = await _validate(db, user, draft, step, value, lang)
+
+    if step == "confirm" and stored is False:
+        # "Yo'q" — bandlik savolidan qaytadan (egasi: "12 bandga"). Profil qoladi.
+        answers = {k: v for k, v in answers.items() if k not in APPLICATION_KEYS}
+    else:
+        if step == "employment" and answers.get("employment") != stored:
+            answers = {k: v for k, v in answers.items() if k not in APPLICATION_KEYS}
+        if step == "wants_help" and answers.get("wants_help") != stored:
+            answers = {k: v for k, v in answers.items() if k in PROFILE_STEPS or k in ("employment", "registry_check")}
+        answers[step] = stored
+
+    registry = None
+    if step in ("student_id_number", "first_name", "last_name", "birth_date") and answers.get("student_id_number"):
+        match = await _registry_check(db, answers)
+        registry = "empty" if not await registry_service.has_data(db) else match.reason
+        answers["registry_check"] = registry
+
+    if step == "program_id" and student is None:
+        student = await _create_student(db, user, answers)
+    elif step == "program_id":
+        student.program_id = uuid.UUID(stored)
+
+    draft.answers = answers
+    draft.step = next_step(answers)
+    if actor is not None:
+        audit.record(
+            db, action="registration.staff_answer", actor=actor,
+            target_type="user", target_id=user.id, meta={"step": step},
+        )
+    completed = False
+    if draft.step is None:
+        await _complete(db, user, student, draft)
+        completed = True
+    await db.flush()
+    return {
+        "step": draft.step,
+        "completed": completed,
+        "answers": answers,
+        "verified": await is_verified(db, student),
+        "registry": registry or answers.get("registry_check"),
+    }
+
+
+async def _create_student(db: AsyncSession, user: User, a: dict[str, Any]) -> Student:
+    """Profil qatori — yo'nalish tanlanganda. Reestr tekshiruvi SHU YERDA ham
+    (ism yoki sana xodim tomonidan keyin to'g'rilangan bo'lishi mumkin)."""
+    dup = (
+        await db.execute(select(Student.id).where(Student.student_id_number == a["student_id_number"]))
+    ).scalar_one_or_none()
+    if dup is not None:
+        raise HTTPException(status_code=409, detail=t("regflow.student_id_taken", user.language.value))
+    student = Student(
+        user_id=user.id,
+        student_id_number=a["student_id_number"],
+        first_name=a["first_name"],
+        last_name=a["last_name"],
+        birth_date=date.fromisoformat(a["birth_date"]),
+        phone_number=a["phone"],
+        gender=Gender(a["gender"]),
+        region_id=uuid.UUID(a["region_id"]) if a.get("region_id") else None,
+        program_id=uuid.UUID(a["program_id"]),
+    )
+    student.skills = []
+    student_service.apply_registry_match(student, await _registry_check(db, a))
+    db.add(student)
+    await student_service.assign_login(db, user, student.student_id_number)
+    await db.flush()
+    student_service.refresh_embedding(student)
+    return await student_service.get_by_user(db, user.id)
+
+
+async def _complete(
+    db: AsyncSession, user: User, student: Student, draft: RegistrationDraft
+) -> None:
+    """Ariza yuborildi: so'rovnoma qatori + (yordam so'raganga) bandlik arizasi."""
+    a = draft.answers
+    extra = {"suggestion": a.get("suggestion")}
+    if a["employment"] == "EMPLOYED":
+        survey = SurveyIn(
+            status=EmploymentStatus.EMPLOYED, company_name=a["company"], position=a["position"],
+            answers={**extra, "proof_document_id": a.get("employment_proof")},
+        )
+    elif not a["wants_help"]:
+        # "Yordam istamaydi" — alohida guruh (egasi: "ular alohida ajratiladi").
+        survey = SurveyIn(status=EmploymentStatus.NOT_SEEKING, answers={**extra, "wants_help": False})
+    else:
+        survey = SurveyIn(
+            status=EmploymentStatus.SEEKING,
+            answers={
+                **extra, "wants_help": True,
+                "share_with_employers": a["share_with_employers"],
+                "cv_document_id": a.get("cv"), "certificate_ids": a.get("certificates") or [],
+            },
+        )
+        student.share_with_employers = a["share_with_employers"]
+        await _open_help_request(db, user, student)
+    survey.idempotency_key = f"{student.id}:reg"
+    await survey_service.record(db, student.id, survey, source=SurveySource.REGISTRATION)
+    draft.completed_at = datetime.now(UTC)
+    draft.step = None
+
+
+async def _open_help_request(db: AsyncSession, user: User, student: Student) -> None:
+    """"Ish topishda yordam bering" — xodim navbatiga tushadigan ariza.
+
+    `request_service.submit` ORQALI EMAS: u tasdiqlanmagan talabani to'sadi
+    (0017) va "qiziqishlar" maydonini talab qiladi. Bu yerda ariza faqat
+    XODIMGA boradi, korxonaga emas — korxonaga yo'l (nomzodlar ro'yxati)
+    baribir tasdiq talab qiladi. Tasdiqlanmagan talabani yo'qotgandan ko'ra
+    xodim uni ko'rib, markazga chaqirgani yaxshi.
+    """
+    key = f"{student.id}:{RequestType.JOB.value}"
+    exists = (
+        await db.execute(select(EmploymentRequest.id).where(EmploymentRequest.idempotency_key == key))
+    ).scalar_one_or_none()
+    if exists is not None:
+        return
+    request = EmploymentRequest(
+        student_id=student.id, type=RequestType.JOB, status=RequestStatus.SUBMITTED,
+        draft_data={"source": "registration"}, created_by=user.id,
+        submitted_at=datetime.now(UTC), idempotency_key=key,
+    )
+    db.add(request)
+    await db.flush()
+    audit.status_event(
+        db, entity_type="employment_request", entity_id=request.id,
+        old_status=None, new_status=RequestStatus.SUBMITTED.value, source="bot", actor=user,
+    )
+
+
+# ── Xodim ──────────────────────────────────────────────────────────────
+
+async def list_open(db: AsyncSession, *, limit: int, offset: int) -> list[tuple[RegistrationDraft, User]]:
+    rows = await db.execute(
+        select(RegistrationDraft, User)
+        .join(User, User.id == RegistrationDraft.user_id)
+        .where(RegistrationDraft.completed_at.is_(None))
+        .order_by(RegistrationDraft.updated_at.desc())
+        .limit(limit).offset(offset)
+    )
+    return list(rows.tuples())
+
+
+async def staff_verify(db: AsyncSession, student: Student, *, actor: User) -> Student:
+    """Reestrda topilmagan talabani markazda QO'LDA tasdiqlash (egasi: "reestr
+    va xodimga qaraladi"). Talabaga botda xabar ketadi — menyu ochiladi."""
+    if student.registry_matched_at is not None:
+        return student
+    student.registry_matched_at = datetime.now(UTC)
+    student.registry_verified_by = actor.id
+    audit.record(
+        db, action="student.registry_verify", actor=actor,
+        target_type="student", target_id=student.id,
+    )
+    user = await db.get(User, student.user_id)
+    if user is not None and user.telegram_id:
+        await outbox_service.enqueue(
+            db, channel=NotificationChannel.TELEGRAM, recipient_user_id=user.id,
+            template_key="notify.registry_verified", dedup_key=f"registry:{student.id}:verified",
+            language=user.language,
+        )
+    await db.flush()
+    return student

@@ -21,6 +21,7 @@ from aiogram.fsm.storage.redis import RedisStorage
 
 from app.bot.handlers import actions, auth, registration
 from app.bot.handlers import requests as bot_requests
+from app.bot.middlewares.gate import VerifiedOnly
 from app.core.config import settings
 
 logging.basicConfig(level=logging.INFO)
@@ -78,6 +79,11 @@ def build_dispatcher() -> Dispatcher:
     dp.include_router(auth.router)
     dp.include_router(bot_requests.router)
     dp.include_router(actions.router)
+    # Menyu faqat tasdiqlangan talabaga (0022). `auth.router` ATAYLAB
+    # to'silmaydi: web ro'yxatdan o'tish va kirishni tasdiqlash shu yerda.
+    for r in (bot_requests.router, actions.router):
+        r.message.middleware(VerifiedOnly())
+        r.callback_query.middleware(VerifiedOnly())
     return dp
 
 
