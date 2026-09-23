@@ -56,7 +56,7 @@
   "reg.ask_full_name": "Your first and last name:",
   "reg.name_two_parts": "Please write both first and last name (e.g. Aziz Karimov).",
   "reg.ask_student_id": "Your student ID number:",
-  "reg.student_id_invalid": "Please enter a valid student ID.",
+  "reg.student_id_invalid": "Enter your student ID as on your student card, without spaces (e.g. BA16008). Not your name.",
   "reg.ask_program": "Choose your programme:",
   "reg.no_programs": "The programme list has not been filled in yet. Please contact the career centre.",
   "reg.ask_grad_year": "Your graduation year (e.g. 2027):",

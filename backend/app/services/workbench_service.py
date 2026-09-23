@@ -217,6 +217,13 @@ async def _awaiting_employer(db: AsyncSession, now: datetime) -> dict:
             EmployerAccessLog.target_id == func.cast(Application.student_id, String),
         )
     )
+    # Korxonaning tuzilgan fikri (4-bosqich) ham javob — pilot hisobotidagi
+    # ta'rif bilan BIR XIL (`report_service._employer_feedback`).
+    from app.models.application import EmployerFeedback
+
+    feedback = exists(
+        select(EmployerFeedback.id).where(EmployerFeedback.application_id == Application.id)
+    )
     q = (
         select(Application)
         .options(
@@ -229,6 +236,7 @@ async def _awaiting_employer(db: AsyncSession, now: datetime) -> dict:
             Application.shared_at < cutoff,
             ~moved,
             ~interest,
+            ~feedback,
         )
         .order_by(Application.shared_at.asc())
         .limit(_LIMIT)

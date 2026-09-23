@@ -32,6 +32,7 @@ from aiogram.types import CallbackQuery, Message, ReplyKeyboardRemove
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.bot import api_client as api
+from app.services import registry_service
 from app.bot.texts import MENU, tr
 
 logger = logging.getLogger("ttpu.bot.registration")
@@ -150,7 +151,10 @@ async def take_full_name(msg: Message, state: FSMContext) -> None:
 async def take_student_id(msg: Message, state: FSMContext) -> None:
     lang = _lang(await state.get_data())
     value = (msg.text or "").strip()
-    if not value or len(value) > 50:
+    # Shakl SHU YERDA ham tekshiriladi (backend ham tekshiradi): noto'g'ri ID
+    # oqimning OXIRIDA emas, darhol qaytarilsin — talaba yana 5 savolga
+    # javob berib, keyin boshidan boshlamasin.
+    if not registry_service.is_valid_student_id(value):
         await msg.answer(tr("reg.student_id_invalid", lang))
         return
     await state.update_data(student_id_number=value)

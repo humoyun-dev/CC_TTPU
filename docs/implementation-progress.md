@@ -32,7 +32,7 @@
 | 3 | Muhandislik profili va izohli saralash | ✅ bajarildi (2026-09-24): katalog, afzal talablar, izohli moslik, xodim tuzatishi, sertifikatning 4 holati, loyihalar, AI baholash to'plami (0019) |
 | 4 | Korxona bilan ishga olish jarayoni | ✅ bajarildi (2026-09-24): korxona fikri, suhbatlar va eslatmalar, rad sababi kodlari, taklif tafsiloti, yagona vaqt chizig'i (0020) |
 | 5 | Talaba uchun karyera yordami | ✅ bajarildi (2026-09-24): keyingi qadamlar, vakansiyaga tayyorgarlik, CV tahlili, vakansiya bo'yicha sinov suhbati (web + bot) |
-| 6 | Bandlik analitikasi va pilot bahosi | ⬜ |
+| 6 | Bandlik analitikasi va pilot bahosi | ✅ bajarildi (2026-09-24): pilot suratlari va maqsadlar bilan taqqoslash, raqamdan yozuvga, saralash bosqichlari, joylashish manbasi, fakultet kesimi (0021) |
 | — | Parallel: AI rejimi (bulutli, xarajat cheklovlari), talabalar reestri | ✅ (2026-09-23) |
 
 ---|---|---|
@@ -2372,6 +2372,44 @@ yopildi.
 - ruff, ikkala frontend build, uchala locale to'plamining pariteti;
 - `scripts/pilot.py` — **41 qadam**, bo'shatish oqimi ham ichida;
 - nginx maskalashi ishlab turgan nginx ustida jonli tekshirildi.
+
+## Texnik qarzlar yopilishi (2026-09-24)
+
+| Qarz | Holat |
+|---|---|
+| Talaba ID tekshiruvi bo'sh edi (ism ID bo'lib saqlanardi) | ✅ shakl tekshiriladi (qaror KD), botda darhol javob |
+| Pochta (SMTP) so'rov ichida | ⚖ ataylab qoldirildi (qaror KC) — sababi va qayta ko'rish sharti yozilgan |
+| Sinov kuni ochilgan test hisobi | ✅ o'chirildi |
+| `supervisord` restart'da yetim uvicorn | ✅ `exec` (PR #16); image qayta qurilganda kuchga kiradi |
+| CI muhitiga bog'liq testlar (SMTP, bot nomi) | ✅ tuzatildi; lokal tekshiruv endi `env -i` bilan faqat `ci.yml` o'zgaruvchilarida |
+| `.xlsx` eksport | ⚖ qaror BB/KB bo'yicha CSV yetarli |
+
+## 12 haftalik reja — 6-bosqich: bandlik analitikasi va pilot bahosi (2026-09-24)
+
+Qabul mezoni: **"hisobotdagi har raqam boshlang'ich yozuvlarga bog'langan;
+noma'lum natijalar alohida; pilot boshlanishi bilan taqqoslash mavjud"**.
+Qarorlar: §4.22, **JT–KB**. Migratsiya 0021.
+
+| Reja bandi | Qilingani |
+|---|---|
+| Fakultet va bitiruv yili kesimlari | `students?group_by=faculty` (yo'nalishning ota yozuvi); bitiruv yili va kurs avvaldan bor |
+| Saralash bosqichlari statistikasi | `GET /admin/reports/shortlisting`: AI baholagan → saralangan → har bosqich (kogorta), xodim xulosasi, rad sabablari (nomzodlik va korxona), suhbatlar; CSV |
+| Tasdiqlangan ishga joylashish | Pilot hisobotida `joylashish`: markaz / korxona / talaba / noma'lum manba bo'yicha |
+| Eksport | CSV (`shortlisting` qo'shildi); `.xlsx` qaror BB bo'yicha qoldirilgan |
+| Pilot natijalari va keyingi qaror | Suratlar (`report_snapshots`), reja maqsadlari bilan taqqoslash (MET / NOT_MET / UNKNOWN / MANUAL), qaror izohi suratda; admin "Pilot bahosi" tabi |
+| Har raqam yozuvga bog'langan | `/pilot/records?metric=...` — saralanmagan vakansiyalar, fikrsiz nomzodlar, roziliksiz ochilishlar, joylashishlar (PII'siz) |
+
+Korxona fikri o'lchovi endi 4-bosqichdagi `employer_feedback` ni ham sanaydi
+va ish joyidagi "javob kutilmoqda" bloki bilan bir xil ta'rifga keltirildi.
+
+### Tekshiruv
+
+- `test_m40` (5): maqsadlar holati (yetdi / yetmadi / noma'lum / qo'lda),
+  fikr o'lchovi va ish joyi bilan bir xil ta'rif, drill-down PII'siz,
+  saralash statistikasi (oxirgi xulosa, sabablar, suhbatlar) va CSV,
+  surat-taqqoslash va ruxsat (rahbar o'qiydi, talaba 403), fakultet kesimi.
+- CI muhitida **407 test**, ruff, migratsiya aylanmasi, admin build.
+- Jonli dev: beshta yangi hisobot endpointi rahbar tokeni bilan 200.
 
 ## 12 haftalik reja — 5-bosqich: talaba uchun karyera yordami (2026-09-24)
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.models.enums import CEFRLevel, DepartmentType, EmploymentStatus
 from app.schemas.catalog import CatalogRef
@@ -56,6 +56,17 @@ class StudentOnboarding(BaseModel):
     first_name: str = Field(max_length=100)
     last_name: str = Field(max_length=100)
     program_id: uuid.UUID
+
+    @field_validator("student_id_number")
+    @classmethod
+    def _student_id_shape(cls, v: str) -> str:
+        # Web, bot va web-ro'yxatdan o'tish shu sxemadan o'tadi — tekshiruv
+        # bitta joyda (`registry_service.is_valid_student_id`).
+        from app.services.registry_service import is_valid_student_id
+
+        if not is_valid_student_id(v):
+            raise ValueError("Talaba ID noto'g'ri: bo'shliqsiz, harf va raqamlardan iborat (masalan BA16008)")
+        return v.strip()
     # GPA MAJBURIY (qaror M): `NULL` bo'lsa saralash filtri `current_gpa >= min_gpa`
     # talabani jimgina har bir ro'yxatdan chiqarib tashlardi.
     current_gpa: float = Field(ge=0, le=5.0)  # 4.0 va 5.0 shkala; shortlist norm: GPA_SCALE_MAX

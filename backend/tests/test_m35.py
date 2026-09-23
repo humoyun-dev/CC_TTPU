@@ -146,3 +146,23 @@ def test_skills_coverage_weights_evidence() -> None:
     e2 = mx.explain(job=_job(required_skills=[], preferred_skills=["SolidWorks"]),
                     student=_student(), amap=AMAP)
     assert mx.skills_coverage(e2) == 0.8
+
+
+def test_student_id_shape_rejects_names_and_accepts_real_ids() -> None:
+    """Botda talaba ID o'rniga ism yozilsa u login bo'lib qolardi ("Test TugmaLINKTEST01")."""
+    import pytest
+    from pydantic import ValidationError
+
+    from app.schemas.student import StudentOnboarding
+    from app.services.registry_service import is_valid_student_id
+
+    for ok in ("BA16008", "U13045", "aut2100101", "SE-21-0001", " BMN18003 "):
+        assert is_valid_student_id(ok), ok
+    for bad in ("Ali Valiyev", "Test TugmaLINKTEST01", "ABCDEF", "12", "BA_16008", ""):
+        assert not is_valid_student_id(bad), bad
+
+    base = dict(first_name="A", last_name="B", program_id=uuid.uuid4(), current_gpa=3.0,
+                graduation_year=2027, employment_status="SEEKING")
+    assert StudentOnboarding(student_id_number=" BA16008 ", **base).student_id_number == "BA16008"
+    with pytest.raises(ValidationError):
+        StudentOnboarding(student_id_number="Ali Valiyev", **base)

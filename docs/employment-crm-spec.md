@@ -679,6 +679,22 @@ qolib ketardi.
 | **JR** | Til sertifikati qadami faqat til talab qiladigan FAOL vakansiya bo'lsa chiqadi | "0 ta vakansiya talab qiladi" degan sabab talabani chalg'itardi (jonli sinovda ko'rindi) |
 | **JS** | `review_cv` — yangi provayder metodi (tuzilgan javob); `BudgetedProvider` sanaydi; AI chaqiruvchi modul `AI_CALL_SITES` ga qo'shiladi | Erkin matnni JSON deb tahlil qilish ishonchsiz. Qo'riqchi test yangi modulni testlarda haqiqiy Gemini'ga chiqib ketishidan saqlaydi |
 
+### 4.22. 12 haftalik reja 6-bosqichida qotirilgan (2026-09-24) — analitika va pilot bahosi
+
+| Kod | Qaror | Sabab |
+|---|---|---|
+| **JT** | Pilot surati BAZADA (`report_snapshots`, migratsiya 0021) — `pilot_report` ning o'z natijasi, o'zgarmas | Fayl (`baseline.py --save`) konteyner ichida qolib, image qayta qurilganda yo'qolardi va rahbar uni ko'rmasdi. Taqqoslash asosi tahrirlansa taqqoslash ma'nosiz |
+| **JU** | Taqqoslash reja maqsadlari bilan: saralash vaqti ≤ −30%, korxona fikri ≥ 80%, roziliksiz ochilish 0; suhbat/taklifga o'tish maqsadsiz o'lchanadi | Reja jadvali. Ma'lumot yetarli bo'lmasa holat "noma'lum" — "yetdi/yetmadi" taxmin qilinmaydi |
+| **JV** | "Ochiq kritik xatolar" — `MANUAL`: tizim buni o'lchamaydi | Xato kuzatuvchisi tizimdan tashqarida. O'lchay olmaydigan raqamni ko'rsatish yolg'on aniqlik bo'lardi |
+| **JW** | Har pilot raqami ortidagi YOZUVLAR (`/pilot/records`) — PII'siz: ID, vakansiya, sana | Qabul mezoni "har raqam boshlang'ich yozuvlarga bog'langan". Hisobotlar agregat qoidasi saqlanadi — kim ekanini nomzodlar sahifasi (`CANDIDATE_READ`) ko'rsatadi |
+| **JX** | Korxona fikri o'lchovi uchta manbadan: bosqich o'zgarishi, "qiziqish" va `employer_feedback`; ish joyidagi "javob kutilmoqda" bilan BIR XIL ta'rif; fikrsizlar ALOHIDA | 4-bosqichdagi tuzilgan fikr sanalmasa foiz past chiqardi. Ikki joyda ikki ta'rif panel va hisobot sonlarini ajratib yuborardi |
+| **JY** | Saralash statistikasi — `ai_shortlisted_at` bo'yicha KOGORTA; xodim xulosasi — OXIRGI `verdict`; xulosasizlar alohida | Voronka bilan bir xil yondashuv. Xodimning "mos emas" ulushi — AI tavsiyasining sifat signali |
+| **JZ** | Joylashish — kim tasdiqlagani bo'yicha (`outcome_source`): markaz / korxona / talaba / noma'lum | Reja §12: tasdiqlangan va o'zi bildirgan bandlik aralashmasin |
+| **KA** | Fakultet — yo'nalishning OTA katalog yozuvi; ota yo'q yo'nalish o'zi guruh | Yangi ustun kerak emas (`parent_id` bor). Ota yo'q yo'nalish "—" ga tushsa fakultetlar yig'indisi talabalar sonidan kam chiqardi |
+| **KB** | `.xlsx` eksport hamon QOLDIRILGAN (qaror BB), CSV `shortlisting` ga kengaytirildi | Bitta jadval uchun CSV yetarli; yangi bog'liqlik ko'p varaqli kitob kerak bo'lganda |
+| **KC** | Pochta (SMTP) so'rov ICHIDA qoladi — navbatga ko'chirilmadi | 0017 dan beri pochta IXTIYORIY va ikkinchi darajali (kod va Telegramsiz hisobning zaxira parol havolasi). Kod xatida talaba xatoni DARHOL ko'rishi kerak (503 — "qayta urining"); navbatda esa kod jimgina kelmay qolardi. Sekin SMTP xavfi qaror GM (thread havzasi 64) bilan yumshatilgan. Qayta ko'rish sharti: pochta asosiy kanalga aylansa |
+| **KD** | Talaba ID SHAKLI tekshiriladi: bo'shliqsiz, harf/raqam/chiziqcha, 4–20 belgi, kamida bitta raqam | Botda ID o'rniga ism yozilsa u talaba ID va web login bo'lib qolardi (jonli sinovda: "Test TugmaLINKTEST01"). Harf registri o'zgartirilmaydi — reestr solishtirishi baribir normallashtiradi |
+
 ---
 
 ---

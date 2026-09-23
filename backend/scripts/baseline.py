@@ -12,6 +12,10 @@ qayta hisoblamaydi.
 
 Suratni pilot BOSHLANISHIDAN OLDIN oling: keyin olingan "boshlang'ich"
 allaqachon o'zgargan jarayonni o'lchaydi va yaxshilanishni ko'rsatmaydi.
+
+6-bosqichdan: surat BAZADA ham saqlanadi va panelda maqsadlar bilan
+taqqoslanadi (Hisobotlar -> Pilot bahosi; `POST /admin/reports/pilot/snapshots`).
+Bu skript fayl bilan ishlash uchun qoladi (masalan boshqa serverga ko'chirish).
 """
 from __future__ import annotations
 

@@ -38,6 +38,17 @@ def normalize_id(value: str | None) -> str:
     return _NOT_ALNUM.sub("", (value or "")).upper()
 
 
+# Talaba ID SHAKLI: bo'shliqsiz, harf/raqam/chiziqcha, 4–20 belgi, kamida
+# bitta raqam (TTPU ID'lari: `U13045`, `BA16008`, `AUT2100101`). Bo'shliq —
+# eng ishonchli belgi: botda talaba ID o'rniga ismini yozsa ("Ali Valiyev")
+# ilgari u talaba ID bo'lib saqlanardi va web login shu bo'lib qolardi.
+_STUDENT_ID = re.compile(r"^(?=.*\d)[A-Za-z0-9-]{4,20}$")
+
+
+def is_valid_student_id(value: str | None) -> bool:
+    return bool(_STUDENT_ID.match((value or "").strip()))
+
+
 def normalize_name(value: str | None) -> str:
     """Ketma-ket bo'sh joylarni siqadi va chetlarini tozalaydi."""
     return re.sub(r"\s+", " ", (value or "")).strip()
