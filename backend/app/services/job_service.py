@@ -514,7 +514,7 @@ async def list_candidates(
                 student_name=f"{s.first_name} {s.last_name}",
                 student_id_number=s.student_id_number,
                 program=s.program,
-                current_gpa=float(s.current_gpa),
+                current_gpa=float(s.current_gpa) if s.current_gpa is not None else None,
                 graduation_year=s.graduation_year,
                 language_level=s.language_level,
                 verified_skills=[sk.skill_name for sk in s.skills if sk.is_verified],

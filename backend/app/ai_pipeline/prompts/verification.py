@@ -19,13 +19,26 @@ confidence_score ni past qo'ying va anomaly_reason ni to'ldiring.
 
 _BY_TYPE = {
     DocType.LANGUAGE_CERTIFICATE: (
-        "Bu xalqaro til sertifikati (IELTS/TOEFL/CEFR/Duolingo). "
-        "F.I.Sh., tug'ilgan sana, TRF/seriya raqami, bo'limlar bo'yicha va umumiy (Overall) ballni chiqaring."
+        "Bu til sertifikati — ISTALGAN tilda bo'lishi mumkin: ingliz (IELTS, TOEFL, "
+        "Cambridge, Duolingo), rus (TORFL/ТРКИ), koreys (TOPIK), yapon (JLPT), xitoy "
+        "(HSK), nemis (Goethe, TestDaF), fransuz (DELF/DALF), turk, o'zbek yoki "
+        "\"Milliy sertifikat\" va boshqalar. F.I.Sh., TRF/seriya raqami, umumiy ball "
+        "yoki darajani chiqaring. language_code — sertifikat QAYSI TIL bo'yicha ekani "
+        "(ISO 639-1: en, ru, ko, ja, zh, de, fr, tr, uz ...), hujjat qaysi tilda "
+        "yozilgani emas. cefr_level — umumiy natijaning CEFR ekvivalenti (A1..C2); "
+        "ishonchli moslik bo'lmasa null qo'ying, taxmin qilmang."
     ),
     DocType.ENGINEERING_CERTIFICATE: (
         "Bu kasbiy/muhandislik sertifikati (AutoCAD/SolidWorks/CATIA/Python/Cisco/Siemens va b.). "
         "Beruvchi tashkilot, sertifikat seriya raqami, berilgan sana va yaroqlilik muddatini chiqaring; "
         "QR-kod/verifikatsiya havolasi bo'lsa qayd eting."
+    ),
+    DocType.EMPLOYMENT_PROOF: (
+        "Bu ish joyini tasdiqlovchi hujjat (ish joyidan ma'lumotnoma, mehnat "
+        "shartnomasi, buyruq yoki mehnat daftarchasi ko'chirmasi). extracted_name — "
+        "xodimning F.I.Sh., organization — ish beruvchi tashkilot, position — lavozim, "
+        "issue_date — hujjat sanasi, certificate_type — hujjat turi (EmploymentLetter, "
+        "Contract, Order, WorkBook, Other). Muhr, imzo va rekvizitlar borligiga e'tibor bering."
     ),
     DocType.RESUME_CV: (
         "Bu talabaning CV/rezyumesi. Uni tekshirish emas, strukturaga ajratish talab qilinadi — "

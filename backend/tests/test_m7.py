@@ -146,7 +146,7 @@ async def test_chat_default_temperature(monkeypatch) -> None:
 
 def test_config_fallback_defaults() -> None:
     # zaxira modellar config default'i (env override qilinmaydi odatда)
-    assert settings.GEMINI_FALLBACK_MODEL == "gemini-2.5-flash-lite"
+    assert settings.GEMINI_FALLBACK_MODEL == "gemini-3.5-flash-lite"
     assert settings.GEMINI_VISION_FALLBACK_MODEL == "gemini-2.5-pro"
     assert "1.5" not in json.dumps(
         [settings.GEMINI_MODEL, settings.GEMINI_FALLBACK_MODEL, settings.GEMINI_VISION_FALLBACK_MODEL]

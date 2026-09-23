@@ -12,6 +12,7 @@ import { Requests } from "@/pages/Requests";
 import { Companies } from "@/pages/Companies";
 import { Catalog } from "@/pages/Catalog";
 import { Lists } from "@/pages/Lists";
+import { Registrations } from "@/pages/Registrations";
 import { Reports } from "@/pages/Reports";
 import { Followups } from "@/pages/Followups";
 import { Ops } from "@/pages/Ops";
@@ -74,6 +75,7 @@ function Shell() {
         <Route path="/notifications" element={<Notifications />} />
         <Route path="/catalog" element={<Catalog />} />
         <Route path="/requests" element={<Requests />} />
+        <Route path="/registrations" element={<Registrations />} />
         <Route path="/review" element={<Review />} />
         {/* Standart yo'l — birinchi KO'RINADIGAN band. Qattiq `/pipeline`
             qoldirilsa, texnik adminda (`REPORT_READ` yo'q) panel bo'sh 403

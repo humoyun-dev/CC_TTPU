@@ -16,6 +16,7 @@ import {
   LogOut,
   Menu,
   ShieldCheck,
+  UserCheck,
   Users,
 } from "lucide-react";
 import { api } from "@/lib/api";
@@ -73,6 +74,8 @@ export function useNavItems(): NavItem[] {
     { to: "/jobs", label: t("nav.jobs"), icon: Briefcase, perm: "CANDIDATE_READ" },
     // GET /admin/requests -> REQUEST_REVIEW YOKI STAFF_TASK_ASSIGN
     { to: "/requests", label: t("nav.requests"), icon: Inbox, perm: "REQUEST_REVIEW" },
+    // GET /admin/registrations -> PROFILE_VERIFY (chala anketalar + qo'lda tasdiq, 0022)
+    { to: "/registrations", label: t("nav.registrations"), icon: UserCheck, perm: "PROFILE_VERIFY" },
     { to: "/companies", label: t("nav.companies"), icon: Building2, perm: "CANDIDATE_READ" },
     // GET /lists -> LIST_MANAGE (taqdim etish alohida: LIST_SHARE)
     { to: "/lists", label: t("nav.lists"), icon: Users, perm: "LIST_MANAGE" },

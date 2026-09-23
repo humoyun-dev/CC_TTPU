@@ -34,6 +34,7 @@
 | 5 | Talaba uchun karyera yordami | ✅ bajarildi (2026-09-24): keyingi qadamlar, vakansiyaga tayyorgarlik, CV tahlili, vakansiya bo'yicha sinov suhbati (web + bot) |
 | 6 | Bandlik analitikasi va pilot bahosi | ✅ bajarildi (2026-09-24): pilot suratlari va maqsadlar bilan taqqoslash, raqamdan yozuvga, saralash bosqichlari, joylashish manbasi, fakultet kesimi (0021) |
 | — | Parallel: AI rejimi (bulutli, xarajat cheklovlari), talabalar reestri | ✅ (2026-09-23) |
+| — | Botda ro'yxatdan o'tish anketasi (egasi oqimi), AI yordamchi chegarasi | ✅ (2026-09-24, 0022) |
 
 ---|---|---|
 | 0 | Joriy tizim auditi | ✅ **bajarildi** (2026-09-18) |
@@ -2372,6 +2373,34 @@ yopildi.
 - ruff, ikkala frontend build, uchala locale to'plamining pariteti;
 - `scripts/pilot.py` — **41 qadam**, bo'shatish oqimi ham ichida;
 - nginx maskalashi ishlab turgan nginx ustida jonli tekshirildi.
+
+## Botda ro'yxatdan o'tish anketasi (2026-09-24, migratsiya 0022) — qarorlar KE–KP
+
+**Muammo (egasi):** "register qildik — nega darhol ariza qabul qilib olmadi?" Ro'yxatdan
+o'tish profil bilan tugardi, ariza esa menyudagi alohida tugma edi. AI yordamchi esa
+mavzudan chiqib, talaba kodini tuzatdi va qaysi model ekanini aytdi.
+
+**Oqim:** /start → til → «Ro'yxatdan o'tish» → ism → familiya → tug'ilgan sana →
+talaba ID (reestr: ID + ism + sana) → telefon (Telegram kontakti, faqat o'ziniki) →
+jins → hudud → yo'nalish [profil yaratiladi] → ishlaysizmi?
+- ha → qayerda → lavozim → tasdiqlovchi hujjat (ixtiyoriy, AI) → taklif → tasdiq
+- yo'q → yordam kerakmi? → yo'q: taklif → tugadi (`NOT_SEEKING`);
+  ha: ulashishga rozilik → CV → til sertifikatlari (bir nechta, istalgan til) → taklif → tasdiq
+- tasdiq "yo'q" → bandlik savolidan qaytadan, profil saqlanadi
+
+| Qism | Nima |
+|---|---|
+| Migratsiya 0022 | `registration_drafts`; `students.birth_date/gender/share_with_employers/registry_verified_by`; GPA/yil NULL bo'la oladi; `student_registry.birth_date`; `EMPLOYMENT_PROOF` |
+| Servis | `registration_service`: `next_step`, qadam tekshiruvi, profil yaratish, yakun (so'rovnoma + yordam arizasi), `staff_verify` |
+| API | `GET/PATCH /registration/me` (bot); `GET /admin/registrations`, `PATCH /admin/registrations/{user}`, `POST /admin/students/{id}/registry-verify` |
+| Bot | `handlers/registration.py` qayta yozildi (server aytgan qadam, eskirgan tugma himoyasi); `middlewares/gate.py` — menyu faqat tasdiqlanganga |
+| Admin | «Ro'yxatdan o'tish» sahifasi: chala qolganlar (qadamni to'ldirish) va tasdiqlanmaganlar («Tasdiqlash») |
+| AI | Til sertifikati: `language_code` + `cefr_level`; ish joyi hujjati: tashkilot/lavozim; yordamchi chegarasi (`SCOPE_RULES`) |
+| Import | Reestr importi sana ustunini mazmunidan topadi; backfill `registry_service.lookup` orqali (SQL emas) |
+| Testlar | `test_m41.py` (12): oqim tartibi, ikkala tarmoq, qaytadan boshlash, davom etish, tekshiruvlar, reestr, xodim tasdig'i, menyu to'sig'i, til qoidasi, AI chegarasi |
+
+**Jonli topilma:** AI umuman ishlamay turgan edi — asosiy model kvotasi tugagan (429), zaxira
+`gemini-2.5-flash-lite` esa yopilgan (404). Zaxira `gemini-3.5-flash-lite` ga almashtirildi (KP).
 
 ## Texnik qarzlar yopilishi (2026-09-24)
 

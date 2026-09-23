@@ -27,6 +27,7 @@ from app.models.placement import (
     EmploymentSurvey,
     FollowUpTask,
 )
+from app.models.registration import RegistrationDraft
 from app.models.registry import StudentRegistryEntry
 from app.models.student import Student, StudentLanguage, StudentProject, StudentSkill
 from app.models.user import User
@@ -36,6 +37,7 @@ __all__ = [
     "User",
     "Student",
     "StudentRegistryEntry",
+    "RegistrationDraft",
     "StudentSkill",
     "StudentProject",
     "StudentLanguage",

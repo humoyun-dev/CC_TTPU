@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.models.enums import CEFRLevel, DepartmentType, EmploymentStatus
+from app.models.enums import CEFRLevel, DepartmentType, EmploymentStatus, Gender
 from app.schemas.catalog import CatalogRef
 from app.schemas.common import ORMModel, TimestampedOut
 
@@ -67,10 +67,11 @@ class StudentOnboarding(BaseModel):
         if not is_valid_student_id(v):
             raise ValueError("Talaba ID noto'g'ri: bo'shliqsiz, harf va raqamlardan iborat (masalan BA16008)")
         return v.strip()
-    # GPA MAJBURIY (qaror M): `NULL` bo'lsa saralash filtri `current_gpa >= min_gpa`
-    # talabani jimgina har bir ro'yxatdan chiqarib tashlardi.
-    current_gpa: float = Field(ge=0, le=5.0)  # 4.0 va 5.0 shkala; shortlist norm: GPA_SCALE_MAX
-    graduation_year: int = Field(ge=2000, le=2100)
+    # IXTIYORIY (0022, egasi qarori): botda so'ralmaydi. Qaror M ("GPA majburiy")
+    # sababi — `current_gpa >= min_gpa` filtri NULL'ni chiqarib tashlardi — endi
+    # yo'q: saralash NULL'ni "ma'lumot yo'q" deb qoldiradi.
+    current_gpa: float | None = Field(default=None, ge=0, le=5.0)  # 4.0 va 5.0 shkala
+    graduation_year: int | None = Field(default=None, ge=2000, le=2100)
     course_year: int | None = Field(default=None, ge=1, le=5)
     phone_number: str | None = Field(default=None, max_length=20)
     bio: str | None = None
@@ -112,13 +113,16 @@ class StudentOut(TimestampedOut):
     first_name: str
     last_name: str
     phone_number: str | None = None
+    birth_date: date | None = None
+    gender: Gender | None = None
+    share_with_employers: bool | None = None
     program_id: uuid.UUID
     program: CatalogRef | None = None       # uchta nom — mijoz o'z tilini tanlaydi
     # MUZLATILGAN SNAPSHOT — 0006 dan keyin yaratilgan profilda NULL bo'ladi.
     # Faqat orqaga moslik uchun qoldirilgan; 0007 da olib tashlanadi.
     department: DepartmentType | None = None
-    current_gpa: float
-    graduation_year: int
+    current_gpa: float | None = None
+    graduation_year: int | None = None
     language_level: CEFRLevel | None = None
     bio: str | None = None
     skills: list[SkillOut] = []
@@ -135,6 +139,6 @@ class StudentPublicCard(ORMModel):
 
     anon_token: str
     program: CatalogRef | None = None
-    current_gpa: float
-    graduation_year: int
+    current_gpa: float | None = None
+    graduation_year: int | None = None
     verified_skills: list[str] = []

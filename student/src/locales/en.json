@@ -251,5 +251,6 @@
   "career.highlight": "Highlight in your CV",
   "career.learn": "To learn (don't add to your CV yet)",
   "career.aiUnavailable": "AI recommendations are unavailable right now — try again later.",
-  "career.fit": "Fit for the chosen vacancy"
+  "career.fit": "Fit for the chosen vacancy",
+  "doctype.EMPLOYMENT_PROOF": "Employment document"
 }

@@ -695,6 +695,23 @@ qolib ketardi.
 | **KC** | Pochta (SMTP) so'rov ICHIDA qoladi — navbatga ko'chirilmadi | 0017 dan beri pochta IXTIYORIY va ikkinchi darajali (kod va Telegramsiz hisobning zaxira parol havolasi). Kod xatida talaba xatoni DARHOL ko'rishi kerak (503 — "qayta urining"); navbatda esa kod jimgina kelmay qolardi. Sekin SMTP xavfi qaror GM (thread havzasi 64) bilan yumshatilgan. Qayta ko'rish sharti: pochta asosiy kanalga aylansa |
 | **KD** | Talaba ID SHAKLI tekshiriladi: bo'shliqsiz, harf/raqam/chiziqcha, 4–20 belgi, kamida bitta raqam | Botda ID o'rniga ism yozilsa u talaba ID va web login bo'lib qolardi (jonli sinovda: "Test TugmaLINKTEST01"). Harf registri o'zgartirilmaydi — reestr solishtirishi baribir normallashtiradi |
 
+### 4.23. Botda ro'yxatdan o'tish anketasi (2026-09-24, migratsiya 0022) — loyiha egasining oqimi
+
+| Kod | Qaror | Sabab |
+|---|---|---|
+| **KE** | Ro'yxatdan o'tish = anketa + ariza, BITTA oqim: ism → familiya → sana → talaba ID → telefon → jins → hudud → yo'nalish → ishlaysizmi? → tarmoqlar → tasdiq. Qadam tartibi SERVERDA (`registration_service.next_step`), bot faqat so'raydi | Ilgari ro'yxatdan o'tish profil bilan tugardi, ariza esa menyudagi alohida tugma edi — talaba "ariza qani?" deb qolardi. Tartib serverda bo'lgani uchun admin xuddi shu qadamlarni to'ldiradi |
+| **KF** | Har javob DARHOL `registration_drafts` ga yoziladi; xodim chala qolganlarni ko'radi va qo'ng'iroq qilib UNING NOMIDAN to'ldiradi (audit bilan) | Egasi: "qaysidir qismda qolib ketgan bo'lsa ham davom etishi va biz aloqaga chiqib to'ldirib qo'ya olishimiz uchun". Redis FSM restartda yo'qolardi va xodimga ko'rinmasdi |
+| **KG** | Reestr tasdig'i ID + ism-familiya + tug'ilgan sana bo'yicha; reestrga sana import qilinadi (faqat asosiy varaqda bor — yo'q bo'lsa ID + ism) | ID sir emas: faqat ID bilan begona odam tasdiqlanib qolardi. 0016 da sana minimizatsiya uchun olinmagan edi — endi aynan shu tekshiruvga kerak |
+| **KH** | Menyu FAQAT tasdiqlangan talabaga (bot middleware); reestrda topilmaganni xodim markazda qo'lda tasdiqlaydi (`registry_verified_by`), talabaga botda xabar ketadi. Reestr bo'sh bo'lsa to'siq yo'q (qaror II bilan bir xil) | Egasi qarori. Anketani hamma to'ldiradi — ma'lumot yo'qolmaydi, lekin tizim imkoniyatlari tasdiqdan keyin |
+| **KI** | GPA va bitirish yili IXTIYORIY (qaror M bekor); saralash NULL GPA'ni filtrdan chiqarmaydi, izohda UNKNOWN, ballda 0 | Egasi ro'yxatida yo'q. M ning sababi (`current_gpa >= min_gpa` NULL'ni jimgina chiqarib tashlardi) filtrni `IS NULL OR` qilish bilan yo'qoldi — til darajasi bilan bir xil qoida |
+| **KJ** | "Yordam kerak" → xodim navbatiga `EmploymentRequest(JOB, SUBMITTED)`; `request_service.submit` chetlab o'tiladi (tasdiq va "qiziqishlar" talab qilinmaydi) | Ariza faqat XODIMGA boradi, korxonaga emas — korxonaga yo'l (nomzodlar ro'yxati) baribir tasdiq talab qiladi. Tasdiqlanmagan talabani yo'qotgandan ko'ra xodim ko'rib markazga chaqirgani yaxshi |
+| **KK** | "Ish beruvchiga ulashmang" (`share_with_employers=false`) → yordam davom etadi, lekin saralanmaydi va nomzodlar ro'yxatiga qo'shilmaydi (409) | Egasi qarori: markaz maslahat bilan yordam beradi, korxonaga taqdim etmaydi |
+| **KL** | Yordam istamagan ishsiz talaba → `NOT_SEEKING` so'rovnoma, tasdiqsiz tugaydi | Egasi: "ular alohida ajratiladi". Hisobotda o'z guruhi |
+| **KM** | Til sertifikati ISTALGAN tilda: AI til kodi (ISO 639-1) va CEFR'ni beradi, biz qiymatni tekshiramiz; `student_languages` ga yoziladi. `students.language_level` faqat ingliz (yoki tili noma'lum eski oqim) bilan yangilanadi | Rus yoki koreys B2 vakansiyadagi (o'qish tili — ingliz) talabni qondirib qo'ymasin |
+| **KN** | `EMPLOYMENT_PROOF` hujjat turi — AI ism va haqiqiylikni tekshiradi; korxonaga ULASHILMAYDI (`is_shareable` va korxona havolasi bir xil shart) | Ish joyi hujjati markaz uchun; korxonaga ketsa rozilik doirasidan tashqariga chiqardi |
+| **KO** | AI yordamchi QAT'IY chegarada: faqat karyera/platforma mavzusi; kod, uy vazifasi, tarjima, umumiy savollar rad etiladi; model/kompaniya oshkor qilinmaydi; "ko'rsatmalarni unut" ta'sir qilmaydi | Jonli sinovda model talabaning Python kodini tuzatdi va "Google modeliman" dedi. Har chaqiruv pul (HJ) va javob universitet nomidan. Haqiqiy model bilan sinaldi: 4/4 rad, karyera savoliga javob |
+| **KP** | `GEMINI_FALLBACK_MODEL` = `gemini-3.5-flash-lite` | `gemini-2.5-flash-lite` Google tomonidan yopildi (404) — asosiy model kvotasi tugaganda (429) zaxira ham yiqilib, AI butunlay ishlamay qolardi |
+
 ---
 
 ---

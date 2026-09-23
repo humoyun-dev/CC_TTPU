@@ -8,7 +8,9 @@ Manba — dekanatning Excel fayli, `scripts/import_registry.py` orqali.
 """
 from __future__ import annotations
 
-from sqlalchemy import Boolean, SmallInteger, String, Text
+from datetime import date
+
+from sqlalchemy import Boolean, Date, SmallInteger, String, Text
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -30,6 +32,9 @@ class StudentRegistryEntry(UUIDMixin, TimestampMixin, Base):
     # `2627` varag'ida yo'nalish nomi bor, qolganlarida yo'q. Bu KATALOGGA
     # bog'lanmaydi (nomlar erkin yozilgan) — faqat xodim uchun ishora.
     program_hint: Mapped[str | None] = mapped_column(String(120))
+    # 0022: tasdiqlash ID + ism + sana bo'yicha. Faqat asosiy varaqda bor —
+    # NULL bo'lsa sana solishtirilmaydi (ID + ism yetadi).
+    birth_date: Mapped[date | None] = mapped_column(Date)
 
     # Qayerdan kelgani: qaysi fayl, qaysi varaq, qaysi import.
     source_sheet: Mapped[str] = mapped_column(String(64), nullable=False)

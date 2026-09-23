@@ -72,7 +72,11 @@ def _program_rule(job, student) -> dict:
 
 
 def _gpa_rule(job, student) -> dict:
-    actual, required = float(student.current_gpa), float(job.min_gpa)
+    required = float(job.min_gpa)
+    if student.current_gpa is None:
+        # 0022: GPA ixtiyoriy. Ma'lumot yo'q — "mos emas" EMAS.
+        return _item("rule:gpa", "RULE", "gpa", UNKNOWN, required=required, actual=None)
+    actual = float(student.current_gpa)
     verified = student.data_source == DataSource.STAFF_VERIFIED
     if actual < required:
         status = NOT_MET        # talabaning O'ZI aytgan qiymat ham pastda

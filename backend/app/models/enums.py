@@ -52,6 +52,14 @@ class DocType(str, enum.Enum):
     LANGUAGE_CERTIFICATE = "LANGUAGE_CERTIFICATE"
     ENGINEERING_CERTIFICATE = "ENGINEERING_CERTIFICATE"
     RESUME_CV = "RESUME_CV"
+    # Ishlayotganini tasdiqlovchi hujjat (ma'lumotnoma, mehnat shartnomasi) —
+    # ro'yxatdan o'tishda ixtiyoriy (0022). Korxonaga ULASHILMAYDI.
+    EMPLOYMENT_PROOF = "EMPLOYMENT_PROOF"
+
+
+class Gender(str, enum.Enum):
+    MALE = "MALE"
+    FEMALE = "FEMALE"
 
 
 class DocStatus(str, enum.Enum):

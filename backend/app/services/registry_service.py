@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import date
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
@@ -54,6 +55,28 @@ def normalize_name(value: str | None) -> str:
     return re.sub(r"\s+", " ", (value or "")).strip()
 
 
+_WORD_RE = re.compile(r"[^\W\d_]+", re.UNICODE)
+_APOSTROPHES = str.maketrans("", "", "'’ʼʻ`'-")  # o' g' G'ulomov -> gulomov
+
+
+def _tokens(text: str) -> set[str]:
+    return set(_WORD_RE.findall(text.translate(_APOSTROPHES).lower()))
+
+
+def name_matches(full_name: str | None, first_name: str, last_name: str) -> bool:
+    """To'liq ismda (hujjat yoki reestr qatori) profildagi ism VA familiya bormi.
+
+    Tartibdan qat'i nazar: reestrda "FAMILIYA ISM OTASINING ISMI", hujjatda
+    "Ism Familiya". Hujjat tekshiruvi ham, reestr ham SHU funksiyadan o'tadi.
+    ponytail: kirill/lotin transliteratsiyasi yo'q — kirillda yozilgan ism
+    lotin reestriga mos kelmaydi va xodimga tushadi; bot ismni lotinda so'raydi.
+    """
+    if not full_name:
+        return False
+    want = _tokens(first_name) | _tokens(last_name)
+    return len(want) >= 2 and want.issubset(_tokens(full_name))
+
+
 @dataclass(frozen=True)
 class RegistryMatch:
     """Izlash natijasi.
@@ -72,14 +95,40 @@ class RegistryMatch:
 
     entry: StudentRegistryEntry | None = None
     ambiguous: bool = False
+    # ID topildi, lekin ism yoki sana mos emas (0022): "name" | "birth_date".
+    # Bu begona ID bilan ro'yxatdan o'tish urinishi bo'lishi mumkin — xodim ko'radi.
+    mismatch: str | None = None
 
     @property
     def verified(self) -> bool:
-        return self.entry is not None and not self.ambiguous
+        return self.entry is not None and not self.ambiguous and self.mismatch is None
+
+    @property
+    def reason(self) -> str:
+        """`ok` | `not_found` | `ambiguous` | `name_mismatch` | `birth_date_mismatch`."""
+        if self.verified:
+            return "ok"
+        if self.ambiguous:
+            return "ambiguous"
+        if self.entry is None:
+            return "not_found"
+        return f"{self.mismatch}_mismatch"
 
 
-async def lookup(db: AsyncSession, student_id_number: str | None) -> RegistryMatch:
-    """Talaba ID bo'yicha FAOL reestr qatorlarini izlaydi."""
+async def lookup(
+    db: AsyncSession,
+    student_id_number: str | None,
+    *,
+    first_name: str | None = None,
+    last_name: str | None = None,
+    birth_date: date | None = None,
+) -> RegistryMatch:
+    """Talaba ID bo'yicha FAOL reestr qatorini izlaydi va shaxsni solishtiradi.
+
+    Egasi qarori (0022): tasdiqlash ID + ism-familiya + tug'ilgan sana bo'yicha.
+    ID sir emas — faqat ID bilan kim bo'lsa o'sha tasdiqlanib qolardi. Sana
+    reestrda bo'lmasa (asosiy varaqdan boshqasi) solishtirilmaydi.
+    """
     key = normalize_id(student_id_number)
     if not key:
         return RegistryMatch()
@@ -100,7 +149,12 @@ async def lookup(db: AsyncSession, student_id_number: str | None) -> RegistryMat
         return RegistryMatch()
     if len(rows) > 1:
         return RegistryMatch(ambiguous=True)
-    return RegistryMatch(entry=rows[0])
+    entry = rows[0]
+    if first_name and last_name and not name_matches(entry.full_name, first_name, last_name):
+        return RegistryMatch(entry=entry, mismatch="name")
+    if birth_date and entry.birth_date and entry.birth_date != birth_date:
+        return RegistryMatch(entry=entry, mismatch="birth_date")
+    return RegistryMatch(entry=entry)
 
 
 async def stats(db: AsyncSession) -> dict:

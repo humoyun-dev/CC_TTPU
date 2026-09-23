@@ -356,6 +356,19 @@ export const api = {
       body: JSON.stringify({ reference }),
     }),
 
+  // Ro'yxatdan o'tish anketasi (0022): chala qolganlar va qo'lda tasdiq
+  openRegistrations: () => req<OpenRegistration[]>("/admin/registrations"),
+  fillRegistration: (userId: string, step: string, value: unknown) =>
+    req<RegistrationState>(`/admin/registrations/${userId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ step, value }),
+    }),
+  registryVerify: (studentId: string) =>
+    req<{ student_id: string; registry_verified: boolean }>(
+      `/admin/students/${studentId}/registry-verify`,
+      { method: "POST" },
+    ),
+
   // Talaba qidiruvi — ro'yxatga kim qo'shilishini tanlash uchun
   searchStudents: (q: Record<string, string | boolean | undefined> = {}) => {
     const p = new URLSearchParams();
@@ -581,13 +594,29 @@ export type CandidateList = {
   created_at: string;
   updated_at: string;
 };
+export type OpenRegistration = {
+  user_id: string;
+  telegram_id: number | null;
+  language: string;
+  step: string | null;
+  answers: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+};
+export type RegistrationState = {
+  step: string | null;
+  completed: boolean;
+  answers: Record<string, unknown>;
+  verified: boolean;
+  registry: string | null;
+};
 export type StudentRow = {
   student_id: string;
   student_name: string;
   student_id_number: string;
   program: CatalogRef | null;
-  current_gpa: number;
-  graduation_year: number;
+  current_gpa: number | null;
+  graduation_year: number | null;
   course_year: number | null;
   language_level: string | null;
   verified_skills: string[];
@@ -976,8 +1005,8 @@ export type Candidate = {
   student_name: string;
   student_id_number: string;
   program?: CatalogRef | null;
-  current_gpa: number;
-  graduation_year: number;
+  current_gpa: number | null;
+  graduation_year: number | null;
   language_level: string | null;
   verified_skills: string[];
   match_score: number | null;

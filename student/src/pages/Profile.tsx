@@ -97,7 +97,7 @@ export function Profile() {
             {p.student_id_number} · {catalogLabel(p.program, i18n.language)}
           </div>
           <div className="text-muted-foreground">
-            GPA {p.current_gpa} · {p.graduation_year}
+            GPA {p.current_gpa ?? "—"} · {p.graduation_year ?? "—"}
           </div>
           <div className="text-muted-foreground">
             {t("profile.languageLevel")}: {p.language_level ?? "—"}

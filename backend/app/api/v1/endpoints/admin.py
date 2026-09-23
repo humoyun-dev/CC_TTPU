@@ -37,6 +37,7 @@ from app.models.student import Student
 from app.models.user import User
 from app.schemas.assessment import AssessmentIn, DecisionEventOut, ExplanationOut
 from app.schemas.audit import AuditRow
+from app.schemas.registration import AnswerIn, OpenRegistrationRow, RegistrationState
 from app.schemas.hiring import FeedbackOut, InterviewIn, InterviewOut, InterviewUpdate
 from app.schemas.document import DocumentOut, DocumentReviewIn, ReviewQueueRow, SourceVerifyIn
 from app.schemas.followup import FollowUpOut, ResolveIn, StaffTaskOut
@@ -60,6 +61,7 @@ from app.schemas.job import (
 )
 from app.services import (
     assessment_service,
+    registration_service,
     hiring_service,
     candidacy_service,
     job_channel_service,
@@ -92,6 +94,7 @@ RequestQueueReader = Annotated[
 TaskAssigner = Annotated[User, Depends(require_perm(Perm.STAFF_TASK_ASSIGN))]
 AuditReader = Annotated[User, Depends(require_perm(Perm.AUDIT_READ))]
 OutcomeRecorder = Annotated[User, Depends(require_perm(Perm.CANDIDACY_OUTCOME))]
+ProfileVerifier = Annotated[User, Depends(require_perm(Perm.PROFILE_VERIFY))]
 DB = Annotated[AsyncSession, Depends(get_db)]
 
 
@@ -475,7 +478,7 @@ async def search_students(
             student_name=f"{s.first_name} {s.last_name}",
             student_id_number=s.student_id_number,
             program=s.program,
-            current_gpa=float(s.current_gpa),
+            current_gpa=float(s.current_gpa) if s.current_gpa is not None else None,
             graduation_year=s.graduation_year,
             course_year=s.course_year,
             language_level=s.language_level,
@@ -485,6 +488,44 @@ async def search_students(
         )
         for s in rows
     ]
+
+
+@router.post("/students/{student_id}/registry-verify")
+async def registry_verify_student(student_id: uuid.UUID, officer: ProfileVerifier, db: DB) -> dict:
+    """Reestrda topilmagan talabani markazda QO'LDA tasdiqlash (0022).
+
+    Talaba shaxsini (hujjat, talaba guvohnomasi) xodim ko'radi — shundan keyin
+    botda menyu ochiladi va talabaga xabar ketadi.
+    """
+    student = await db.get(Student, student_id)
+    if student is None:
+        raise HTTPException(status_code=404, detail="Talaba topilmadi")
+    await registration_service.staff_verify(db, student, actor=officer)
+    return {"student_id": str(student.id), "registry_verified": True}
+
+
+@router.get("/registrations", response_model=list[OpenRegistrationRow])
+async def open_registrations(officer: ProfileVerifier, db: DB, pg: Paginate) -> list[OpenRegistrationRow]:
+    """Chala qolgan anketalar — oxirgi harakat bo'yicha (0022)."""
+    rows = await registration_service.list_open(db, limit=pg.limit, offset=pg.offset)
+    return [
+        OpenRegistrationRow(
+            user_id=d.user_id, telegram_id=u.telegram_id, language=u.language.value,
+            step=d.step, answers=d.answers, created_at=d.created_at, updated_at=d.updated_at,
+        )
+        for d, u in rows
+    ]
+
+
+@router.patch("/registrations/{user_id}", response_model=RegistrationState)
+async def fill_registration(
+    user_id: uuid.UUID, payload: AnswerIn, officer: ProfileVerifier, db: DB
+) -> dict:
+    """Xodim talaba bilan gaplashib, qolgan qadamni UNING NOMIDAN to'ldiradi."""
+    user = await db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="Foydalanuvchi topilmadi")
+    return await registration_service.save_answer(db, user, payload.step, payload.value, actor=officer)
 
 
 @router.get("/pipeline", response_model=list[PipelineJob])

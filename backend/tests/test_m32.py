@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import sys
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://ttpu:ttpu_secret@db:5432/ttpu_placement")
@@ -88,7 +89,8 @@ async def _onboard(db, tag: str, sid: str):
     student = await student_service.onboard(
         db, user,
         StudentOnboarding(
-            student_id_number=sid, first_name="A", last_name="B",
+            # Ism reestr qatoriga MOS (0022: tasdiq ID + ism + sana).
+            student_id_number=sid, first_name="Test", last_name="Talabov",
             program_id=await program_id(db), current_gpa=3.0,
             graduation_year=2028, employment_status=EmploymentStatus.SEEKING,
         ),
@@ -172,7 +174,7 @@ async def test_registered_student_found_in_the_registry_is_marked_verified() -> 
     sid = f"YA{tag[:4]}333"
     try:
         async with AsyncSessionLocal() as db:
-            db.add(_entry(sid, "HAQIQIY TALABA", course_year=3, group_name="IT1-23"))
+            db.add(_entry(sid, "TALABOV TEST VALI O'G'LI", course_year=3, group_name="IT1-23"))
             await db.commit()
         async with AsyncSessionLocal() as db:
             user, student = await _onboard(db, tag, sid)
@@ -277,10 +279,12 @@ def _workbook(tmp_path: Path) -> Path:
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "asosiy"
-    ws.append(["F", None, None, None, None, None, None, None])
+    ws.append(["F", None, None, None, None, None, None, None, None])
     for i, tail in enumerate("ABCDEFGHIJKL", start=1):
+        # Oxirgi ustun — tug'ilgan sana (asosiy varaqdagidek Excel sanasi).
         ws.append([i, f"U1{i:04d}", f"IT1-2{i % 4}", 3, "M",
-                   f"FAMILIYA{tail}", f"ISM{tail}", f"FAMILIYA{tail} ISM{tail} OTASI{tail}"])
+                   f"FAMILIYA{tail}", f"ISM{tail}", f"FAMILIYA{tail} ISM{tail} OTASI{tail}",
+                   datetime(2003, 1, i)])
 
     ws2 = wb.create_sheet("qabul")
     ws2.append(["№", "Talaba ID", "To'liq ismi", "Telefon", "Passport Id", "Yo'nalish"])
@@ -318,7 +322,10 @@ def test_columns_are_found_by_content_not_by_header(tmp_path) -> None:
 
 
 def test_import_row_carries_no_personal_identifiers(tmp_path) -> None:
-    """Pasport, telefon va tug'ilgan sana IMPORT QILINMAYDI (reja §13).
+    """Pasport va telefon IMPORT QILINMAYDI (reja §13).
+
+    Tug'ilgan sana 0022 dan beri OLINADI — egasi tasdiqni ID + ism + sana
+    bo'yicha talab qildi; sana aynan shu savolga kerak, boshqasiga emas.
 
     Faylda ular bor va ustun topish mantiqi ularni KO'RADI — shuning uchun
     tekshiruv kerak: reestr qatorining maydonlari ANIQ sanab berilgan
@@ -329,9 +336,12 @@ def test_import_row_carries_no_personal_identifiers(tmp_path) -> None:
     entries, _ = read_workbook(_workbook(tmp_path))
     allowed = {
         "student_id_number", "full_name", "group_name",
-        "course_year", "program_hint", "source_sheet",
+        "course_year", "program_hint", "source_sheet", "birth_date",
     }
     assert entries and all(set(e) == allowed for e in entries)
+    main = [e for e in entries if e["source_sheet"] == "asosiy"]
+    assert main and all(e["birth_date"] for e in main), "sana ustuni topilmadi"
+    assert all(e["birth_date"] is None for e in entries if e["source_sheet"] == "qabul")
     blob = " ".join(str(v) for e in entries for v in e.values())
     assert "77444" not in blob and "1234567" not in blob
 
@@ -371,7 +381,7 @@ async def test_backfill_verifies_students_who_registered_before_the_registry(tmp
     pilotda allaqachon ro'yxatdan o'tganlar abadiy "tasdiqlanmagan" bo'lib
     qolardi.
     """
-    from scripts.import_registry import _BACKFILL
+    from scripts.import_registry import _backfill
 
     tag = uuid.uuid4().hex[:8]
     ok_id, dup_id = f"YD{tag[:4]}666", f"YE{tag[:4]}777"
@@ -383,13 +393,13 @@ async def test_backfill_verifies_students_who_registered_before_the_registry(tmp
             ok_pk, dup_pk = s_ok.id, s_dup.id
 
         async with AsyncSessionLocal() as db:
-            db.add(_entry(ok_id, "KEYIN QO'SHILGAN"))
+            db.add(_entry(ok_id, "TALABOV TEST"))
             db.add(_entry(dup_id, "BIRINCHI"))
             db.add(_entry(dup_id, "IKKINCHI"))
             await db.commit()
 
         async with AsyncSessionLocal() as db:
-            assert (await db.execute(_BACKFILL)).rowcount == 1
+            assert await _backfill(db) == 1
             await db.commit()
 
         async with AsyncSessionLocal() as db:
@@ -458,5 +468,40 @@ async def test_import_tells_students_who_were_registered_before_the_list_arrived
             ).rowcount
             await db.commit()
             assert again == 0, "takroriy import ikkinchi xabar yozdi"
+    finally:
+        await _purge(tag)
+
+
+async def test_id_alone_does_not_verify_name_and_birth_date_must_match() -> None:
+    """ID sir emas (0022): begona ID bilan kirgan odam tasdiqlanmaydi.
+
+    Egasi qarori — tasdiq ID + ism-familiya + tug'ilgan sana bo'yicha.
+    Reestrda sana bo'lmasa (asosiy varaqdan boshqasi) ID + ism yetadi.
+    """
+    from datetime import date
+
+    tag = uuid.uuid4().hex[:8]
+    sid, sid2 = f"YF{tag[:4]}111", f"YG{tag[:4]}222"
+    try:
+        async with AsyncSessionLocal() as db:
+            db.add(_entry(sid, "KARIMOV AZIZ", birth_date=date(2004, 3, 15)))
+            db.add(_entry(sid2, "KARIMOV AZIZ"))
+            await db.commit()
+        async with AsyncSessionLocal() as db:
+            ok = await registry_service.lookup(
+                db, sid, first_name="Aziz", last_name="Karimov", birth_date=date(2004, 3, 15)
+            )
+            assert ok.verified and ok.reason == "ok"
+            name = await registry_service.lookup(db, sid, first_name="Ali", last_name="Valiyev")
+            assert not name.verified and name.reason == "name_mismatch"
+            born = await registry_service.lookup(
+                db, sid, first_name="Aziz", last_name="Karimov", birth_date=date(2004, 3, 16)
+            )
+            assert not born.verified and born.reason == "birth_date_mismatch"
+            # Sanasiz reestr qatori — ID + ism yetadi.
+            no_date = await registry_service.lookup(
+                db, sid2, first_name="Aziz", last_name="Karimov", birth_date=date(2001, 1, 1)
+            )
+            assert no_date.verified
     finally:
         await _purge(tag)

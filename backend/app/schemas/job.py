@@ -206,8 +206,8 @@ class CandidateRow(BaseModel):
     student_name: str
     student_id_number: str
     program: CatalogRef | None = None
-    current_gpa: float
-    graduation_year: int
+    current_gpa: float | None = None
+    graduation_year: int | None = None
     language_level: CEFRLevel | None = None
     verified_skills: list[str] = []
     match_score: float | None = None
@@ -287,8 +287,8 @@ class StudentSearchRow(BaseModel):
     student_name: str
     student_id_number: str
     program: CatalogRef | None = None
-    current_gpa: float
-    graduation_year: int
+    current_gpa: float | None = None
+    graduation_year: int | None = None
     course_year: int | None = None
     language_level: CEFRLevel | None = None
     verified_skills: list[str] = []

@@ -1,39 +1,43 @@
-"""Botda ro'yxatdan o'tish — bot asosiy kanal (qaror A).
+"""Botda ro'yxatdan o'tish — bot asosiy kanal (qaror A), anketa 0022.
 
-Oqim (0017 dan keyin):
-    til -> hisob YARATILADI -> 7 majburiy savol -> profil -> asosiy menyu
+Oqim (loyiha egasi, 2026-09-24):
+    /start -> til -> «Ro'yxatdan o'tish» -> ism -> familiya -> tug'ilgan sana
+    -> talaba ID (reestr tekshiruvi) -> telefon -> jins -> hudud -> yo'nalish
+    -> ishlaysizmi? -> ... -> ariza yuborildi -> menyu (faqat tasdiqlanganga)
 
-POCHTA SO'RALMAYDI. Ilgari oqim `pochta -> 6 xonali kod` dan boshlanardi va
-kodning vazifasi bitta edi: "bu odam TTPU'da" ni isbotlash, chunki talabalar
-reestri yo'q edi. Migratsiya 0016 reestrni keltirdi, 0017 esa pochtani
-ixtiyoriy qildi — endi shaxsni `telegram_id` isbotlaydi (uni bot Telegram'dan
-oladi, foydalanuvchi yozmaydi). Pochtasi bo'lmagan yoki uni ishlatmaydigan
-talaba endi tizimdan tashqarida qolmaydi; xohlasa profil bo'limidan pochta
-qo'shadi va u parol tiklash zaxira kanali bo'ladi.
+Bot QADAM TARTIBINI BILMAYDI: keyingi savolni server aytadi (`step`), bot
+uni so'raydi va javobni `PATCH /registration/me` bilan darhol yozadi. Shuning
+uchun talaba qaytib kelsa to'xtagan joyidan davom etadi, xodim esa admin
+panelda xuddi shu qadamlarni to'ldira oladi. FSM'da faqat KURSOR (joriy qadam)
+va til turadi.
 
-QAROR D O'ZGARMADI: parol SO'RALMAYDI — u Telegram chat tarixida qolib
-ketardi. Hisob parolsiz yaratiladi; web'ga kirish uchun talaba
-`parolni tiklash -> botda tasdiqlash` orqali parol o'rnatadi, login esa
-uning TALABA ID si bo'ladi.
+POCHTA SO'RALMAYDI (0017): shaxsni `telegram_id` isbotlaydi. Parol ham
+so'ralmaydi (qaror D) — u chat tarixida qolib ketardi.
 
 Bu router dispetcherga BIRINCHI ulanadi (`bot_instance.build_dispatcher`):
-`auth.router` dagi `CommandStart()` har qanday `/start` ni o'ziga oladi, ya'ni
-keyin ulangan router kirish nuqtasini umuman ko'rmasdi.
+`auth.router` dagi `CommandStart()` har qanday `/start` ni o'ziga oladi.
 """
 from __future__ import annotations
 
+import html
 import logging
 
-from aiogram import F, Router
+from aiogram import Bot, F, Router
 from aiogram.filters import CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, Message, ReplyKeyboardRemove
+from aiogram.types import (
+    CallbackQuery,
+    KeyboardButton,
+    Message,
+    ReplyKeyboardMarkup,
+    ReplyKeyboardRemove,
+)
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.bot import api_client as api
-from app.services import registry_service
 from app.bot.texts import MENU, tr
+from app.core.config import settings
 
 logger = logging.getLogger("ttpu.bot.registration")
 
@@ -42,35 +46,31 @@ router = Router(name="registration")
 _NO_KB = ReplyKeyboardRemove()
 _LANGS = (("UZ", "O'zbekcha"), ("RU", "Русский"), ("EN", "English"))
 
-# So'rovnomadagi bandlik holati — `EmploymentStatus` qiymatlari bilan bir xil
-# bo'lishi SHART (backend enum bilan tekshiradi).
-_EMPLOYMENT = (
-    ("SEEKING", "reg.emp_seeking"),
-    ("EMPLOYED", "reg.emp_employed"),
-    ("STUDYING", "reg.emp_studying"),
-    ("NOT_SEEKING", "reg.emp_not_seeking"),
-)
+_TEXT_STEPS = frozenset({
+    "first_name", "last_name", "birth_date", "student_id_number", "phone",
+    "company", "position", "suggestion",
+})
+_CHOICES = {
+    "gender": ("MALE", "FEMALE"),
+    "employment": ("EMPLOYED", "UNEMPLOYED"),
+}
+_YES_NO = frozenset({"wants_help", "share_with_employers", "confirm"})
+_FILE_STEPS = {
+    "employment_proof": "EMPLOYMENT_PROOF",
+    "cv": "RESUME_CV",
+    "certificates": "LANGUAGE_CERTIFICATE",
+}
+_SKIPPABLE = frozenset({"employment_proof", "cv", "certificates", "suggestion"})
+_REGISTRY_NOTES = frozenset({"ok", "not_found", "ambiguous", "name_mismatch", "birth_date_mismatch"})
 
 
 class Reg(StatesGroup):
-    """Ro'yxatdan o'tish bosqichlari.
-
-    Til FAQAT FSM'da yashaydi: u so'ralganda hisob hali yo'q. Qolganlari
-    hisob yaratilgandan keyin to'ldiriladi, lekin ular ham FSM'da yig'iladi
-    va PROFIL oxirida bitta so'rov bilan yaratiladi — yarim to'ldirilgan
-    profil `employment_surveys.student_id` (NOT NULL) ni buzardi.
-    """
+    """Til — hisob yaratilishidan OLDIN (FSM'da); qolgani bitta holat, chunki
+    qaysi savol ekanini server aytadi (`step` FSM'da kursor sifatida)."""
 
     language = State()
-    # ── Hisob yaratilgandan keyingi 7 majburiy savol (qarorlar J + M) ──
-    full_name = State()
-    student_id = State()
-    program = State()
-    grad_year = State()
-    gpa = State()
-    employment = State()
-    employment_company = State()   # faqat "ishlayapti" tarmog'ida
-    goal = State()
+    start = State()
+    flow = State()
 
 
 def _lang(data: dict) -> str:
@@ -81,16 +81,13 @@ def _lang(data: dict) -> str:
 
 @router.message(CommandStart(deep_link=False))
 async def start(msg: Message, state: FSMContext) -> None:
-    """Bare `/start`. Hisob bor bo'lsa menyu, yo'q bo'lsa ro'yxatdan o'tish.
-
-    `state.clear()` faqat SHU yerda — oqim o'rtasida `/start` bosgan talaba
-    boshidan boshlaydi, bu kutilgan xatti-harakat.
-    """
+    """Bare `/start`: hisob yo'q -> til; anketa chala -> davom; tugagan -> menyu."""
+    await state.clear()
     try:
         me = await api.get_me(msg.from_user.id)
+        st = await api.registration_status(msg.from_user.id)
     except api.BackendError as exc:
         if exc.status in (401, 403, 404):
-            await state.clear()
             kb = InlineKeyboardBuilder()
             for code, label in _LANGS:
                 kb.button(text=label, callback_data=f"reg:lang:{code}")
@@ -101,176 +98,261 @@ async def start(msg: Message, state: FSMContext) -> None:
         await msg.answer(tr("common.temporary_error", "UZ"))
         return
 
-    await state.clear()
     lang = me.get("language", "UZ")
-    email = me.get("corporate_email")
-    await msg.answer(
-        tr("reg.already", lang, email=email) if email
-        else tr("reg.already_no_email", lang),
-        reply_markup=MENU(lang),
-    )
+    await state.update_data(language=lang)
+    if not st["completed"]:
+        if st["answers"]:
+            await msg.answer(tr("rf.continue", lang))
+        await _ask(msg, state, st, lang)
+        return
+    await _show_home(msg, st, lang)
+
+
+async def _show_home(target: Message, st: dict, lang: str) -> None:
+    """Menyu FAQAT tasdiqlangan talabaga (egasi qarori)."""
+    if st["verified"]:
+        await target.answer(tr("reg.already_no_email", lang), reply_markup=MENU(lang))
+    else:
+        await target.answer(
+            tr("rf.locked", lang, office=settings.REGISTRY_VERIFY_OFFICE), reply_markup=_NO_KB
+        )
 
 
 @router.callback_query(Reg.language, F.data.startswith("reg:lang:"))
 async def pick_language(cb: CallbackQuery, state: FSMContext) -> None:
-    """Til tanlandi -> hisob DARHOL yaratiladi (pochtasiz, 0017).
-
-    Hisob shu yerda yaratiladi, oxirida emas: keyingi savollarning hammasi
-    (yo'nalishlar ro'yxati ham) autentifikatsiyalangan chaqiruv talab qiladi.
-    Chaqiruv idempotent, ya'ni talaba `/start` ni qayta bossa ikkinchi hisob
-    paydo bo'lmaydi.
-    """
     lang = cb.data.rsplit(":", 1)[1]
     await state.update_data(language=lang)
+    await state.set_state(Reg.start)
+    await cb.answer()
+    kb = InlineKeyboardBuilder()
+    kb.button(text=tr("rf.register_btn", lang), callback_data="rf:go")
+    await cb.message.answer(tr("rf.start_register", lang), reply_markup=kb.as_markup())
+
+
+@router.callback_query(Reg.start, F.data == "rf:go")
+async def begin(cb: CallbackQuery, state: FSMContext) -> None:
+    """«Ro'yxatdan o'tish» -> hisob yaratiladi (idempotent) -> birinchi savol."""
+    lang = _lang(await state.get_data())
     await cb.answer()
     try:
         await api.bot_register(cb.from_user.id, lang)
+        st = await api.registration_status(cb.from_user.id)
     except api.BackendError as exc:
         await cb.message.answer(exc.detail)
         return
-    await state.set_state(Reg.full_name)
-    await cb.message.answer(tr("reg.account_ready", lang), reply_markup=_NO_KB)
-    await cb.message.answer(tr("reg.ask_full_name", lang))
+    await cb.message.edit_reply_markup(reply_markup=None)
+    await _ask(cb.message, state, st, lang)
 
 
-# ── 7 majburiy savol ───────────────────────────────────────────────────────
+# ── Savol berish ──────────────────────────────────────────────────────────
 
-@router.message(Reg.full_name, F.text)
-async def take_full_name(msg: Message, state: FSMContext) -> None:
-    lang = _lang(await state.get_data())
-    parts = (msg.text or "").split()
-    if len(parts) < 2:
-        await msg.answer(tr("reg.name_two_parts", lang))
-        return
-    await state.update_data(first_name=parts[0][:100], last_name=" ".join(parts[1:])[:100])
-    await state.set_state(Reg.student_id)
-    await msg.answer(tr("reg.ask_student_id", lang))
+def _yes_no_kb(step: str, lang: str):
+    kb = InlineKeyboardBuilder()
+    kb.button(text=tr("rf.yes", lang), callback_data=f"rf:b:{step}:1")
+    kb.button(text=tr("rf.no", lang), callback_data=f"rf:b:{step}:0")
+    kb.adjust(2)
+    return kb.as_markup()
 
 
-@router.message(Reg.student_id, F.text)
-async def take_student_id(msg: Message, state: FSMContext) -> None:
-    lang = _lang(await state.get_data())
-    value = (msg.text or "").strip()
-    # Shakl SHU YERDA ham tekshiriladi (backend ham tekshiradi): noto'g'ri ID
-    # oqimning OXIRIDA emas, darhol qaytarilsin — talaba yana 5 savolga
-    # javob berib, keyin boshidan boshlamasin.
-    if not registry_service.is_valid_student_id(value):
-        await msg.answer(tr("reg.student_id_invalid", lang))
-        return
-    await state.update_data(student_id_number=value)
+def _skip_kb(step: str, lang: str):
+    kb = InlineKeyboardBuilder()
+    key = "rf.done_btn" if step == "certificates" else "rf.skip"
+    kb.button(text=tr(key, lang), callback_data=f"rf:s:{step}")
+    return kb.as_markup()
 
+
+def _summary(a: dict, lang: str) -> str:
+    """Tasdiq oldidan ariza ko'rinishi — talaba nima yuborayotganini ko'rsin."""
+    rows = [
+        f"👤 {a.get('first_name', '')} {a.get('last_name', '')}",
+        f"🎂 {a.get('birth_date', '')}",
+        f"🆔 {a.get('student_id_number', '')}",
+        f"📱 {a.get('phone', '')}",
+    ]
+    if a.get("employment") == "EMPLOYED":
+        rows.append(f"💼 {a.get('company', '')} — {a.get('position', '')}")
+        if a.get("employment_proof"):
+            rows.append("📎 " + tr("rf.sum.proof", lang))
+    else:
+        rows.append("💼 " + tr("rf.emp.UNEMPLOYED", lang))
+        rows.append("🤝 " + tr("rf.sum.share_yes" if a.get("share_with_employers") else "rf.sum.share_no", lang))
+        if a.get("cv"):
+            rows.append("📄 CV")
+        if a.get("certificates"):
+            rows.append("🌐 " + tr("rf.sum.certs", lang, n=len(a["certificates"])))
+    if a.get("suggestion"):
+        rows.append(f"💡 {a['suggestion'][:300]}")
+    return html.escape("\n".join(rows), quote=False)
+
+
+async def _ask(target: Message, state: FSMContext, st: dict, lang: str) -> None:
+    """Server aytgan `step` ni so'raydi."""
+    step = st["step"]
+    await state.set_state(Reg.flow)
+    await state.update_data(step=step, certs=0)
+    text = tr(f"rf.ask.{step}", lang)
+
+    if step == "phone":
+        kb = ReplyKeyboardMarkup(
+            keyboard=[[KeyboardButton(text=tr("rf.phone_btn", lang), request_contact=True)]],
+            resize_keyboard=True, one_time_keyboard=True,
+        )
+        await target.answer(text, reply_markup=kb)
+    elif step in _CHOICES:
+        kb = InlineKeyboardBuilder()
+        prefix = "rf.gender." if step == "gender" else "rf.emp."
+        for value in _CHOICES[step]:
+            kb.button(text=tr(prefix + value, lang), callback_data=f"rf:v:{step}:{value}")
+        kb.adjust(2)
+        await target.answer(text, reply_markup=kb.as_markup())
+    elif step in ("region_id", "program_id"):
+        try:
+            options = await (api.regions if step == "region_id" else api.programs)(target.chat.id)
+        except api.BackendError as exc:
+            await target.answer(exc.detail)
+            return
+        if not options:
+            if step == "region_id":
+                # Hudud katalogi bo'sh — savolni o'tkazamiz, talaba to'xtab qolmasin.
+                await _save(target, state, step, None, lang)
+                return
+            await target.answer(tr("reg.no_programs", lang))
+            return
+        kb = InlineKeyboardBuilder()
+        for opt in options:
+            kb.button(text=opt["label"][:60], callback_data=f"rf:v:{step}:{opt['id']}")
+        kb.adjust(1)
+        await target.answer(text, reply_markup=kb.as_markup())
+    elif step == "confirm":
+        body = tr("rf.ask.confirm", lang, summary=_summary(st["answers"], lang))
+        await target.answer(body, reply_markup=_yes_no_kb(step, lang))
+    elif step in _YES_NO:
+        await target.answer(text, reply_markup=_yes_no_kb(step, lang))
+    elif step in _SKIPPABLE:
+        await target.answer(text, reply_markup=_skip_kb(step, lang))
+    else:
+        await target.answer(text, reply_markup=_NO_KB)
+
+
+async def _save(target: Message, state: FSMContext, step: str, value, lang: str) -> None:
+    """Javobni DARHOL serverga yozadi va keyingi savolni so'raydi."""
     try:
-        options = await api.programs(msg.from_user.id)
+        st = await api.registration_answer(target.chat.id, step, value)
     except api.BackendError as exc:
-        await msg.answer(exc.detail)
+        # Kursor O'ZGARMAYDI — talaba shu savolga qayta javob beradi. Tugmali
+        # savolda tugmalar olib tashlangan, shuning uchun savol QAYTA beriladi.
+        await target.answer(exc.detail)
+        if step not in _TEXT_STEPS:
+            try:
+                await _ask(target, state, await api.registration_status(target.chat.id), lang)
+            except api.BackendError:
+                pass
         return
-    if not options:
-        # Katalog hali to'ldirilmagan — bu konfiguratsiya holati, talabaning
-        # aybi emas. Jimgina davom etish o'rniga aniq aytamiz.
-        await msg.answer(tr("reg.no_programs", lang))
+    if step == "student_id_number" and st.get("registry") in _REGISTRY_NOTES:
+        await target.answer(tr(f"rf.registry.{st['registry']}", lang))
+    if st["completed"]:
+        await state.set_state(None)
+        await state.update_data(step=None)
+        key = "rf.done_verified" if st["verified"] else "rf.done_unverified"
+        await target.answer(
+            tr(key, lang, office=settings.REGISTRY_VERIFY_OFFICE),
+            reply_markup=MENU(lang) if st["verified"] else _NO_KB,
+        )
         return
-
-    kb = InlineKeyboardBuilder()
-    for opt in options:
-        kb.button(text=opt["label"][:60], callback_data=f"reg:prog:{opt['id']}")
-    kb.adjust(1)
-    await state.set_state(Reg.program)
-    await msg.answer(tr("reg.ask_program", lang), reply_markup=kb.as_markup())
+    if step == "confirm" and value is False:
+        await target.answer(tr("rf.restart_app", lang))
+    await _ask(target, state, st, lang)
 
 
-@router.callback_query(Reg.program, F.data.startswith("reg:prog:"))
-async def take_program(cb: CallbackQuery, state: FSMContext) -> None:
-    lang = _lang(await state.get_data())
-    await state.update_data(program_id=cb.data.rsplit(":", 1)[1])
-    await cb.answer()
-    await state.set_state(Reg.grad_year)
-    await cb.message.answer(tr("reg.ask_grad_year", lang))
+# ── Javoblar ───────────────────────────────────────────────────────────────
 
-
-@router.message(Reg.grad_year, F.text)
-async def take_grad_year(msg: Message, state: FSMContext) -> None:
-    lang = _lang(await state.get_data())
-    raw = (msg.text or "").strip()
-    if not (raw.isdigit() and 2000 <= int(raw) <= 2100):
-        await msg.answer(tr("reg.grad_year_invalid", lang))
-        return
-    await state.update_data(graduation_year=int(raw))
-    await state.set_state(Reg.gpa)
-    await msg.answer(tr("reg.ask_gpa", lang))
-
-
-@router.message(Reg.gpa, F.text)
-async def take_gpa(msg: Message, state: FSMContext) -> None:
-    lang = _lang(await state.get_data())
-    raw = (msg.text or "").strip().replace(",", ".")
-    try:
-        gpa = float(raw)
-    except ValueError:
-        await msg.answer(tr("reg.gpa_invalid", lang))
-        return
-    if not 0 <= gpa <= 5:
-        await msg.answer(tr("reg.gpa_invalid", lang))
-        return
-    await state.update_data(current_gpa=gpa)
-
-    kb = InlineKeyboardBuilder()
-    for value, key in _EMPLOYMENT:
-        kb.button(text=tr(key, lang), callback_data=f"reg:emp:{value}")
-    kb.adjust(1)
-    await state.set_state(Reg.employment)
-    await msg.answer(tr("reg.ask_employment", lang), reply_markup=kb.as_markup())
-
-
-@router.callback_query(Reg.employment, F.data.startswith("reg:emp:"))
-async def take_employment(cb: CallbackQuery, state: FSMContext) -> None:
-    lang = _lang(await state.get_data())
-    status = cb.data.rsplit(":", 1)[1]
-    await state.update_data(employment_status=status)
-    await cb.answer()
-    if status == "EMPLOYED":
-        # Backend "ishlayapti" javobida kompaniya nomini MAJBURIY qiladi —
-        # aks holda hisobotda "band", lekin qayerda ekani noma'lum qator qolardi.
-        await state.set_state(Reg.employment_company)
-        await cb.message.answer(tr("reg.ask_company", lang))
-        return
-    await state.set_state(Reg.goal)
-    await cb.message.answer(tr("reg.ask_goal", lang))
-
-
-@router.message(Reg.employment_company, F.text)
-async def take_company(msg: Message, state: FSMContext) -> None:
-    lang = _lang(await state.get_data())
-    name = (msg.text or "").strip()
-    if not name:
-        await msg.answer(tr("reg.ask_company", lang))
-        return
-    await state.update_data(employment_company=name[:255])
-    await state.set_state(Reg.goal)
-    await msg.answer(tr("reg.ask_goal", lang))
-
-
-@router.message(Reg.goal, F.text)
-async def take_goal_and_finish(msg: Message, state: FSMContext) -> None:
+async def _cursor(state: FSMContext) -> tuple[str | None, str]:
     data = await state.get_data()
-    lang = _lang(data)
-    payload = {
-        "student_id_number": data["student_id_number"],
-        "first_name": data["first_name"],
-        "last_name": data["last_name"],
-        "program_id": data["program_id"],
-        "current_gpa": data["current_gpa"],
-        "graduation_year": data["graduation_year"],
-        "employment_status": data["employment_status"],
-        "employment_company": data.get("employment_company"),
-        "seeking_goal": (msg.text or "").strip() or None,
-    }
+    return data.get("step"), _lang(data)
+
+
+@router.message(Reg.flow, F.contact)
+async def take_contact(msg: Message, state: FSMContext) -> None:
+    step, lang = await _cursor(state)
+    if step != "phone":
+        await msg.answer(tr("rf.use_buttons", lang))
+        return
+    # Tugma orqali kelgan kontakt — O'ZINIKI bo'lishi shart (boshqa
+    # odamning kontaktini "ulashish" ham mumkin).
+    if msg.contact.user_id != msg.from_user.id:
+        await msg.answer(tr("rf.phone_not_yours", lang))
+        return
+    await _save(msg, state, step, msg.contact.phone_number, lang)
+
+
+@router.message(Reg.flow, F.text)
+async def take_text(msg: Message, state: FSMContext) -> None:
+    step, lang = await _cursor(state)
+    if step not in _TEXT_STEPS:
+        key = "rf.need_file" if step in _FILE_STEPS else "rf.use_buttons"
+        await msg.answer(tr(key, lang))
+        return
+    await _save(msg, state, step, (msg.text or "").strip(), lang)
+
+
+@router.message(Reg.flow, F.document | F.photo)
+async def take_file(msg: Message, state: FSMContext, bot: Bot) -> None:
+    step, lang = await _cursor(state)
+    if step not in _FILE_STEPS:
+        await msg.answer(tr("rf.use_buttons", lang))
+        return
+    if msg.document:
+        file_id, filename = msg.document.file_id, msg.document.file_name or "document.pdf"
+        mime = msg.document.mime_type or "application/pdf"
+    else:
+        file_id, filename, mime = msg.photo[-1].file_id, "photo.jpg", "image/jpeg"
+    buf = await bot.download_file((await bot.get_file(file_id)).file_path)
     try:
-        await api.onboard(msg.from_user.id, payload)
+        # Fayl DARHOL bazaga (student_documents) va AI tekshiruviga ketadi.
+        await api.upload_document(msg.from_user.id, _FILE_STEPS[step], filename, buf.read(), mime)
     except api.BackendError as exc:
-        # FSM SAQLANADI: talaba oxirgi savolga qayta javob berib davom etadi,
-        # hamma narsani boshidan yozmaydi.
         await msg.answer(exc.detail)
         return
+    if step == "certificates":
+        # Bir nechta sertifikat — qadam «Tayyor» bosilguncha davom etadi.
+        n = (await state.get_data()).get("certs", 0) + 1
+        await state.update_data(certs=n)
+        await msg.answer(tr("rf.cert_received", lang, n=n), reply_markup=_skip_kb(step, lang))
+        return
+    await msg.answer(tr("rf.file_received", lang))
+    await _save(msg, state, step, "uploaded", lang)
 
-    await state.clear()
-    await msg.answer(tr("reg.done", lang), reply_markup=MENU(lang))
+
+async def _callback_step(cb: CallbackQuery, state: FSMContext) -> tuple[str | None, str, list[str]]:
+    """`rf:<tur>:<qadam>:<qiymat>` — qadam tugmada ham bor: eski xabardagi
+    «Ha» boshqa savolga javob bo'lib ketmasin."""
+    step, lang = await _cursor(state)
+    parts = cb.data.split(":", 3)
+    if len(parts) < 3 or parts[2] != step:
+        await cb.answer(tr("rf.stale_button", lang), show_alert=True)
+        return None, lang, parts
+    await cb.answer()
+    await cb.message.edit_reply_markup(reply_markup=None)
+    return step, lang, parts
+
+
+@router.callback_query(Reg.flow, F.data.startswith("rf:v:"))
+async def take_choice(cb: CallbackQuery, state: FSMContext) -> None:
+    step, lang, parts = await _callback_step(cb, state)
+    if step and len(parts) == 4:
+        await _save(cb.message, state, step, parts[3], lang)
+
+
+@router.callback_query(Reg.flow, F.data.startswith("rf:b:"))
+async def take_yes_no(cb: CallbackQuery, state: FSMContext) -> None:
+    step, lang, parts = await _callback_step(cb, state)
+    if step and len(parts) == 4:
+        await _save(cb.message, state, step, parts[3] == "1", lang)
+
+
+@router.callback_query(Reg.flow, F.data.startswith("rf:s:"))
+async def skip_step(cb: CallbackQuery, state: FSMContext) -> None:
+    step, lang, _ = await _callback_step(cb, state)
+    if step:
+        # Fayl qadamida qiymat e'tiborsiz — server yuklangan hujjatlarni o'zi oladi.
+        await _save(cb.message, state, step, "done" if step in _FILE_STEPS else None, lang)

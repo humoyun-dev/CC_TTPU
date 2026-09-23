@@ -465,9 +465,11 @@ def test_bot_registration_no_longer_asks_for_an_email() -> None:
     assert not hasattr(reg.Reg, "email"), "pochta bosqichi qaytib kelgan"
     assert not hasattr(reg.Reg, "code"), "kod bosqichi qaytib kelgan"
 
-    src = inspect.getsource(reg.pick_language)
-    assert "bot_register" in src, "til tanlangach hisob yaratilmayapti"
-    assert "Reg.full_name" in src, "keyingi qadam profil savoliga o'tmayapti"
+    # 0022: til -> «Ro'yxatdan o'tish» tugmasi -> hisob -> serverdagi birinchi savol.
+    assert "rf:go" in inspect.getsource(reg.pick_language)
+    src = inspect.getsource(reg.begin)
+    assert "bot_register" in src, "tugma bosilganda hisob yaratilmayapti"
+    assert "registration_status" in src, "keyingi qadamni server aytmayapti"
 
 
 def test_bot_and_backend_agree_on_deep_link_prefixes(monkeypatch) -> None:

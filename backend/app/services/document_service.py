@@ -212,6 +212,7 @@ async def apply_review(
             .options(
                 selectinload(StudentDocument.student).selectinload(Student.user),
                 selectinload(StudentDocument.student).selectinload(Student.skills),
+                selectinload(StudentDocument.student).selectinload(Student.languages),
             )
             .where(StudentDocument.id == document_id)
         )
@@ -248,16 +249,17 @@ async def apply_review(
 
 def _apply_verified_effects(doc: StudentDocument, amap: dict) -> None:
     """`doc.ai_extracted_data` dan CEFR / verified ko'nikma / CV ko'nikmalari."""
-    from app.services.lang_level import parse_cefr
-    from app.workers.verification_tasks import _Outcome, _apply_side_effects
+    from types import SimpleNamespace
+
+    from app.workers.verification_tasks import _Outcome, _apply_side_effects, language_result
 
     x = doc.ai_extracted_data or {}
     out = _Outcome(status=doc.status, reason=None, extracted=x)
     if doc.doc_type == DocType.ENGINEERING_CERTIFICATE and x.get("certificate_type"):
         out.verified_skill = str(x["certificate_type"]).strip()[:100]
     elif doc.doc_type == DocType.LANGUAGE_CERTIFICATE:
-        cefr = parse_cefr(x.get("certificate_type"), x.get("score_or_grade"))
-        out.cefr = cefr.value if cefr else None
+        fields = ("certificate_type", "score_or_grade", "cefr_level", "language_code")
+        out.cefr, out.language_code = language_result(SimpleNamespace(**{k: x.get(k) for k in fields}))
     elif doc.doc_type == DocType.RESUME_CV:
         out.new_skills = [
             s for s in (x.get("skills") or []) if isinstance(s, str) and s.strip()

@@ -18,6 +18,14 @@ class DocumentVerificationResult(BaseModel):
     is_visually_tampered: bool = False
     anomaly_reason: str | None = None
     confidence_score: float = Field(ge=0, le=100)
+    # Til sertifikati (0022): istalgan til — ingliz, rus, koreys, nemis...
+    # Model milliy shkalani (TORFL/TRKI, TOPIK, JLPT, HSK, Goethe, DELF,
+    # "Milliy sertifikat") CEFR'ga o'zi o'tkazadi; biz faqat qiymatni tekshiramiz.
+    language_code: str | None = Field(default=None, description="ISO 639-1: en, ru, ko, de, ...")
+    cefr_level: str | None = Field(default=None, description="A1..C2")
+    # Ish joyini tasdiqlovchi hujjat (0022): tashkilot va lavozim.
+    organization: str | None = None
+    position: str | None = None
     raw: dict = Field(default_factory=dict, description="Modelning to'liq xom javobi (audit uchun)")
 
 

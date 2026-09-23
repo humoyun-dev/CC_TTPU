@@ -41,7 +41,7 @@ from app.core import audit
 from app.core.config import settings
 from app.models.company import EmployerAccessLink, EmployerAccessLog
 from app.models.document import StudentDocument
-from app.models.enums import AccessAction, CandidacyStatus, DocStatus, ListStatus
+from app.models.enums import AccessAction, CandidacyStatus, DocStatus, DocType, ListStatus
 from app.models.placement import CandidateList, CandidateListMember
 from app.models.student import Student
 from app.models.user import User
@@ -394,7 +394,7 @@ async def visible_candidates(
                 "name": f"{st.first_name} {st.last_name}",
                 "student_id_number": st.student_id_number,
                 "program": st.program.name_uz if st.program else None,
-                "current_gpa": float(st.current_gpa),
+                "current_gpa": float(st.current_gpa) if st.current_gpa is not None else None,
                 "graduation_year": st.graduation_year,
                 "language_level": (
                     st.language_level.value if st.language_level else None
@@ -449,6 +449,8 @@ async def _allowed_documents(
                 # qoladi. Qaror I: korxonaga faqat xodim tasdiqlagan ma'lumot.
                 StudentDocument.status == DocStatus.AI_VERIFIED,
                 StudentDocument.verified_by.is_not(None),
+                # `StudentDocument.is_shareable` bilan BIR XIL (0022).
+                StudentDocument.doc_type != DocType.EMPLOYMENT_PROOF,
             )
         )
     ).scalars()
