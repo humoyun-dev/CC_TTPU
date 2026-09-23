@@ -209,5 +209,9 @@
   "profile.projectDescription": "Краткое описание",
   "profile.addProject": "Добавить проект",
   "profile.removeProject": "Удалить проект",
-  "jobs.preferred": "Желательно"
+  "jobs.preferred": "Желательно",
+  "applications.interview": "Собеседование",
+  "applications.format_ONSITE": "В компании",
+  "applications.format_ONLINE": "Онлайн",
+  "applications.format_PHONE": "По телефону"
 }

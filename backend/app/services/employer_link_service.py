@@ -372,6 +372,14 @@ async def visible_candidates(
         job_id=clist.job_id,
     )
 
+    # Korxonaning O'Z fikri va kelishilgan suhbat (4-bosqich): korxona nima
+    # yuborganini va qachon kutilayotganini ko'radi — telefon qilib so'ramaydi.
+    from app.services import hiring_service
+
+    app_ids = [m.candidacy.id for m in members]
+    feedback = await hiring_service.latest_feedback(db, app_ids)
+    interviews = await hiring_service.interviews_for(db, app_ids)
+
     out: list[dict] = []
     for m in members:
         consent = consents.get(m.student_id)
@@ -400,6 +408,20 @@ async def visible_candidates(
         # hujjatlarni QOPLAMAYDI, ya'ni bu ro'yxat odatda BO'SH bo'ladi —
         # reja §10: "Birinchi relizda roziliksiz asl CV'ni ochma".
         payload["documents"] = await _allowed_documents(db, st.id, consent)
+        last = (feedback.get(m.candidacy.id) or [None])[0]
+        payload["feedback"] = (
+            {"decision": last.decision, "created_at": last.created_at.isoformat()}
+            if last else None
+        )
+        upcoming = [iv for iv in interviews.get(m.candidacy.id, []) if iv.status == "SCHEDULED"]
+        payload["interview"] = (
+            {
+                "scheduled_at": upcoming[0].scheduled_at.isoformat(),
+                "format": upcoming[0].format,
+                "location": upcoming[0].location,
+            }
+            if upcoming else None
+        )
         out.append(payload)
     return out
 
@@ -446,16 +468,31 @@ async def candidate_access(
     funksiyadan o'tadi — aks holda uchta yo'lda uchta nusxa paydo bo'lardi va
     to'rtinchi yo'l qo'shilganda biri unutilardi.
     """
-    _member, deny = await _member_or_deny(db, link, student_id)
+    _member, consent, deny = await _access(db, link, student_id)
+    return consent, deny
+
+
+async def member_access(
+    db: AsyncSession, link: EmployerAccessLink, student_id: uuid.UUID
+) -> tuple[CandidateListMember | None, str | None]:
+    """`candidate_access` bilan BIR XIL tekshiruv, lekin a'zoni qaytaradi —
+    korxona fikri nomzodlikka (`member.candidacy`) bog'lanadi (4-bosqich)."""
+    member, _consent, deny = await _access(db, link, student_id)
+    return member, deny
+
+
+async def _access(db: AsyncSession, link: EmployerAccessLink, student_id: uuid.UUID):
+    """`(a'zo, rozilik, rad_sababi)` — barcha korxona yo'llarining YAGONA tekshiruvi."""
+    member, deny = await _member_or_deny(db, link, student_id)
     if deny is not None:
-        return None, deny
+        return None, None, deny
     clist = link.candidate_list
     consent = await consent_service.active_for(
         db, student_id, company_id=clist.company_id, job_id=clist.job_id
     )
     if consent is None:
-        return None, DENY_NO_CONSENT
-    return consent, None
+        return None, None, DENY_NO_CONSENT
+    return member, consent, None
 
 
 async def document_or_deny(

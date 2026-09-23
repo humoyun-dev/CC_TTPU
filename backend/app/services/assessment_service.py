@@ -142,5 +142,27 @@ async def history(db: AsyncSession, viewer: User, application_id) -> list[dict]:
         }
         for o in overrides
     ]
+    # Suhbatlar va korxona fikri (4-bosqich) — "suhbatdan yakuniy natijagacha
+    # tarix" bitta vaqt chizig'ida.
+    from app.models.application import EmployerFeedback, Interview
+
+    for iv in (
+        await db.execute(select(Interview).where(Interview.application_id == app.id))
+    ).scalars():
+        rows.append({
+            "at": iv.scheduled_at, "kind": "interview", "key": iv.format,
+            "old_status": None, "status": iv.status,
+            "note": iv.result_note or iv.location, "author": None, "source": "web",
+        })
+    for fb in (
+        await db.execute(
+            select(EmployerFeedback).where(EmployerFeedback.application_id == app.id)
+        )
+    ).scalars():
+        rows.append({
+            "at": fb.created_at, "kind": "employer_feedback", "key": fb.reason_code,
+            "old_status": None, "status": fb.decision,
+            "note": fb.comment, "author": None, "source": "employer_link",
+        })
     rows.sort(key=lambda r: r["at"], reverse=True)
     return rows

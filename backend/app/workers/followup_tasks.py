@@ -83,9 +83,15 @@ async def _tick_once(now: datetime | None = None) -> dict:
     # o'rniga mavjud tikga ulanadi — ikkalasi ham "muddati o'tgan ish"
     # haqida va bir xil davriylik yetarli.
     reminders = await _remind_overdue_requests(moment)
+    # Suhbat eslatmasi (4-bosqich) — o'sha tikda, alohida beat yozuvisiz.
+    async with AsyncSessionLocal() as db:
+        from app.services import hiring_service
+
+        interview_reminders = await hiring_service.remind_upcoming(db, moment)
+        await db.commit()
     return {
         "sent": sent, "flagged": flagged, "skipped": skipped,
-        **escalated, **reminders,
+        **escalated, **reminders, "interview_reminders": interview_reminders,
     }
 
 

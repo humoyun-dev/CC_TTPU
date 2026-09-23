@@ -30,7 +30,7 @@
 | 1 | Pilotga tayyorlash | ✅ bajarildi (2026-09-21, PR #12–#13) |
 | 2 | Koordinator ish joyi | ✅ bajarildi (2026-09-24): ommaviy amallar va muddat eslatmasi (PR #15), korxonalar bilan aloqa tarixi (0018) |
 | 3 | Muhandislik profili va izohli saralash | ✅ bajarildi (2026-09-24): katalog, afzal talablar, izohli moslik, xodim tuzatishi, sertifikatning 4 holati, loyihalar, AI baholash to'plami (0019) |
-| 4 | Korxona bilan ishga olish jarayoni | ⬜ |
+| 4 | Korxona bilan ishga olish jarayoni | ✅ bajarildi (2026-09-24): korxona fikri, suhbatlar va eslatmalar, rad sababi kodlari, taklif tafsiloti, yagona vaqt chizig'i (0020) |
 | 5 | Talaba uchun karyera yordami | ⬜ |
 | 6 | Bandlik analitikasi va pilot bahosi | ⬜ |
 | — | Parallel: AI rejimi (bulutli, xarajat cheklovlari), talabalar reestri | ✅ (2026-09-23) |
@@ -2372,6 +2372,34 @@ yopildi.
 - ruff, ikkala frontend build, uchala locale to'plamining pariteti;
 - `scripts/pilot.py` — **41 qadam**, bo'shatish oqimi ham ichida;
 - nginx maskalashi ishlab turgan nginx ustida jonli tekshirildi.
+
+## 12 haftalik reja — 4-bosqich: korxona bilan ishga olish jarayoni (2026-09-24)
+
+Qabul mezoni: **"korxona fikri koordinatorga qaytadi; nomzodning suhbatdan
+yakuniy natijagacha tarixi saqlanadi"**. Qarorlar: §4.20, **JC–JJ**.
+Migratsiya 0020.
+
+| Reja bandi | Qilingani |
+|---|---|
+| Korxona ko'rinishini rivojlantirish | Havola sahifasida har nomzodga fikr formasi (qaror, rad sababi, izoh, qulay vaqt); korxona o'z oxirgi fikrini va kelishilgan suhbatni ko'radi |
+| Nomzodga fikr | `employer_feedback` — koordinatorga ish joyida ("Korxona fikri") va Telegram/pochta xabari bilan qaytadi; "ko'rildi" belgisi |
+| Suhbat vaqti | `interviews` — vaqt, format, joy; talabaga xabar; ko'chirish, bekor qilish, natija (bo'ldi/kelmadi) |
+| Bosqichlar | "Bo'ldi" → `SHARED` dan `INTERVIEW`; qolgan bosqichlar mavjud qoidalar bilan (`candidacy_service`) |
+| Taklif va rad sababi | `outcome_reason_code` (13 kod, REJECTED/WITHDRAWN da majburiy), `offer_details` (lavozim, maosh, sana) |
+| Eslatmalar | 24 soat oldin talabaga va mas'ul xodimga (bir marta, vaqt ko'chsa qayta); ish joyida "Suhbatlar" bloki — o'tib ketgan, natijasi yozilmagan suhbat ish sifatida |
+| Tarix | Qaror tarixi: holat o'zgarishlari + baho tuzatishlari + suhbatlar + korxona fikri, bitta vaqt chizig'ida |
+
+### Tekshiruv
+
+- `test_m38` (3): fikr koordinatorga qaytadi va holatni o'zgartirmaydi,
+  sababsiz rad 422, a'zo bo'lmagan nomzod 404, "ko'rildi" ish joyidan
+  tushiradi; suhbat Toshkent vaqti bilan saqlanadi, talabaga va korxonaga
+  ko'rinadi, eslatma bir marta, ko'chirilsa qayta, "bo'ldi" → INTERVIEW,
+  yakunlangan suhbat 409, tarixda suhbat bor; sabab kodi va taklif
+  tafsiloti qoidalari. `test_m18` yangi qoidaga moslandi (REJECTED kod bilan).
+- CI muhitida **392 test**, ruff, migratsiya aylanmasi, ikkala build.
+- Jonli dev: pilot **42 qadam**; korxona sahifasi brauzerda — forma chiziladi,
+  "Rad etamiz" tanlanganda sabab maydoni majburiy bo'lib chiqadi.
 
 ## 12 haftalik reja — 3-bosqich: muhandislik profili va izohli saralash (2026-09-24)
 

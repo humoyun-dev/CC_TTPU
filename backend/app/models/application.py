@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
     CheckConstraint,
@@ -29,6 +29,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -97,6 +98,11 @@ class Application(UUIDMixin, TimestampMixin, Base):
         PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
     outcome_recorded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Rad/voz kechish sababi KODI (migratsiya 0020, `candidacy_service.REASON_CODES`)
+    # — tahlil uchun; erkin matn `status_reason` da qoladi.
+    outcome_reason_code: Mapped[str | None] = mapped_column(String(32))
+    # Ish taklifi tafsiloti: {"position", "salary", "start_date"} — OFFERED da.
+    offer_details: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
     job: Mapped["Job"] = relationship(back_populates="applications")
     student: Mapped["Student"] = relationship(back_populates="applications")
@@ -167,3 +173,58 @@ class AssessmentOverride(UUIDMixin, Base):
     )
 
     author: Mapped["User | None"] = relationship(foreign_keys=[created_by])
+
+
+class EmployerFeedback(UUIDMixin, Base):
+    """Korxonaning nomzod haqidagi fikri — havola orqali (migratsiya 0020).
+
+    Nomzodlik HOLATINI O'ZGARTIRMAYDI: bosqichni faqat xodim qayd etadi
+    (reja §9). Fikr koordinatorga ISH bo'lib qaytadi — `handled_at` bo'sh
+    bo'lsa ish joyida turadi.
+    """
+
+    __tablename__ = "employer_feedback"
+
+    application_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("applications.id", ondelete="CASCADE"), nullable=False
+    )
+    access_link_id: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("employer_access_links.id", ondelete="SET NULL")
+    )
+    decision: Mapped[str] = mapped_column(String(16), nullable=False)
+    reason_code: Mapped[str | None] = mapped_column(String(32))
+    comment: Mapped[str | None] = mapped_column(Text)
+    proposed_times: Mapped[str | None] = mapped_column(Text)
+    handled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    handled_by: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    application: Mapped["Application"] = relationship()
+
+
+class Interview(UUIDMixin, TimestampMixin, Base):
+    """Suhbat — vaqt, format, joy va natija (migratsiya 0020)."""
+
+    __tablename__ = "interviews"
+
+    application_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("applications.id", ondelete="CASCADE"), nullable=False
+    )
+    scheduled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    format: Mapped[str] = mapped_column(String(8), nullable=False)
+    location: Mapped[str | None] = mapped_column(Text)
+    notes: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(12), nullable=False, server_default="SCHEDULED")
+    result_note: Mapped[str | None] = mapped_column(Text)
+    # "Eslatma ketdi" — yagona manba (0014 dagi `reminded_at` kabi). Vaqt
+    # o'zgarsa NULL ga qaytadi: yangi vaqt yangi eslatmaga haqli.
+    reminded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+    application: Mapped["Application"] = relationship()

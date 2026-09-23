@@ -196,6 +196,13 @@ function Row({ app, onChanged }: { app: MyApplication; onChanged: () => void }) 
             {t(`candidacy.${app.candidacy_status}`)}
           </Badge>
         </div>
+        {app.next_interview && (
+          <p className="rounded-md bg-muted px-2 py-1 text-sm">
+            📅 {t("applications.interview")}:{" "}
+            <b>{new Date(app.next_interview.scheduled_at).toLocaleString()}</b> ·{" "}
+            {app.next_interview.location || t(`applications.format_${app.next_interview.format}`)}
+          </p>
+        )}
 
         <Button size="sm" variant="outline" onClick={() => setOpen((v) => !v)}>
           {open ? t("applications.hideDetails") : t("applications.showDetails")}

@@ -472,6 +472,7 @@ async def test_terminal_status_stops_followups() -> None:
             await candidacy_service.record_outcome(
                 db, officer, cand,
                 new_status=CandidacyStatus.REJECTED,
+                reason_code="POSITION_FILLED",
                 reason="Korxona boshqa nomzodni tanladi",
             )
             await db.commit()

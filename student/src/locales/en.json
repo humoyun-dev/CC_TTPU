@@ -209,5 +209,9 @@
   "profile.projectDescription": "Short description",
   "profile.addProject": "Add project",
   "profile.removeProject": "Remove project",
-  "jobs.preferred": "Preferred"
+  "jobs.preferred": "Preferred",
+  "applications.interview": "Interview",
+  "applications.format_ONSITE": "At the company",
+  "applications.format_ONLINE": "Online",
+  "applications.format_PHONE": "By phone"
 }

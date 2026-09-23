@@ -1,5 +1,10 @@
 """Barcha ORM modellari — Base.metadata to'liq bo'lishi uchun shu yerdan import qilinadi."""
-from app.models.application import Application, AssessmentOverride
+from app.models.application import (
+    Application,
+    AssessmentOverride,
+    EmployerFeedback,
+    Interview,
+)
 from app.models.audit import AuditLog
 from app.models.base import Base
 from app.models.catalog import CatalogItem
@@ -37,6 +42,8 @@ __all__ = [
     "Job",
     "Application",
     "AssessmentOverride",
+    "EmployerFeedback",
+    "Interview",
     "AuditLog",
     # 0005 — bandlik CRM
     "CatalogItem",
