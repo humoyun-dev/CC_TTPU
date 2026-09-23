@@ -31,7 +31,7 @@
 | 2 | Koordinator ish joyi | ✅ bajarildi (2026-09-24): ommaviy amallar va muddat eslatmasi (PR #15), korxonalar bilan aloqa tarixi (0018) |
 | 3 | Muhandislik profili va izohli saralash | ✅ bajarildi (2026-09-24): katalog, afzal talablar, izohli moslik, xodim tuzatishi, sertifikatning 4 holati, loyihalar, AI baholash to'plami (0019) |
 | 4 | Korxona bilan ishga olish jarayoni | ✅ bajarildi (2026-09-24): korxona fikri, suhbatlar va eslatmalar, rad sababi kodlari, taklif tafsiloti, yagona vaqt chizig'i (0020) |
-| 5 | Talaba uchun karyera yordami | ⬜ |
+| 5 | Talaba uchun karyera yordami | ✅ bajarildi (2026-09-24): keyingi qadamlar, vakansiyaga tayyorgarlik, CV tahlili, vakansiya bo'yicha sinov suhbati (web + bot) |
 | 6 | Bandlik analitikasi va pilot bahosi | ⬜ |
 | — | Parallel: AI rejimi (bulutli, xarajat cheklovlari), talabalar reestri | ✅ (2026-09-23) |
 
@@ -2372,6 +2372,44 @@ yopildi.
 - ruff, ikkala frontend build, uchala locale to'plamining pariteti;
 - `scripts/pilot.py` — **41 qadam**, bo'shatish oqimi ham ichida;
 - nginx maskalashi ishlab turgan nginx ustida jonli tekshirildi.
+
+## 12 haftalik reja — 5-bosqich: talaba uchun karyera yordami (2026-09-24)
+
+Qabul mezoni: **"talaba tavsiyaning sababini tushunadi, bajaradigan keyingi
+qadamini ko'radi; AI mavjud bo'lmagan tajribani CV'ga qo'shmaydi"**.
+Qarorlar: §4.21, **JK–JS**. Migratsiya yo'q.
+
+| Reja bandi | Qilingani |
+|---|---|
+| CV bo'yicha aniq tavsiyalar | `POST /assistant/cv-review`: nima o'qildi / sifat (AI, `review_cv`) / moslik (izoh) — uch alohida qism; qo'riqchi yo'q ko'nikmani "o'rganing" ga ko'chiradi |
+| Profilni to'ldirish | `GET /students/me/next-steps`: to'liqlik foizi va muhimlik tartibida qadamlar, har biri sababi bilan (web kartasi + bot "🧭 Keyingi qadamlar") |
+| Tanlangan vakansiyaga tayyorgarlik | `POST /assistant/prepare`: talablar holati, vazifalar, AI maslahati (keshlanadi); web'da "Tayyorlanish", botda "🎯 Tayyorlanish" |
+| Ko'nikma yetishmovchiligi bo'yicha vazifalar | `derive_tasks`: o'rganish / tasdiqlash / sertifikat — dalil paydo bo'lsa o'zi yo'qoladi; `skill-gap` endi katalog va loyihani ham hisobga oladi |
+| Matnli sinov suhbatini yaxshilash | Vakansiya talablaridan 5 savol, javobga asoslangan fikr, yakuniy xulosa (web: `?job=`) |
+
+### Jonli sinovda topilgan va tuzatilgan (bot, Telegram Web)
+
+- AI maslahati Markdown'i xom `**` bo'lib chiqardi → `md_to_html`.
+- Uzun xabar HTML tegining o'rtasidan kesilib, Telegram "can't parse
+  entities" bilan rad etdi → avval xom matn qisqartiriladi (`_fit_html`).
+- HTML'ga aylantirish matnni uzaytirib 4096 dan oshirardi → sig'maguncha
+  qisqartirish.
+- "0 ta faol vakansiya til talab qiladi" degan chalg'ituvchi qadam → faqat
+  shunday vakansiya bo'lsa.
+- Mavjud karyera chati ham AI javobini ekranlamay yuborardi (`<` xabarni
+  yiqitishi mumkin edi) → o'sha yordamchidan o'tadi.
+
+### Tekshiruv
+
+- `test_m39` (9): qo'riqchi, vazifalar, keyingi qadamlar (sabab tarjima
+  qilingan, loyiha qo'shilgach yo'qoladi), tayyorgarlik AI o'chiqligida ham
+  vazifa beradi, yopiq vakansiya 404, CV tahlilining uch qismi va AI yo'q
+  ko'nikmani qo'sha olmasligi, CV yo'q / o'qilmagan holat, suhbat vakansiya
+  kontekstida (korxona nomi ketmaydi), Markdown→HTML va chegara.
+  `test_m20` / `test_m28` qo'riqchilariga yangi modul va callback qo'shildi.
+- CI muhitida **402 test**, ruff, ikkala build.
+- Jonli: botda "🧭 Keyingi qadamlar" (17%, 5 qadam sababi bilan) va
+  "🎯 Tayyorlanish" (vazifalar + formatlangan maslahat).
 
 ## 12 haftalik reja — 4-bosqich: korxona bilan ishga olish jarayoni (2026-09-24)
 

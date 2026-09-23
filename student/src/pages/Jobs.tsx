@@ -9,6 +9,7 @@ import { Badge, Register, RegisterRow } from "@/components/ui/card";
 import { Empty } from "@/components/ui/empty";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/sonner";
+import { NextSteps, Prepare } from "@/components/Career";
 
 export function Jobs() {
   const { t, i18n } = useTranslation();
@@ -17,6 +18,8 @@ export function Jobs() {
   // berilgan" haqiqati SERVERDAN keladi (`j.applied`) — aks holda sahifa
   // yangilangandan keyin tugma yana faol bo'lib, talaba bosib 409 olardi.
   const [applied, setApplied] = useState<Record<string, string>>({});
+  // Tayyorgarlik paneli ochiq vakansiya (5-bosqich) — bittasi, ro'yxat uzun.
+  const [prepFor, setPrepFor] = useState<string | null>(null);
 
   const apply = async (id: string) => {
     try {
@@ -42,6 +45,8 @@ export function Jobs() {
           data ? <span className="text-sm text-muted-foreground">{data.length}</span> : undefined
         }
       />
+      {/* Keyingi qadamlar — eng muhim uchtasi; to'liq ro'yxat profilda. */}
+      <NextSteps limit={3} />
       {loading && <SkeletonRows rows={4} />}
       {!loading && (data?.length ?? 0) === 0 && (
         <Empty icon={<Briefcase />} title={t("jobs.empty")} description={t("jobs.emptyHint")} />
@@ -96,7 +101,16 @@ export function Jobs() {
                     </Button>
                   )}
                   {error && <p className="mt-1 max-w-[20ch] text-xs text-destructive">{error}</p>}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="mt-1"
+                    onClick={() => setPrepFor(prepFor === j.id ? null : j.id)}
+                  >
+                    {t("career.prepare")}
+                  </Button>
                 </div>
+                {prepFor === j.id && <Prepare jobId={j.id} />}
               </RegisterRow>
             );
           })}

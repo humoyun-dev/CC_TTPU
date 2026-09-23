@@ -22,12 +22,14 @@ from pydantic import BaseModel, Field
 
 from app.ai_pipeline.base import AIProvider
 from app.ai_pipeline.prompts import lang_name
+from app.ai_pipeline.prompts.assistant import CV_REVIEW_SYSTEM, cv_review_prompt
 from app.ai_pipeline.prompts.shortlisting import SYSTEM as MATCH_SYSTEM
 from app.ai_pipeline.prompts.shortlisting import match_user_prompt
 from app.ai_pipeline.prompts.verification import verification_prompt
 from app.ai_pipeline.schemas import (
     CandidateMatchResult,
     ChatMessage,
+    CVReviewResult,
     DocumentVerificationResult,
     ResumeParseResult,
 )
@@ -69,6 +71,19 @@ class _GMatch(BaseModel):
     reasoning: str
     matched_skills: list[str] = Field(default_factory=list)
     missing_skills: list[str] = Field(default_factory=list)
+
+
+class _GCVIssue(BaseModel):
+    section: str
+    problem: str
+    suggestion: str
+
+
+class _GCVReview(BaseModel):
+    summary: str
+    issues: list[_GCVIssue] = Field(default_factory=list)
+    skills_to_highlight: list[str] = Field(default_factory=list)
+    skills_to_learn: list[str] = Field(default_factory=list)
 
 
 def _l2_normalize(vec: list[float]) -> list[float]:
@@ -201,6 +216,22 @@ class GeminiProvider(AIProvider):
             ),
         )
         return CandidateMatchResult(**_GMatch(**_payload(resp)).model_dump())
+
+    async def review_cv(
+        self, *, cv_context: dict, job_context: dict | None = None, language: str = "uz"
+    ) -> CVReviewResult:
+        resp = await self._generate(
+            contents=cv_review_prompt(
+                cv_context=cv_context, job_context=job_context, language=language
+            ),
+            config=types.GenerateContentConfig(
+                system_instruction=CV_REVIEW_SYSTEM,
+                response_mime_type="application/json",
+                response_schema=_GCVReview,
+                temperature=settings.AI_SKILLGAP_TEMPERATURE,
+            ),
+        )
+        return CVReviewResult(**_GCVReview(**_payload(resp)).model_dump())
 
     async def chat(
         self,

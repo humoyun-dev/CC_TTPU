@@ -9,7 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.security import ActingUser
-from app.services import student_service
+from app.schemas.assistant import NextStepsOut
+from app.services import career_service, student_service
 from app.schemas.student import (
     ProjectIn,
     SkillIn,
@@ -58,3 +59,9 @@ async def add_project(payload: ProjectIn, user: ActingUser, db: DB) -> StudentOu
 @router.delete("/me/projects/{project_id}", response_model=StudentOut)
 async def delete_project(project_id: uuid.UUID, user: ActingUser, db: DB) -> StudentOut:
     return await student_service.delete_project(db, user, project_id)
+
+
+@router.get("/me/next-steps", response_model=NextStepsOut)
+async def next_steps(user: ActingUser, db: DB) -> NextStepsOut:
+    """Keyingi qadamlar (5-bosqich) — har biri SABABI bilan, muhimlik tartibida."""
+    return await career_service.next_steps(db, user)

@@ -17,12 +17,14 @@ import httpx
 
 from app.ai_pipeline.base import AIProvider
 from app.ai_pipeline.prompts import lang_name
+from app.ai_pipeline.prompts.assistant import CV_REVIEW_SYSTEM, cv_review_prompt
 from app.ai_pipeline.prompts.shortlisting import SYSTEM as MATCH_SYSTEM
 from app.ai_pipeline.prompts.shortlisting import match_user_prompt
 from app.ai_pipeline.prompts.verification import verification_prompt
 from app.ai_pipeline.schemas import (
     CandidateMatchResult,
     ChatMessage,
+    CVReviewResult,
     DocumentVerificationResult,
     ResumeParseResult,
 )
@@ -151,6 +153,26 @@ class LocalProvider(AIProvider):
             temperature=settings.AI_SHORTLIST_TEMPERATURE,
         )
         return CandidateMatchResult(**data)
+
+    async def review_cv(
+        self, *, cv_context: dict, job_context: dict | None = None, language: str = "uz"
+    ) -> CVReviewResult:
+        data = await self._chat_json(
+            [
+                {"role": "system", "content": CV_REVIEW_SYSTEM},
+                {
+                    "role": "user",
+                    "content": cv_review_prompt(
+                        cv_context=cv_context, job_context=job_context, language=language
+                    )
+                    + '\nFaqat JSON: {"summary": str, "issues": [{"section": str, '
+                    '"problem": str, "suggestion": str}], "skills_to_highlight": [str], '
+                    '"skills_to_learn": [str]}',
+                },
+            ],
+            temperature=settings.AI_SKILLGAP_TEMPERATURE,
+        )
+        return CVReviewResult(**data)
 
     async def chat(
         self,

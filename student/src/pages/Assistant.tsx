@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { api, ApiError, type ChatTurn } from "@/lib/api";
 import { PageHeader } from "@/components/AppShell";
@@ -11,7 +12,11 @@ const CHAT_WINDOW = 16;
 
 export function Assistant() {
   const { t } = useTranslation();
-  const [mode, setMode] = useState<"career" | "interview">("career");
+  // `?job=<id>` — sinov suhbati TANLANGAN vakansiya uchun (5-bosqich): savollar
+  // uning talablaridan tuziladi.
+  const [params] = useSearchParams();
+  const jobId = params.get("job");
+  const [mode, setMode] = useState<"career" | "interview">(jobId ? "interview" : "career");
   const [history, setHistory] = useState<ChatTurn[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -24,7 +29,7 @@ export function Assistant() {
     setText("");
     setBusy(true);
     try {
-      const r = await api.chat(next.slice(-CHAT_WINDOW), mode);
+      const r = await api.chat(next.slice(-CHAT_WINDOW), mode, mode === "interview" ? jobId : null);
       setHistory([...next, { role: "assistant", content: r.reply }]);
     } catch (e) {
       setHistory([
@@ -55,6 +60,9 @@ export function Assistant() {
           </div>
         }
       />
+      {jobId && mode === "interview" && (
+        <p className="mb-2 text-xs text-muted-foreground">{t("career.interviewForJob")}</p>
+      )}
       <div className="flex-1 space-y-2 overflow-y-auto rounded-md border border-border bg-card p-4">
         {/* Bo'sh ekran — taklif, bo'shliq emas: nimadan boshlashni
             aytmasa talaba oq maydonga qarab turadi. */}
