@@ -114,13 +114,11 @@ async def main():
         )
     from app.core.database import AsyncSessionLocal
     from app.core.security import create_access_token
-    from app.core import tokens
     from app.models.enums import UserRole
     from app.models.user import User
 
     bot_h = {"Authorization": f"Bearer {settings.TELEGRAM_BOT_TOKEN}"}
     tg_id = _tg_id(TAG)
-    email = f"pilot.{TAG}@turin.uz"
 
     async with httpx.AsyncClient(base_url=BASE, timeout=60) as c:
         # ── 1. BOT: ro'yxatdan o'tish ────────────────────────────────────
