@@ -692,6 +692,8 @@ qolib ketardi.
 | **JZ** | Joylashish — kim tasdiqlagani bo'yicha (`outcome_source`): markaz / korxona / talaba / noma'lum | Reja §12: tasdiqlangan va o'zi bildirgan bandlik aralashmasin |
 | **KA** | Fakultet — yo'nalishning OTA katalog yozuvi; ota yo'q yo'nalish o'zi guruh | Yangi ustun kerak emas (`parent_id` bor). Ota yo'q yo'nalish "—" ga tushsa fakultetlar yig'indisi talabalar sonidan kam chiqardi |
 | **KB** | `.xlsx` eksport hamon QOLDIRILGAN (qaror BB), CSV `shortlisting` ga kengaytirildi | Bitta jadval uchun CSV yetarli; yangi bog'liqlik ko'p varaqli kitob kerak bo'lganda |
+| **KC** | Pochta (SMTP) so'rov ICHIDA qoladi — navbatga ko'chirilmadi | 0017 dan beri pochta IXTIYORIY va ikkinchi darajali (kod va Telegramsiz hisobning zaxira parol havolasi). Kod xatida talaba xatoni DARHOL ko'rishi kerak (503 — "qayta urining"); navbatda esa kod jimgina kelmay qolardi. Sekin SMTP xavfi qaror GM (thread havzasi 64) bilan yumshatilgan. Qayta ko'rish sharti: pochta asosiy kanalga aylansa |
+| **KD** | Talaba ID SHAKLI tekshiriladi: bo'shliqsiz, harf/raqam/chiziqcha, 4–20 belgi, kamida bitta raqam | Botda ID o'rniga ism yozilsa u talaba ID va web login bo'lib qolardi (jonli sinovda: "Test TugmaLINKTEST01"). Harf registri o'zgartirilmaydi — reestr solishtirishi baribir normallashtiradi |
 
 ---
 

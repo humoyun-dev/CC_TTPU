@@ -2373,6 +2373,17 @@ yopildi.
 - `scripts/pilot.py` — **41 qadam**, bo'shatish oqimi ham ichida;
 - nginx maskalashi ishlab turgan nginx ustida jonli tekshirildi.
 
+## Texnik qarzlar yopilishi (2026-09-24)
+
+| Qarz | Holat |
+|---|---|
+| Talaba ID tekshiruvi bo'sh edi (ism ID bo'lib saqlanardi) | ✅ shakl tekshiriladi (qaror KD), botda darhol javob |
+| Pochta (SMTP) so'rov ichida | ⚖ ataylab qoldirildi (qaror KC) — sababi va qayta ko'rish sharti yozilgan |
+| Sinov kuni ochilgan test hisobi | ✅ o'chirildi |
+| `supervisord` restart'da yetim uvicorn | ✅ `exec` (PR #16); image qayta qurilganda kuchga kiradi |
+| CI muhitiga bog'liq testlar (SMTP, bot nomi) | ✅ tuzatildi; lokal tekshiruv endi `env -i` bilan faqat `ci.yml` o'zgaruvchilarida |
+| `.xlsx` eksport | ⚖ qaror BB/KB bo'yicha CSV yetarli |
+
 ## 12 haftalik reja — 6-bosqich: bandlik analitikasi va pilot bahosi (2026-09-24)
 
 Qabul mezoni: **"hisobotdagi har raqam boshlang'ich yozuvlarga bog'langan;
