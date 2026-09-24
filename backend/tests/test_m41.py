@@ -458,3 +458,41 @@ def test_every_button_handler_removes_its_buttons() -> None:
             if not any(k in head for k in keep) and not closes.search(block):
                 offenders.append(f"{path.name}: {head}")
     assert not offenders, f"tugmasi qolib ketadigan handlerlar: {offenders}"
+
+
+async def test_admin_students_list_and_profile() -> None:
+    """Admin «Talabalar» bo'limi: ro'yxatda yangi maydonlar, profilda reestr
+    qatori (xodim solishtiradi), anketa taklifi va bandlik; talabaga yopiq."""
+    from app.core.security import create_access_token
+
+    tg, sid = _ids()
+    try:
+        async with AsyncSessionLocal() as db:
+            db.add(StudentRegistryEntry(
+                student_id_number=sid, full_name="BOSHQA ODAM", birth_date=date(2001, 1, 1),
+                source_sheet=_SHEET, source_file="m41.xlsx", import_batch=uuid.uuid4(),
+            ))
+            officer = (await db.execute(select(User).where(User.username == "admin"))).scalar_one()
+            await db.commit()
+        oh = {"Authorization": f"Bearer {create_access_token(str(officer.id), officer.role.value)}"}
+        async with await _client() as c:
+            await _profile(c, tg, sid)
+            for step, value in (("employment", "UNEMPLOYED"), ("wants_help", False),
+                                ("suggestion", "Kutubxona kechgacha")):
+                await c.patch("/registration/me", headers=_h(tg), json={"step": step, "value": value})
+            rows = (await c.get("/admin/students?newest_first=true&registry_verified=false", headers=oh)).json()
+            row = next(r for r in rows if r["student_id_number"] == sid)
+            assert row["phone_number"] == "+998901234567" and row["employment_status"] == "NOT_SEEKING"
+            assert row["created_at"] and not row["registry_verified"]
+
+            prof = (await c.get(f"/admin/students/{row['student_id']}", headers=oh)).json()
+            assert prof["registry"]["check"] == "name_mismatch"
+            assert prof["registry"]["entries"][0]["full_name"] == "BOSHQA ODAM", "xodim solishtira olmaydi"
+            assert prof["registration"]["suggestion"] == "Kutubxona kechgacha"
+            assert prof["surveys"][0]["status"] == "NOT_SEEKING"
+            assert prof["gender"] == "MALE" and prof["telegram_linked"] is True
+
+            student_tok = {"Authorization": f"Bearer {create_access_token(str(prof['user_id']), 'STUDENT')}"}
+            assert (await c.get(f"/admin/students/{row['student_id']}", headers=student_tok)).status_code == 403
+    finally:
+        await _purge(tg)

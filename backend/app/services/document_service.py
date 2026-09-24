@@ -196,6 +196,15 @@ async def for_staff_view(db: AsyncSession, student_id: uuid.UUID) -> list[dict]:
                 "is_shareable": d.is_shareable,
                 "download_url": url,
                 "created_at": d.created_at,
+                # Admin profili (0022): to'rt holat va AI o'qigan asosiy qiymatlar.
+                "checks": d.checks,
+                "summary": {
+                    k: (d.ai_extracted_data or {}).get(k)
+                    for k in ("certificate_type", "score_or_grade", "cefr_level",
+                              "language_code", "organization", "position", "extracted_name")
+                    if (d.ai_extracted_data or {}).get(k)
+                },
+                "review_notes": d.review_notes,
             }
         )
     return out

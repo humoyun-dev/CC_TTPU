@@ -11,6 +11,7 @@ import {
   Building2,
   LayoutDashboard,
   GitBranch,
+  GraduationCap,
   Inbox,
   ListTree,
   LogOut,
@@ -74,6 +75,8 @@ export function useNavItems(): NavItem[] {
     { to: "/jobs", label: t("nav.jobs"), icon: Briefcase, perm: "CANDIDATE_READ" },
     // GET /admin/requests -> REQUEST_REVIEW YOKI STAFF_TASK_ASSIGN
     { to: "/requests", label: t("nav.requests"), icon: Inbox, perm: "REQUEST_REVIEW" },
+    // GET /admin/students -> CANDIDATE_READ (ro'yxat va profil, 0022)
+    { to: "/students", label: t("nav.students"), icon: GraduationCap, perm: "CANDIDATE_READ" },
     // GET /admin/registrations -> PROFILE_VERIFY (chala anketalar + qo'lda tasdiq, 0022)
     { to: "/registrations", label: t("nav.registrations"), icon: UserCheck, perm: "PROFILE_VERIFY" },
     { to: "/companies", label: t("nav.companies"), icon: Building2, perm: "CANDIDATE_READ" },

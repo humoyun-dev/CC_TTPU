@@ -38,6 +38,7 @@ from app.models.user import User
 from app.schemas.assessment import AssessmentIn, DecisionEventOut, ExplanationOut
 from app.schemas.audit import AuditRow
 from app.schemas.registration import AnswerIn, OpenRegistrationRow, RegistrationState
+from app.schemas.student_admin import StaffStudentProfile
 from app.schemas.hiring import FeedbackOut, InterviewIn, InterviewOut, InterviewUpdate
 from app.schemas.document import DocumentOut, DocumentReviewIn, ReviewQueueRow, SourceVerifyIn
 from app.schemas.followup import FollowUpOut, ResolveIn, StaffTaskOut
@@ -448,6 +449,8 @@ async def search_students(
     registry_verified: Annotated[
         bool | None, Query(description="universitet ro'yxatida tasdiqlanganmi")
     ] = None,
+    region_id: Annotated[uuid.UUID | None, Query()] = None,
+    newest_first: Annotated[bool, Query(description="Talabalar bo'limi: yangilari tepada")] = False,
 ) -> list[StudentSearchRow]:
     """Talaba qidiruvi — nomzodlar ro'yxatini yig'ish uchun (reja §8).
 
@@ -469,9 +472,12 @@ async def search_students(
         skill=skill,
         verified_skills_only=verified_skills_only,
         registry_verified=registry_verified,
+        region_id=region_id,
+        newest_first=newest_first,
         limit=pg.limit,
         offset=pg.offset,
     )
+    statuses = await student_service.latest_statuses(db, [s.id for s in rows])
     return [
         StudentSearchRow(
             student_id=s.id,
@@ -485,9 +491,19 @@ async def search_students(
             verified_skills=[k.skill_name for k in s.skills if k.is_verified],
             unverified_skills=[k.skill_name for k in s.skills if not k.is_verified],
             registry_verified=s.registry_matched_at is not None,
+            phone_number=s.phone_number,
+            region=s.region,
+            employment_status=statuses.get(s.id),
+            created_at=s.created_at,
         )
         for s in rows
     ]
+
+
+@router.get("/students/{student_id}", response_model=StaffStudentProfile)
+async def student_profile(student_id: uuid.UUID, officer: CandidateReader, db: DB) -> dict:
+    """Talabaning to'liq profili — admin «Talabalar» bo'limi (0022)."""
+    return await student_service.staff_profile(db, student_id)
 
 
 @router.post("/students/{student_id}/registry-verify")

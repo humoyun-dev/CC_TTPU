@@ -155,6 +155,7 @@ class Student(UUIDMixin, TimestampMixin, Base):
     # o'zi JOIN yozadi — yoki async sessiyada lazy load'ga tushib MissingGreenlet
     # oladi. `selectinload(Student.program)` bilan yuklanadi.
     program: Mapped["CatalogItem"] = relationship(foreign_keys=[program_id])
+    region: Mapped["CatalogItem | None"] = relationship(foreign_keys=[region_id])
     skills: Mapped[list["StudentSkill"]] = relationship(
         back_populates="student", cascade="all, delete-orphan"
     )

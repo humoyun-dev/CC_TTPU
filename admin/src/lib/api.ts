@@ -363,6 +363,7 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ step, value }),
     }),
+  studentProfile: (studentId: string) => req<StaffStudentProfile>(`/admin/students/${studentId}`),
   registryVerify: (studentId: string) =>
     req<{ student_id: string; registry_verified: boolean }>(
       `/admin/students/${studentId}/registry-verify`,
@@ -623,6 +624,66 @@ export type StudentRow = {
   unverified_skills: string[];
   /** Universitet ro'yxatida topildimi (0016). Korxonaga taqdim etishdan oldin. */
   registry_verified: boolean;
+  // «Talabalar» bo'limi (0022)
+  phone_number?: string | null;
+  region?: CatalogRef | null;
+  employment_status?: string | null;
+  created_at?: string | null;
+};
+export type StaffStudentProfile = {
+  id: string;
+  user_id: string;
+  first_name: string;
+  last_name: string;
+  student_id_number: string;
+  birth_date: string | null;
+  gender: string | null;
+  phone_number: string | null;
+  email: string | null;
+  telegram_linked: boolean;
+  login: string | null;
+  language: string;
+  program: CatalogRef | null;
+  region: CatalogRef | null;
+  course_year: number | null;
+  graduation_year: number | null;
+  current_gpa: number | null;
+  language_level: string | null;
+  data_source: string;
+  share_with_employers: boolean | null;
+  created_at: string;
+  registry: {
+    verified: boolean;
+    verified_at: string | null;
+    verified_by: string | null;
+    check: string | null;
+    entries: { full_name: string; birth_date: string | null; group_name: string | null; course_year: number | null; program_hint: string | null }[];
+  };
+  registration: { step: string | null; completed_at: string | null; suggestion: string | null } | null;
+  surveys: {
+    id: string;
+    status: string;
+    company_name: string | null;
+    position: string | null;
+    source: string;
+    answers: Record<string, unknown>;
+    created_at: string;
+  }[];
+  requests: { id: string; type: string; status: string; submitted_at: string | null; staff_reply: string | null; source: string | null }[];
+  documents: {
+    id: string;
+    doc_type: string;
+    status: string;
+    is_shareable: boolean;
+    download_url: string | null;
+    created_at: string;
+    checks: Record<string, boolean>;
+    summary: Record<string, string>;
+    review_notes: string | null;
+  }[];
+  applications: { id: string; job_id: string; job_title: string; company_name: string; candidacy_status: string; match_score: number | null; created_at: string }[];
+  skills: { name: string; verified: boolean; source: string | null }[];
+  languages: { code: string; level: string; verified: boolean }[];
 };
 /**
  * Hisobot javobi. `date_field` va `denominator` MAJBURIY tushuntirish

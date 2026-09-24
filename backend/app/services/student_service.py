@@ -411,7 +411,9 @@ async def staff_search(
     skill: str | None = None,
     verified_skills_only: bool = False,
     registry_verified: bool | None = None,
+    region_id=None,
     include_archived: bool = False,
+    newest_first: bool = False,
     limit: int = 50,
     offset: int = 0,
 ) -> list[Student]:
@@ -429,7 +431,7 @@ async def staff_search(
     from app.models.placement import EmploymentSurvey
 
     stmt = select(Student).options(
-        selectinload(Student.skills), selectinload(Student.program)
+        selectinload(Student.skills), selectinload(Student.program), selectinload(Student.region)
     )
     if not include_archived:
         stmt = stmt.where(Student.archived_at.is_(None))
@@ -452,6 +454,8 @@ async def staff_search(
         )
     if program_id is not None:
         stmt = stmt.where(Student.program_id == program_id)
+    if region_id is not None:
+        stmt = stmt.where(Student.region_id == region_id)
     if graduation_year is not None:
         stmt = stmt.where(Student.graduation_year == graduation_year)
     if course_year is not None:
@@ -493,9 +497,138 @@ async def staff_search(
                 .where(EmploymentSurvey.status == employment_status)
             )
         )
-    stmt = (
-        stmt.order_by(Student.current_gpa.desc().nulls_last(), Student.last_name)
-        .limit(limit)
-        .offset(offset)
+    # Talabalar bo'limi — yangi ro'yxatdan o'tganlar tepada; nomzod qidiruvi — GPA.
+    order = (
+        (Student.created_at.desc(),) if newest_first
+        else (Student.current_gpa.desc().nulls_last(), Student.last_name)
     )
+    stmt = stmt.order_by(*order).limit(limit).offset(offset)
     return list((await db.execute(stmt)).scalars())
+
+
+async def latest_statuses(db: AsyncSession, student_ids: list) -> dict:
+    """Talabalar ro'yxati uchun: har talabaning OXIRGI so'rovnoma holati (bitta so'rov)."""
+    from app.models.placement import EmploymentSurvey
+
+    if not student_ids:
+        return {}
+    rows = await db.execute(
+        select(EmploymentSurvey.student_id, EmploymentSurvey.status)
+        .where(EmploymentSurvey.student_id.in_(student_ids))
+        .distinct(EmploymentSurvey.student_id)
+        .order_by(EmploymentSurvey.student_id, EmploymentSurvey.created_at.desc())
+    )
+    return {sid: status.value for sid, status in rows.all()}
+
+
+async def staff_profile(db: AsyncSession, student_id) -> dict:
+    """Admin panelidagi talaba profili — bitta sahifada hamma narsa.
+
+    Reestr qatorlari (ism, sana) ham qaytariladi: reestrda topilmagan yoki
+    ismi mos kelmagan talabani xodim shu yerda solishtirib, qo'lda tasdiqlaydi.
+    """
+    from app.models.application import Application
+    from app.models.placement import EmploymentRequest
+    from app.models.registration import RegistrationDraft
+    from app.models.registry import StudentRegistryEntry
+    from app.services import document_service, survey_service
+
+    student = (
+        await db.execute(
+            select(Student)
+            .options(
+                selectinload(Student.user), selectinload(Student.program), selectinload(Student.region),
+                selectinload(Student.skills), selectinload(Student.languages),
+            )
+            .where(Student.id == student_id)
+        )
+    ).scalar_one_or_none()
+    if student is None:
+        raise HTTPException(status_code=404, detail="Talaba topilmadi")
+    user = student.user
+    verifier = await db.get(User, student.registry_verified_by) if student.registry_verified_by else None
+    draft = await db.get(RegistrationDraft, student.user_id)
+    entries = (
+        await db.execute(
+            select(StudentRegistryEntry).where(
+                StudentRegistryEntry.student_id_number
+                == registry_service.normalize_id(student.student_id_number),
+                StudentRegistryEntry.is_active.is_(True),
+            ).limit(3)
+        )
+    ).scalars().all()
+    requests = (
+        await db.execute(
+            select(EmploymentRequest)
+            .where(EmploymentRequest.student_id == student.id)
+            .order_by(EmploymentRequest.created_at.desc())
+        )
+    ).scalars().all()
+    apps = (
+        await db.execute(
+            select(Application)
+            .options(selectinload(Application.job))
+            .where(Application.student_id == student.id)
+            .order_by(Application.created_at.desc())
+        )
+    ).scalars().all()
+    return {
+        "id": student.id,
+        "user_id": student.user_id,
+        "first_name": student.first_name,
+        "last_name": student.last_name,
+        "student_id_number": student.student_id_number,
+        "birth_date": student.birth_date,
+        "gender": student.gender.value if student.gender else None,
+        "phone_number": student.phone_number,
+        "email": user.corporate_email,
+        "telegram_linked": user.telegram_id is not None,
+        "login": user.username,
+        "language": user.language.value,
+        "program": student.program,
+        "region": student.region,
+        "course_year": student.course_year,
+        "graduation_year": student.graduation_year,
+        "current_gpa": float(student.current_gpa) if student.current_gpa is not None else None,
+        "language_level": student.language_level.value if student.language_level else None,
+        "data_source": student.data_source.value,
+        "share_with_employers": student.share_with_employers,
+        "created_at": student.created_at,
+        "registry": {
+            "verified": student.registry_matched_at is not None,
+            "verified_at": student.registry_matched_at,
+            "verified_by": (verifier.username or verifier.corporate_email) if verifier else None,
+            "check": (draft.answers or {}).get("registry_check") if draft else None,
+            "entries": [
+                {"full_name": e.full_name, "birth_date": e.birth_date, "group_name": e.group_name,
+                 "course_year": e.course_year, "program_hint": e.program_hint}
+                for e in entries
+            ],
+        },
+        "registration": (
+            {"step": draft.step, "completed_at": draft.completed_at,
+             "suggestion": (draft.answers or {}).get("suggestion")}
+            if draft else None
+        ),
+        "surveys": await survey_service.history(db, student.id, limit=20),
+        "requests": [
+            {"id": r.id, "type": r.type.value, "status": r.status.value,
+             "submitted_at": r.submitted_at, "staff_reply": r.staff_reply,
+             "source": (r.draft_data or {}).get("source")}
+            for r in requests
+        ],
+        "documents": await document_service.for_staff_view(db, student.id),
+        "applications": [
+            {"id": a.id, "job_id": a.job_id, "job_title": a.job.title, "company_name": a.job.company_name,
+             "candidacy_status": a.candidacy_status.value, "match_score": a.match_score,
+             "created_at": a.created_at}
+            for a in apps
+        ],
+        "skills": [
+            {"name": s.skill_name, "verified": s.is_verified, "source": s.source} for s in student.skills
+        ],
+        "languages": [
+            {"code": x.language_code, "level": x.level.value, "verified": x.is_verified}
+            for x in student.languages
+        ],
+    }
