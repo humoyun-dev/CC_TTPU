@@ -333,5 +333,6 @@
   "regflow.profile_first": "Avval shaxsiy ma'lumotlarni to'ldiring.",
   "regflow.no_share_staff": "Talaba ro'yxatdan o'tishda ma'lumotlarini ish beruvchilarga ulashishga rozilik bermagan.",
   "notify.registry_verified": "✅ Siz universitet ro'yxatida tasdiqlandingiz! Menyuni ochish uchun /start bosing.",
-  "regflow.wrong_step": "Bu savol hali navbatda emas. Oxirgi savolga javob bering."
+  "regflow.wrong_step": "Bu savol hali navbatda emas. Oxirgi savolga javob bering.",
+  "notify.staff_message": "📩 Karyera markazidan xabar:\n\n{text}"
 }

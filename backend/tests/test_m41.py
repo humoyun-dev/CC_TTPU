@@ -496,3 +496,54 @@ async def test_admin_students_list_and_profile() -> None:
             assert (await c.get(f"/admin/students/{row['student_id']}", headers=student_tok)).status_code == 403
     finally:
         await _purge(tg)
+
+
+async def test_admin_student_bulk_actions() -> None:
+    """Tanlanganlar ustida amallar: tasdiqlash, botga xabar, CSV eksport.
+    Xabar faqat markaz xodimiga (rahbar — 403); Telegramsiz talaba sanaladi."""
+    from app.core.security import create_access_token
+    from app.models.enums import UserRole
+
+    tg, sid = _ids()
+    try:
+        async with AsyncSessionLocal() as db:
+            db.add(StudentRegistryEntry(   # reestr BO'SH bo'lmasin — aks holda hamma "tasdiqlangan"
+                student_id_number="ZZ00000", full_name="X Y", source_sheet=_SHEET,
+                source_file="m41.xlsx", import_batch=uuid.uuid4(),
+            ))
+            officer = (await db.execute(select(User).where(User.username == "admin"))).scalar_one()
+            head = (await db.execute(select(User).where(User.role == UserRole.DEPARTMENT_HEAD).limit(1))).scalar_one()
+            await db.commit()
+        oh = {"Authorization": f"Bearer {create_access_token(str(officer.id), officer.role.value)}"}
+        hh = {"Authorization": f"Bearer {create_access_token(str(head.id), head.role.value)}"}
+        async with await _client() as c:
+            await _profile(c, tg, sid)
+            async with AsyncSessionLocal() as db:
+                st = (await db.execute(select(Student).where(Student.student_id_number == sid))).scalar_one()
+                seed = (await db.execute(select(Student.id).where(Student.student_id_number == "AUT2100101"))).scalar_one()
+            ids = [str(st.id), str(seed)]
+
+            r = await c.post("/admin/students/message", headers=oh, json={"student_ids": ids, "text": "Ertaga 10:00 da"})
+            assert r.status_code == 200, r.text
+            assert r.json()["queued"] == 1 and r.json()["no_telegram"] == ["AUT2100101"]
+            assert (await c.post("/admin/students/message", headers=hh,
+                                 json={"student_ids": ids, "text": "x"})).status_code == 403
+
+            csv_r = await c.post("/admin/students/export.csv", headers=oh, json={"student_ids": [str(st.id)]})
+            assert csv_r.status_code == 200 and csv_r.content.startswith(b"\xef\xbb\xbf")
+            body = csv_r.content.decode("utf-8-sig")
+            assert "student_id_number" in body and sid in body and "+998901234567" in body
+
+            v = (await c.post("/admin/students/bulk-verify", headers=oh, json={"student_ids": [str(st.id)]})).json()
+            assert v == {"verified": 1, "already": 0}
+            assert (await c.get("/registration/me", headers=_h(tg))).json()["verified"]
+        async with AsyncSessionLocal() as db:
+            keys = (await db.execute(text(
+                "SELECT template_key FROM notification_outbox WHERE recipient_user_id = :u"
+            ), {"u": st.user_id})).scalars().all()
+            assert {"notify.staff_message", "notify.registry_verified"} <= set(keys)
+    finally:
+        async with AsyncSessionLocal() as db:
+            await db.execute(text("DELETE FROM notification_outbox WHERE dedup_key LIKE 'staffmsg:%'"))
+            await db.commit()
+        await _purge(tg)

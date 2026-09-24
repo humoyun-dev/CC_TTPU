@@ -632,3 +632,83 @@ async def staff_profile(db: AsyncSession, student_id) -> dict:
             for x in student.languages
         ],
     }
+
+
+
+async def _students_with_users(db: AsyncSession, student_ids: list) -> list[Student]:
+    return list(
+        (
+            await db.execute(
+                select(Student)
+                .options(selectinload(Student.user), selectinload(Student.program), selectinload(Student.region))
+                .where(Student.id.in_(student_ids))
+            )
+        ).scalars()
+    )
+
+
+async def message_students(db: AsyncSession, student_ids: list, text: str, *, actor: User) -> dict:
+    """Tanlangan talabalarga botda xabar (admin «Talabalar» amali, 0022).
+
+    Outbox orqali — so'rov ichida Telegram'ga chiqilmaydi, qayta urinish va
+    holat (yuborildi / xato) bildirishnomalar tizimida ko'rinadi. Telegramsiz
+    talaba SANALADI, jimgina tashlanmaydi: xodim kimga yetmaganini bilsin.
+    Matn oddiy matn bo'lib ketadi (parse_mode yo'q) — ekranlash kerak emas.
+    """
+    import uuid as _uuid
+
+    from app.models.enums import NotificationChannel
+
+    batch = _uuid.uuid4().hex[:12]
+    queued, no_telegram = 0, []
+    for st in await _students_with_users(db, student_ids):
+        if not st.user.telegram_id:
+            no_telegram.append(st.student_id_number)
+            continue
+        await outbox_service.enqueue(
+            db, channel=NotificationChannel.TELEGRAM, recipient_user_id=st.user_id,
+            template_key="notify.staff_message", dedup_key=f"staffmsg:{batch}:{st.id}",
+            payload={"text": text}, language=st.user.language,
+        )
+        queued += 1
+    from app.core import audit
+
+    audit.record(
+        db, action="student.message", actor=actor, target_type="student_batch", target_id=batch,
+        meta={"queued": queued, "no_telegram": len(no_telegram), "text": text[:200]},
+    )
+    await db.flush()
+    return {"queued": queued, "no_telegram": no_telegram}
+
+
+EXPORT_COLUMNS = (
+    "student_id_number", "first_name", "last_name", "birth_date", "gender", "phone_number",
+    "email", "program", "region", "course_year", "current_gpa", "employment_status",
+    "registry_verified", "registered_at",
+)
+
+
+async def export_rows(db: AsyncSession, student_ids: list, *, actor: User) -> list[dict]:
+    """CSV eksport qatorlari. PII — kim yuklab olgani auditda qoladi."""
+    from app.core import audit
+
+    students = await _students_with_users(db, student_ids)
+    statuses = await latest_statuses(db, [s.id for s in students])
+    audit.record(
+        db, action="student.export", actor=actor, target_type="student_batch",
+        target_id=None, meta={"count": len(students)},
+    )
+    return [
+        {
+            "student_id_number": s.student_id_number, "first_name": s.first_name, "last_name": s.last_name,
+            "birth_date": s.birth_date.isoformat() if s.birth_date else None,
+            "gender": s.gender.value if s.gender else None, "phone_number": s.phone_number,
+            "email": s.user.corporate_email, "program": s.program.name_uz if s.program else None,
+            "region": s.region.name_uz if s.region else None, "course_year": s.course_year,
+            "current_gpa": float(s.current_gpa) if s.current_gpa is not None else None,
+            "employment_status": statuses.get(s.id),
+            "registry_verified": "ha" if s.registry_matched_at else "yo'q",
+            "registered_at": s.created_at.date().isoformat(),
+        }
+        for s in sorted(students, key=lambda x: (x.last_name, x.first_name))
+    ]

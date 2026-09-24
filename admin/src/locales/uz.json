@@ -648,5 +648,18 @@
   "students.doc.PENDING": "Tekshirilmoqda",
   "students.doc.AI_VERIFIED": "Tasdiqlangan",
   "students.doc.NEEDS_REVIEW": "Ko'rib chiqish kerak",
-  "students.doc.REJECTED": "Rad etilgan"
+  "students.doc.REJECTED": "Rad etilgan",
+  "students.selectedN": "{{n}} ta tanlandi",
+  "students.selectAll": "Hammasini tanlash",
+  "students.message": "Botga xabar",
+  "students.exportCsv": "CSV eksport",
+  "students.clearSelection": "Tanlovni bekor qilish",
+  "students.actions": "Amallar",
+  "students.openProfile": "Profilni ochish",
+  "students.verifiedN": "{{n}} ta tasdiqlandi (oldin tasdiqlangan: {{already}})",
+  "students.messageTitle": "{{n}} ta talabaga xabar",
+  "students.messageHint": "Masalan: Ertaga soat 10:00 da Karyera markazida uchrashuv bo'ladi.",
+  "students.send": "Yuborish",
+  "students.messageQueued": "{{n}} ta xabar yuborishga navbatga qo'yildi",
+  "students.noTelegram": "Telegram bog'lanmagan, xabar ketmadi: {{ids}}"
 }

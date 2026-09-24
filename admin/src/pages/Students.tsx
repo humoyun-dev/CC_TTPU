@@ -1,12 +1,22 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
-import { RefreshCw } from "lucide-react";
-import { api, catalogLabel } from "@/lib/api";
+import { Link, useNavigate } from "react-router-dom";
+import { Download, MoreHorizontal, RefreshCw, Send, ShieldCheck } from "lucide-react";
+import { api, ApiError, catalogLabel, type StudentRow } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
+import { useAuth } from "@/lib/auth";
+import { Checkbox } from "@/components/ui/checkbox";
+import { toast } from "@/components/ui/sonner";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
-import { Input, Label } from "@/components/ui/input";
+import { Input, Label, Textarea } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { Badge, Card, CardContent } from "@/components/ui/card";
@@ -42,6 +52,46 @@ export function Students() {
       }),
     [search, programId, regionId, verified, employment],
   );
+
+  const { me } = useAuth();
+  const perms = me?.permissions ?? [];
+  const canVerify = perms.includes("PROFILE_VERIFY");
+  const canMessage = perms.includes("STUDENT_MESSAGE");
+  const navigate = useNavigate();
+  // Tanlov — faqat HOZIR ko'rinib turgan qatorlardan (filtr o'zgarsa yashiringan
+  // talaba tasodifan amalga tushib qolmasin).
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const rows = data ?? [];
+  const picked = rows.filter((r) => selected.has(r.student_id));
+  const allPicked = rows.length > 0 && picked.length === rows.length;
+  const [messageTo, setMessageTo] = useState<StudentRow[] | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const toggle = (id: string) =>
+    setSelected((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const verify = (list: StudentRow[]) =>
+    run(async () => {
+      const r = await api.bulkVerifyStudents(list.map((x) => x.student_id));
+      toast.success(t("students.verifiedN", { n: r.verified, already: r.already }));
+      setSelected(new Set());
+      reload();
+    });
+  const exportCsv = (list: StudentRow[]) => run(() => api.exportStudentsCsv(list.map((x) => x.student_id)));
 
   const all = (label: string) => ({ value: "ALL", label });
   const pick = (set: (v: string) => void) => (v: string) => set(v === "ALL" ? "" : v);
@@ -109,12 +159,46 @@ export function Students() {
       {error && <p className="text-sm text-destructive">{error}</p>}
       {!loading && data && !data.length && <p className="text-sm text-muted-foreground">{t("students.empty")}</p>}
 
+      {picked.length > 0 && (
+        <Card className="border-brand-200 bg-brand-50/40">
+          <CardContent className="flex flex-wrap items-center gap-2 py-3 text-sm">
+            <span className="font-medium">{t("students.selectedN", { n: picked.length })}</span>
+            {canVerify && picked.some((r) => !r.registry_verified) && (
+              <Button size="sm" disabled={busy} onClick={() => verify(picked)}>
+                <ShieldCheck />
+                {t("regs.verify")}
+              </Button>
+            )}
+            {canMessage && (
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => setMessageTo(picked)}>
+                <Send />
+                {t("students.message")}
+              </Button>
+            )}
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => exportCsv(picked)}>
+              <Download />
+              {t("students.exportCsv")}
+            </Button>
+            <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSelected(new Set())}>
+              {t("students.clearSelection")}
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
       {!loading && data && data.length > 0 && (
         <Card>
           <CardContent className="p-0">
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead className="w-8">
+                    <Checkbox
+                      aria-label={t("students.selectAll")}
+                      checked={allPicked ? true : picked.length ? "indeterminate" : false}
+                      onCheckedChange={(v) => setSelected(new Set(v === true ? rows.map((r) => r.student_id) : []))}
+                    />
+                  </TableHead>
                   <TableHead>{t("students.name")}</TableHead>
                   <TableHead>{t("students.id")}</TableHead>
                   <TableHead>{t("students.program")}</TableHead>
@@ -123,11 +207,19 @@ export function Students() {
                   <TableHead>{t("students.employment")}</TableHead>
                   <TableHead>{t("students.verification")}</TableHead>
                   <TableHead>{t("students.registered")}</TableHead>
+                  <TableHead className="w-8" />
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {data.map((s) => (
-                  <TableRow key={s.student_id}>
+                  <TableRow key={s.student_id} data-state={selected.has(s.student_id) ? "selected" : undefined}>
+                    <TableCell>
+                      <Checkbox
+                        aria-label={s.student_name}
+                        checked={selected.has(s.student_id)}
+                        onCheckedChange={() => toggle(s.student_id)}
+                      />
+                    </TableCell>
                     <TableCell className="font-medium">
                       <Link className="underline-offset-2 hover:underline" to={`/students/${s.student_id}`}>
                         {s.student_name}
@@ -148,6 +240,27 @@ export function Students() {
                     <TableCell className="text-xs text-muted-foreground">
                       {s.created_at ? new Date(s.created_at).toLocaleDateString(i18n.language) : "—"}
                     </TableCell>
+                    <TableCell>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button size="icon" variant="ghost" aria-label={t("students.actions")}>
+                            <MoreHorizontal />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem onSelect={() => navigate(`/students/${s.student_id}`)}>
+                            {t("students.openProfile")}
+                          </DropdownMenuItem>
+                          {canVerify && !s.registry_verified && (
+                            <DropdownMenuItem onSelect={() => verify([s])}>{t("regs.verify")}</DropdownMenuItem>
+                          )}
+                          {canMessage && (
+                            <DropdownMenuItem onSelect={() => setMessageTo([s])}>{t("students.message")}</DropdownMenuItem>
+                          )}
+                          <DropdownMenuItem onSelect={() => exportCsv([s])}>{t("students.exportCsv")}</DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -155,6 +268,64 @@ export function Students() {
           </CardContent>
         </Card>
       )}
+
+      <Dialog open={messageTo !== null} onOpenChange={(v) => !v && setMessageTo(null)}>
+        <DialogContent className="max-w-lg">
+          {messageTo && (
+            <MessageForm
+              to={messageTo}
+              onDone={() => {
+                setMessageTo(null);
+                setSelected(new Set());
+              }}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
+  );
+}
+
+function MessageForm({ to, onDone }: { to: StudentRow[]; onDone: () => void }) {
+  const { t } = useTranslation();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    setBusy(true);
+    try {
+      const r = await api.messageStudents(to.map((x) => x.student_id), text.trim());
+      toast.success(t("students.messageQueued", { n: r.queued }));
+      if (r.no_telegram.length) toast.warning(t("students.noTelegram", { ids: r.no_telegram.join(", ") }));
+      onDone();
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{t("students.messageTitle", { n: to.length })}</DialogTitle>
+      </DialogHeader>
+      <p className="text-xs text-muted-foreground">
+        {to.slice(0, 5).map((x) => x.student_name).join(", ")}
+        {to.length > 5 ? ` +${to.length - 5}` : ""}
+      </p>
+      <Textarea
+        rows={5}
+        maxLength={1000}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder={t("students.messageHint")}
+      />
+      <p className="text-right text-xs text-muted-foreground">{text.length}/1000</p>
+      <DialogFooter>
+        <Button disabled={busy || !text.trim()} onClick={send}>
+          <Send />
+          {t("students.send")}
+        </Button>
+      </DialogFooter>
+    </>
   );
 }

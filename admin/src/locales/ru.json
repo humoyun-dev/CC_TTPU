@@ -648,5 +648,18 @@
   "students.doc.PENDING": "Проверяется",
   "students.doc.AI_VERIFIED": "Подтверждён",
   "students.doc.NEEDS_REVIEW": "Нужна проверка",
-  "students.doc.REJECTED": "Отклонён"
+  "students.doc.REJECTED": "Отклонён",
+  "students.selectedN": "Выбрано: {{n}}",
+  "students.selectAll": "Выбрать всех",
+  "students.message": "Сообщение в бот",
+  "students.exportCsv": "Экспорт CSV",
+  "students.clearSelection": "Снять выбор",
+  "students.actions": "Действия",
+  "students.openProfile": "Открыть профиль",
+  "students.verifiedN": "Подтверждено: {{n}} (ранее: {{already}})",
+  "students.messageTitle": "Сообщение для {{n}} студентов",
+  "students.messageHint": "Например: завтра в 10:00 встреча в Карьерном центре.",
+  "students.send": "Отправить",
+  "students.messageQueued": "В очередь на отправку: {{n}}",
+  "students.noTelegram": "Telegram не привязан, сообщение не отправлено: {{ids}}"
 }

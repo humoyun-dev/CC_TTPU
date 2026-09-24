@@ -648,5 +648,18 @@
   "students.doc.PENDING": "Checking",
   "students.doc.AI_VERIFIED": "Verified",
   "students.doc.NEEDS_REVIEW": "Needs review",
-  "students.doc.REJECTED": "Rejected"
+  "students.doc.REJECTED": "Rejected",
+  "students.selectedN": "{{n}} selected",
+  "students.selectAll": "Select all",
+  "students.message": "Bot message",
+  "students.exportCsv": "Export CSV",
+  "students.clearSelection": "Clear selection",
+  "students.actions": "Actions",
+  "students.openProfile": "Open profile",
+  "students.verifiedN": "{{n}} verified (already verified: {{already}})",
+  "students.messageTitle": "Message to {{n}} students",
+  "students.messageHint": "For example: meeting at the Career Centre tomorrow at 10:00.",
+  "students.send": "Send",
+  "students.messageQueued": "{{n}} messages queued for sending",
+  "students.noTelegram": "Telegram not linked, not sent: {{ids}}"
 }

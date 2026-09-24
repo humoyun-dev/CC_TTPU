@@ -364,6 +364,39 @@ export const api = {
       body: JSON.stringify({ step, value }),
     }),
   studentProfile: (studentId: string) => req<StaffStudentProfile>(`/admin/students/${studentId}`),
+  // Tanlangan talabalar ustida amallar (0022)
+  bulkVerifyStudents: (ids: string[]) =>
+    req<{ verified: number; already: number }>("/admin/students/bulk-verify", {
+      method: "POST",
+      body: JSON.stringify({ student_ids: ids }),
+    }),
+  messageStudents: (ids: string[], text: string) =>
+    req<{ queued: number; no_telegram: string[] }>("/admin/students/message", {
+      method: "POST",
+      body: JSON.stringify({ student_ids: ids, text }),
+    }),
+  /** CSV — `downloadReportCsv` bilan bir xil naqsh (token sarlavhada, oddiy havola 403 olardi). */
+  exportStudentsCsv: async (ids: string[]) => {
+    const headers = new Headers({ "Content-Type": "application/json" });
+    const tk = token.get();
+    if (tk) headers.set("Authorization", `Bearer ${tk}`);
+    const res = await fetch(`${BASE}/admin/students/export.csv`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ student_ids: ids }),
+    });
+    if (!res.ok) {
+      const ct = res.headers.get("content-type") ?? "";
+      const d = ct.includes("json") ? (await res.json()).detail : await res.text();
+      throw new ApiError(res.status, detailToText(d));
+    }
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "ttpu_talabalar.csv";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  },
   registryVerify: (studentId: string) =>
     req<{ student_id: string; registry_verified: boolean }>(
       `/admin/students/${studentId}/registry-verify`,
