@@ -661,5 +661,6 @@
   "students.messageHint": "Masalan: Ertaga soat 10:00 da Karyera markazida uchrashuv bo'ladi.",
   "students.send": "Yuborish",
   "students.messageQueued": "{{n}} ta xabar yuborishga navbatga qo'yildi",
-  "students.noTelegram": "Telegram bog'lanmagan, xabar ketmadi: {{ids}}"
+  "students.noTelegram": "Telegram bog'lanmagan, xabar ketmadi: {{ids}}",
+  "students.totalN": "Jami: {{n}} ta talaba"
 }

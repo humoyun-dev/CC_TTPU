@@ -661,5 +661,6 @@
   "students.messageHint": "Например: завтра в 10:00 встреча в Карьерном центре.",
   "students.send": "Отправить",
   "students.messageQueued": "В очередь на отправку: {{n}}",
-  "students.noTelegram": "Telegram не привязан, сообщение не отправлено: {{ids}}"
+  "students.noTelegram": "Telegram не привязан, сообщение не отправлено: {{ids}}",
+  "students.totalN": "Всего студентов: {{n}}"
 }

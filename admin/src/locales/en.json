@@ -661,5 +661,6 @@
   "students.messageHint": "For example: meeting at the Career Centre tomorrow at 10:00.",
   "students.send": "Send",
   "students.messageQueued": "{{n}} messages queued for sending",
-  "students.noTelegram": "Telegram not linked, not sent: {{ids}}"
+  "students.noTelegram": "Telegram not linked, not sent: {{ids}}",
+  "students.totalN": "{{n}} students"
 }

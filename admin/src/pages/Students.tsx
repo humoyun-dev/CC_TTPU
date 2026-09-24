@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
-import { Download, MoreHorizontal, RefreshCw, Send, ShieldCheck } from "lucide-react";
+import { Download, MoreHorizontal, RefreshCw, Send, ShieldCheck, X } from "lucide-react";
 import { api, ApiError, catalogLabel, type StudentRow } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
+import { cn } from "@/lib/utils";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "@/components/ui/sonner";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -21,6 +22,9 @@ import { SelectField } from "@/components/ui/select";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { Badge, Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+
+// Kontekst panelidagi amallar — bir xil darajada (bittasi "asosiy" bo'lib ajralmaydi).
+const ACTION = "text-brand-700 hover:bg-brand-100 hover:text-brand-800";
 
 const EMPLOYMENT = ["SEEKING", "EMPLOYED", "NOT_SEEKING", "STUDYING", "SELF_EMPLOYED", "OTHER"];
 
@@ -159,35 +163,50 @@ export function Students() {
       {error && <p className="text-sm text-destructive">{error}</p>}
       {!loading && data && !data.length && <p className="text-sm text-muted-foreground">{t("students.empty")}</p>}
 
-      {picked.length > 0 && (
-        <Card className="border-brand-200 bg-brand-50/40">
-          <CardContent className="flex flex-wrap items-center gap-2 py-3 text-sm">
-            <span className="font-medium">{t("students.selectedN", { n: picked.length })}</span>
-            {canVerify && picked.some((r) => !r.registry_verified) && (
-              <Button size="sm" disabled={busy} onClick={() => verify(picked)}>
-                <ShieldCheck />
-                {t("regs.verify")}
-              </Button>
-            )}
-            {canMessage && (
-              <Button size="sm" variant="outline" disabled={busy} onClick={() => setMessageTo(picked)}>
-                <Send />
-                {t("students.message")}
-              </Button>
-            )}
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => exportCsv(picked)}>
-              <Download />
-              {t("students.exportCsv")}
-            </Button>
-            <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSelected(new Set())}>
-              {t("students.clearSelection")}
-            </Button>
-          </CardContent>
-        </Card>
-      )}
-
       {!loading && data && data.length > 0 && (
-        <Card>
+        <Card className="gap-0 overflow-hidden py-0">
+          {/* Kontekst paneli (Material/Google Admin naqshi): jadvalning O'Z
+              sarlavhasi. Balandligi doim bir xil — tanlanganda jadval sakramaydi;
+              amallar bir xil darajada, ✕ va son chapda birga. */}
+          <div
+            className={cn(
+              "flex h-12 items-center gap-1 border-b px-2 text-sm transition-colors",
+              picked.length ? "bg-brand-50 text-brand-700" : "text-muted-foreground",
+            )}
+          >
+            {picked.length ? (
+              <>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="size-8 text-brand-700 hover:bg-brand-100"
+                  aria-label={t("students.clearSelection")}
+                  onClick={() => setSelected(new Set())}
+                >
+                  <X />
+                </Button>
+                <span className="mr-auto pl-1 font-medium">{t("students.selectedN", { n: picked.length })}</span>
+                {canVerify && picked.some((r) => !r.registry_verified) && (
+                  <Button size="sm" variant="ghost" className={ACTION} disabled={busy} onClick={() => verify(picked)}>
+                    <ShieldCheck />
+                    {t("regs.verify")}
+                  </Button>
+                )}
+                {canMessage && (
+                  <Button size="sm" variant="ghost" className={ACTION} disabled={busy} onClick={() => setMessageTo(picked)}>
+                    <Send />
+                    {t("students.message")}
+                  </Button>
+                )}
+                <Button size="sm" variant="ghost" className={ACTION} disabled={busy} onClick={() => exportCsv(picked)}>
+                  <Download />
+                  {t("students.exportCsv")}
+                </Button>
+              </>
+            ) : (
+              <span className="pl-2">{t("students.totalN", { n: rows.length })}</span>
+            )}
+          </div>
           <CardContent className="p-0">
             <Table>
               <TableHeader>
@@ -212,7 +231,11 @@ export function Students() {
               </TableHeader>
               <TableBody>
                 {data.map((s) => (
-                  <TableRow key={s.student_id} data-state={selected.has(s.student_id) ? "selected" : undefined}>
+                  <TableRow
+                    key={s.student_id}
+                    data-state={selected.has(s.student_id) ? "selected" : undefined}
+                    className={selected.has(s.student_id) ? "bg-brand-50/60 hover:bg-brand-50" : undefined}
+                  >
                     <TableCell>
                       <Checkbox
                         aria-label={s.student_name}
