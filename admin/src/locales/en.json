@@ -595,7 +595,6 @@
   "students.title": "Students",
   "students.search": "Search",
   "students.searchHint": "Name or student ID",
-  "students.all": "All",
   "students.program": "Programme",
   "students.region": "Region",
   "students.verification": "Verification",
@@ -603,8 +602,6 @@
   "students.unverified": "Unverified",
   "students.employment": "Employment",
   "students.empty": "No students found.",
-  "students.name": "Full name",
-  "students.id": "Student ID",
   "students.phone": "Phone",
   "students.registered": "Registered",
   "students.back": "Student list",
@@ -662,5 +659,15 @@
   "students.send": "Send",
   "students.messageQueued": "{{n}} messages queued for sending",
   "students.noTelegram": "Telegram not linked, not sent: {{ids}}",
-  "students.totalN": "{{n}} students"
+  "students.subtitle": "Students registered via the bot — verification, employment and contacts",
+  "students.student": "Student",
+  "students.allPrograms": "All programmes",
+  "students.allRegions": "All regions",
+  "students.anyVerification": "Verification: any",
+  "students.anyEmployment": "Employment: any",
+  "students.resetFilters": "Clear filters",
+  "students.range": "Showing {{from}}–{{to}}",
+  "students.perPage": "Rows per page",
+  "students.prev": "Previous page",
+  "students.next": "Next page"
 }

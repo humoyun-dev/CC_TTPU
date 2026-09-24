@@ -595,7 +595,6 @@
   "students.title": "Студенты",
   "students.search": "Поиск",
   "students.searchHint": "Имя или студенческий ID",
-  "students.all": "Все",
   "students.program": "Направление",
   "students.region": "Регион",
   "students.verification": "Подтверждение",
@@ -603,8 +602,6 @@
   "students.unverified": "Не подтверждён",
   "students.employment": "Занятость",
   "students.empty": "Студенты не найдены.",
-  "students.name": "Ф.И.О.",
-  "students.id": "Студенческий ID",
   "students.phone": "Телефон",
   "students.registered": "Зарегистрирован",
   "students.back": "Список студентов",
@@ -662,5 +659,15 @@
   "students.send": "Отправить",
   "students.messageQueued": "В очередь на отправку: {{n}}",
   "students.noTelegram": "Telegram не привязан, сообщение не отправлено: {{ids}}",
-  "students.totalN": "Всего студентов: {{n}}"
+  "students.subtitle": "Студенты, зарегистрированные через бот — подтверждение, занятость и контакты",
+  "students.student": "Студент",
+  "students.allPrograms": "Все направления",
+  "students.allRegions": "Все регионы",
+  "students.anyVerification": "Подтверждение: все",
+  "students.anyEmployment": "Занятость: все",
+  "students.resetFilters": "Сбросить фильтры",
+  "students.range": "Показано {{from}}–{{to}}",
+  "students.perPage": "На странице",
+  "students.prev": "Предыдущая страница",
+  "students.next": "Следующая страница"
 }

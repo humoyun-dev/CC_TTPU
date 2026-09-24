@@ -595,7 +595,6 @@
   "students.title": "Talabalar",
   "students.search": "Qidirish",
   "students.searchHint": "Ism yoki talaba ID",
-  "students.all": "Hammasi",
   "students.program": "Yo'nalish",
   "students.region": "Hudud",
   "students.verification": "Tasdiq",
@@ -603,8 +602,6 @@
   "students.unverified": "Tasdiqlanmagan",
   "students.employment": "Bandlik",
   "students.empty": "Talaba topilmadi.",
-  "students.name": "F.I.Sh.",
-  "students.id": "Talaba ID",
   "students.phone": "Telefon",
   "students.registered": "Ro'yxatdan o'tgan",
   "students.back": "Talabalar ro'yxati",
@@ -662,5 +659,15 @@
   "students.send": "Yuborish",
   "students.messageQueued": "{{n}} ta xabar yuborishga navbatga qo'yildi",
   "students.noTelegram": "Telegram bog'lanmagan, xabar ketmadi: {{ids}}",
-  "students.totalN": "Jami: {{n}} ta talaba"
+  "students.subtitle": "Botda ro'yxatdan o'tgan talabalar — tasdiq, bandlik va aloqa ma'lumotlari",
+  "students.student": "Talaba",
+  "students.allPrograms": "Barcha yo'nalishlar",
+  "students.allRegions": "Barcha hududlar",
+  "students.anyVerification": "Tasdiq: hammasi",
+  "students.anyEmployment": "Bandlik: hammasi",
+  "students.resetFilters": "Filtrlarni tozalash",
+  "students.range": "{{from}}–{{to}} ko'rsatilmoqda",
+  "students.perPage": "Sahifada",
+  "students.prev": "Oldingi sahifa",
+  "students.next": "Keyingi sahifa"
 }
