@@ -23,6 +23,7 @@ const NONE = "__none__";
 import { Badge, Card, CardContent } from "@/components/ui/card";
 import { ExplanationPanel, ExplanationSummary } from "@/components/Explanation";
 import { HiringPanel } from "@/components/Hiring";
+import { fmtDate } from "@/lib/utils";
 
 export function Candidates() {
   const { t } = useTranslation();
@@ -170,7 +171,7 @@ function Row({
             {row.ai_shortlisted_at && (
               <span className="text-muted-foreground">
                 {" "}
-                ({new Date(row.ai_shortlisted_at).toLocaleDateString()})
+                ({fmtDate(row.ai_shortlisted_at)})
               </span>
             )}
           </div>

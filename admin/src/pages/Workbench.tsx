@@ -46,7 +46,7 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart";
-import { cn } from "@/lib/utils";
+import { cn, fmtDateTime } from "@/lib/utils";
 
 /**
  * Bosh sahifa — koordinator va rahbar uchun YAGONA panel.
@@ -777,7 +777,7 @@ function Queues({ wb }: { wb: WbApi }) {
       items: data.suhbatlar.elementlar,
       line: (it: WorkbenchItem) => [
         `${it.talaba ?? "—"} — ${it.korxona ?? "—"}`,
-        it.muddat ? new Date(it.muddat).toLocaleString() : "",
+        it.muddat ? fmtDateTime(it.muddat) : "",
       ],
     },
   ];

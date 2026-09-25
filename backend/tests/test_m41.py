@@ -771,3 +771,41 @@ def test_student_texts_are_polite_and_translated() -> None:
         if literal.search(line) and not any(a in line for a in allowed)
     ]
     assert not hard, hard
+
+
+async def test_document_result_is_queued_and_shown_in_student_language() -> None:
+    """Jonli sinov (2026-09-26): hujjat natijasi to'g'ridan-to'g'ri Telegramga
+    ketardi — Telegram javob bermasa yo'qolardi va saytdagi bildirishnomalarda
+    ko'rinmasdi. Endi navbatga, hujjat bilan bir tranzaksiyada yoziladi."""
+    from app.core import notifications
+    from app.models.document import StudentDocument
+    from app.models.enums import DocStatus, DocType, UserLanguage
+    from app.models.event import NotificationOutbox
+    from app.services import outbox_service
+
+    tg, sid = _ids()
+    try:
+        async with await _client() as c:
+            await _profile(c, tg, sid)
+        async with AsyncSessionLocal() as db:
+            user = (await db.execute(select(User).where(User.telegram_id == tg))).scalar_one()
+            st = (await db.execute(select(Student).where(Student.user_id == user.id))).scalar_one()
+            doc = StudentDocument(
+                student_id=st.id, doc_type=DocType.LANGUAGE_CERTIFICATE, file_path="t/x.pdf",
+                file_hash=uuid.uuid4().hex, status=DocStatus.REJECTED, review_notes="Soxta belgilari bor",
+            )
+            db.add(doc)
+            await db.flush()
+            await notifications.notify_document_result(db, user, doc)
+            await notifications.notify_document_result(db, user, doc)   # takror — bitta xabar
+            await db.commit()
+            rows = (await db.execute(
+                select(NotificationOutbox).where(NotificationOutbox.recipient_user_id == user.id)
+            )).scalars().all()
+        assert [r.template_key for r in rows] == ["notify.doc_rejected"]
+        text_uz = outbox_service.render(rows[0].template_key, UserLanguage.UZ, rows[0].payload)
+        text_ru = outbox_service.render(rows[0].template_key, UserLanguage.RU, rows[0].payload)
+        assert "til sertifikati" in text_uz and "Soxta belgilari bor" in text_uz
+        assert "языковой сертификат" in text_ru
+    finally:
+        await _purge(tg)

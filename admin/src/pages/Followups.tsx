@@ -8,6 +8,7 @@ import { SkeletonRows } from "@/components/ui/skeleton";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Badge, Card, CardContent } from "@/components/ui/card";
+import { fmtDate } from "@/lib/utils";
 
 /**
  * Kuzatuv navbati (reja §11) — limitdan keyin xodimga o'tgan vazifalar.
@@ -103,7 +104,7 @@ function Row({ row, onChanged }: { row: StaffFollowUp; onChanged: () => void }) 
         )}
         <p className="text-xs text-muted-foreground">
           {t("followup.attempts")}: {row.attempt}
-          {row.due_at ? ` · ${t("followup.due")}: ${new Date(row.due_at).toLocaleDateString()}` : ""}
+          {row.due_at ? ` · ${t("followup.due")}: ${fmtDate(row.due_at)}` : ""}
         </p>
 
         {err && <p className="text-xs text-destructive">{err}</p>}

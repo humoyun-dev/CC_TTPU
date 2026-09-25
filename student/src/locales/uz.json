@@ -36,6 +36,7 @@
   "documents.upload": "Hujjat yuklash",
   "documents.type": "Hujjat turi",
   "documents.choose": "Fayl tanlash",
+  "documents.noFile": "Fayl tanlanmagan",
   "documents.send": "Yuborish",
   "documents.empty": "Hozircha hujjatlaringiz yo'q",
   "documents.uploaded": "Hujjat yuklandi — tekshiruvga yuborildi",

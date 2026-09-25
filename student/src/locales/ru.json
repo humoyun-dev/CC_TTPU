@@ -36,6 +36,7 @@
   "documents.upload": "Загрузить документ",
   "documents.type": "Тип документа",
   "documents.choose": "Выбрать файл",
+  "documents.noFile": "Файл не выбран",
   "documents.send": "Отправить",
   "documents.empty": "У вас пока нет документов",
   "documents.uploaded": "Документ загружен — отправлен на проверку",

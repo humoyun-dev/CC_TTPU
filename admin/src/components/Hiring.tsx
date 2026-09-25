@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select";
+import { fmtDateTime } from "@/lib/utils";
 
 // Suhbat faqat korxonaga TAQDIM ETILGAN nomzod bilan (server ham tekshiradi).
 const INTERVIEW_STAGES = ["SHARED", "INTERVIEW", "OFFERED"];
@@ -51,7 +52,7 @@ function FeedbackRow({ fb, onChanged }: { fb: EmployerFeedback; onChanged: () =>
           {t(`hiring.decision_${fb.decision}`)}
         </Badge>
         {fb.reason_code && <span>{t(`reason.${fb.reason_code}`)}</span>}
-        <span className="text-muted-foreground">{new Date(fb.created_at).toLocaleString()}</span>
+        <span className="text-muted-foreground">{fmtDateTime(fb.created_at)}</span>
         {fb.handled_at ? (
           <span className="ml-auto text-muted-foreground">✓ {t("hiring.handled")}</span>
         ) : (
@@ -87,7 +88,7 @@ function InterviewRow({ iv, onChanged }: { iv: Interview; onChanged: () => void 
   return (
     <div className="space-y-1 py-1.5 text-xs">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-medium">{new Date(iv.scheduled_at).toLocaleString()}</span>
+        <span className="font-medium">{fmtDateTime(iv.scheduled_at)}</span>
         <span>{t(`hiring.format_${iv.format}`)}</span>
         {iv.location && <span className="text-muted-foreground">· {iv.location}</span>}
         <Badge

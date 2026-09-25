@@ -7,6 +7,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { InfoTip } from "@/components/ui/tooltip";
+import { fmtDateTime } from "@/lib/utils";
 
 /**
  * Operatsion holat (reja §13).
@@ -97,7 +98,7 @@ export function Ops() {
                   {data.outbox.recent_errors.map((e, i) => (
                     <div key={i} className="text-xs">
                       <span className="text-muted-foreground/70">
-                        {new Date(e.created_at).toLocaleString()}
+                        {fmtDateTime(e.created_at)}
                       </span>{" "}
                       <Badge>{e.channel}</Badge>{" "}
                       <code className="text-muted-foreground">{e.template_key}</code>{" "}

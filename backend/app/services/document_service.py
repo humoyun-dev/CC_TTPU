@@ -246,13 +246,11 @@ async def apply_review(
         db, action="document.review", actor=officer, target_type="document",
         target_id=document_id, meta={"status": payload.status.value}, ip=ip,
     )
-    # #17: AVVAL commit (hujjat + audit bir tranzaksiyada), KEYIN bildirishnoma
-    # (run_verification kabi). get_db keyin qayta commit qiladi (no-op).
+    # Hujjat + audit + bildirishnoma navbati BIR tranzaksiyada: saqlanmasa
+    # xabar ham ketmaydi, saqlansa — navbatdan yetkaziladi (qayta urinish bilan).
+    await notifications.notify_document_result(db, doc.student.user, doc)
     await db.commit()
     await db.refresh(doc)
-    await notifications.notify_document_result(
-        doc.student.user, doc.doc_type, doc.status, doc.review_notes
-    )
     return doc
 
 

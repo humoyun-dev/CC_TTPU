@@ -25,6 +25,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 /* Radix `Select` bo'sh satrni qiymat deb qabul qilmaydi. */
 const NONE = "__none__";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { fmtDate, fmtDateTime } from "@/lib/utils";
 
 /**
  * Nomzodlar ro'yxatlari (reja §8).
@@ -207,7 +208,7 @@ function ListCard({
       <CardContent className="space-y-3 text-sm">
         {list.shared_at && (
           <p className="text-xs text-muted-foreground">
-            {t("lists.sharedAt")}: {new Date(list.shared_at).toLocaleString()}
+            {t("lists.sharedAt")}: {fmtDateTime(list.shared_at)}
           </p>
         )}
         {list.closure_reason && (
@@ -409,7 +410,7 @@ function LinkPanel({ listId }: { listId: string }) {
           {logs.map((g) => (
             <div key={g.id} className="flex flex-wrap items-center gap-2 text-xs">
               <span className="text-muted-foreground/70">
-                {new Date(g.created_at).toLocaleString()}
+                {fmtDateTime(g.created_at)}
               </span>
               <Badge>{g.action}</Badge>
               {g.outcome && g.outcome !== "ok" ? (
@@ -445,7 +446,7 @@ function LinkRow({
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <code className="rounded bg-card px-1.5 py-0.5">{link.token_prefix}…</code>
       <span className="text-muted-foreground">
-        {t("link.until")} {new Date(link.expires_at).toLocaleDateString()}
+        {t("link.until")} {fmtDate(link.expires_at)}
       </span>
       {link.revoked_at && <Badge>{t("link.revoked")}</Badge>}
       {!link.revoked_at && expired && <Badge>{t("link.expired")}</Badge>}

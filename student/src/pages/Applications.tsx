@@ -18,6 +18,7 @@ import { toast } from "@/components/ui/sonner";
 import { FileText } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
+import { fmtDateTime } from "@/lib/utils";
 
 export function Applications() {
   const { t } = useTranslation();
@@ -199,7 +200,7 @@ function Row({ app, onChanged }: { app: MyApplication; onChanged: () => void }) 
         {app.next_interview && (
           <p className="rounded-md bg-muted px-2 py-1 text-sm">
             📅 {t("applications.interview")}:{" "}
-            <b>{new Date(app.next_interview.scheduled_at).toLocaleString()}</b> ·{" "}
+            <b>{fmtDateTime(app.next_interview.scheduled_at)}</b> ·{" "}
             {app.next_interview.location || t(`applications.format_${app.next_interview.format}`)}
           </p>
         )}

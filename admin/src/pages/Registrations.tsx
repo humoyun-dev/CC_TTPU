@@ -10,6 +10,7 @@ import { SkeletonRows } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/sonner";
 import { Badge, Card, CardContent } from "@/components/ui/card";
+import { fmtDateTime } from "@/lib/utils";
 
 /**
  * Ro'yxatdan o'tish (0022).
@@ -64,7 +65,7 @@ const FILES = ["employment_proof", "cv", "certificates"];
 const SKIPPABLE = ["suggestion", "region_id", ...FILES];
 
 function OpenRow({ row, onChanged }: { row: OpenRegistration; onChanged: () => void }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const a = row.answers as Record<string, string | undefined>;
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
@@ -103,7 +104,7 @@ function OpenRow({ row, onChanged }: { row: OpenRegistration; onChanged: () => v
             <Badge>{t(`regs.registry.${a.registry_check}`)}</Badge>
           )}
           <span className="text-xs text-muted-foreground">
-            {new Date(row.updated_at).toLocaleString(i18n.language)}
+            {fmtDateTime(row.updated_at)}
           </span>
         </div>
 

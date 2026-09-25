@@ -36,6 +36,7 @@
   "documents.upload": "Upload document",
   "documents.type": "Document type",
   "documents.choose": "Choose file",
+  "documents.noFile": "No file selected",
   "documents.send": "Send",
   "documents.empty": "You have no documents yet",
   "documents.uploaded": "Document uploaded — sent for review",
