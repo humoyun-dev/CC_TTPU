@@ -642,3 +642,35 @@ async def test_new_employment_answers_map_to_survey_status(steps, status, reques
                 assert survey.answers["other_note"] == "Harbiy xizmatda"
     finally:
         await _purge(tg)
+
+
+async def test_bot_waits_out_telegram_flood_limit(monkeypatch) -> None:
+    """Yuk testi (1000 talaba bir vaqtda): Telegram 429 `retry after N` deydi.
+    Bot shuncha kutib QAYTA yuboradi — aks holda keyingi savol yo'qolardi."""
+    from aiogram.exceptions import TelegramRetryAfter
+
+    from app.bot import bot_instance
+
+    slept: list[float] = []
+
+    async def fake_sleep(s: float) -> None:
+        slept.append(s)
+
+    monkeypatch.setattr(bot_instance.asyncio, "sleep", fake_sleep)
+    calls = 0
+
+    async def make_request(bot, method):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise TelegramRetryAfter(method, "Too Many Requests", retry_after=7)
+        return "sent"
+
+    assert await bot_instance.RetryTransient()(make_request, None, None) == "sent"
+    assert (calls, slept) == (2, [7])
+
+    async def always_flooded(bot, method):
+        raise TelegramRetryAfter(method, "Too Many Requests", retry_after=1)
+
+    with pytest.raises(TelegramRetryAfter):  # cheksiz kutmaydi — 3 urinish
+        await bot_instance.RetryTransient()(always_flooded, None, None)

@@ -17,7 +17,7 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
 from aiogram.client.session.middlewares.base import BaseRequestMiddleware
 from aiogram.enums import ParseMode
-from aiogram.exceptions import TelegramNetworkError
+from aiogram.exceptions import TelegramNetworkError, TelegramRetryAfter
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.storage.redis import RedisStorage
 
@@ -34,19 +34,27 @@ logger = logging.getLogger("ttpu.bot")
 _FSM_TTL = timedelta(days=7)
 
 
-class RetryOnNetworkError(BaseRequestMiddleware):
-    """Telegram API'ga so'rov tarmoq xatosida 2 marta qayta yuboriladi.
+class RetryTransient(BaseRequestMiddleware):
+    """Telegram API'ga so'rov o'tkinchi xatoda 2 marta qayta yuboriladi.
 
-    Jonli sinovda: talaba «O'tkazib yuborish» ni bosdi, javob saqlandi, lekin
-    keyingi savol `ServerDisconnectedError` bilan yo'qoldi — talaba javobsiz
-    qoldi. ponytail: `sendMessage` idempotent emas — javob yo'lda uzilsa xabar
-    ikki marta kelishi mumkin; yo'qolgan savoldan ko'ra takror yaxshi.
+    - Tarmoq xatosi. Jonli sinovda: talaba «O'tkazib yuborish» ni bosdi, javob
+      saqlandi, lekin keyingi savol `ServerDisconnectedError` bilan yo'qoldi.
+      ponytail: `sendMessage` idempotent emas — javob yo'lda uzilsa xabar ikki
+      marta kelishi mumkin; yo'qolgan savoldan ko'ra takror yaxshi.
+    - 429 (flood limit, ~30 xabar/s bitta botga). Yuk testi: 1000 talaba bir
+      vaqtda anketa to'ldirsa bot soniyasiga yuzlab javob yuboradi — Telegram
+      `retry after N` deydi. Ushlanmasa talaba keyingi savolni OLMASDI (javob
+      bazada, lekin chat jim). Telegram aytgan vaqtcha kutib qayta yuboriladi.
     """
 
     async def __call__(self, make_request, bot, method):
         for attempt in range(3):
             try:
                 return await make_request(bot, method)
+            except TelegramRetryAfter as exc:
+                if attempt == 2:
+                    raise
+                await asyncio.sleep(exc.retry_after)
             except TelegramNetworkError:
                 if attempt == 2:
                     raise
@@ -115,7 +123,7 @@ async def main() -> None:
         token=settings.TELEGRAM_BOT_TOKEN,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
-    bot.session.middleware(RetryOnNetworkError())
+    bot.session.middleware(RetryTransient())
     dp = build_dispatcher()
     await dp.start_polling(bot)
 
