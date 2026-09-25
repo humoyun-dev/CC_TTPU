@@ -692,7 +692,13 @@ export type StaffStudentProfile = {
     check: string | null;
     entries: { full_name: string; birth_date: string | null; group_name: string | null; course_year: number | null; program_hint: string | null }[];
   };
-  registration: { step: string | null; completed_at: string | null; suggestion: string | null } | null;
+  registration: {
+    step: string | null;
+    completed_at: string | null;
+    suggestion: string | null;
+    /** Botdagi har javob (kalit bor = javob berilgan, `null` = o'tkazib yuborilgan). */
+    answers: Record<string, unknown>;
+  } | null;
   surveys: {
     id: string;
     status: string;

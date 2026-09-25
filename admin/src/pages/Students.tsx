@@ -16,7 +16,7 @@ import {
 import { api, ApiError, catalogLabel, type StudentRow } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
-import { cn } from "@/lib/utils";
+import { cn, fmtDate } from "@/lib/utils";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -332,7 +332,7 @@ export function Students() {
                       </StatusDot>
                     </TableCell>
                     <TableCell className="text-right tabular-nums text-muted-foreground">
-                      {s.created_at ? new Date(s.created_at).toLocaleDateString(i18n.language) : "—"}
+                      {fmtDate(s.created_at, i18n.language) || "—"}
                     </TableCell>
                     <TableCell className="pr-3">
                       <DropdownMenu>

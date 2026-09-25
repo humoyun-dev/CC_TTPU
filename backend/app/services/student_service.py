@@ -607,7 +607,9 @@ async def staff_profile(db: AsyncSession, student_id) -> dict:
         },
         "registration": (
             {"step": draft.step, "completed_at": draft.completed_at,
-             "suggestion": (draft.answers or {}).get("suggestion")}
+             "suggestion": (draft.answers or {}).get("suggestion"),
+             # Botdagi har javob — admin profili savol-javob ko'rinishida chizadi.
+             "answers": dict(draft.answers or {})}
             if draft else None
         ),
         "surveys": await survey_service.history(db, student.id, limit=20),

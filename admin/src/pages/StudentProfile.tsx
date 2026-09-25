@@ -5,7 +5,7 @@ import { Check, ChevronRight, Download, ExternalLink, Minus, MoreHorizontal, Sen
 import { api, ApiError, catalogLabel, type StaffStudentProfile } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
-import { cn } from "@/lib/utils";
+import { cn, fmtDate } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/sonner";
@@ -17,21 +17,23 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StudentMessageForm } from "@/components/StudentMessageForm";
 
+type Profile = StaffStudentProfile;
+type Doc = Profile["documents"][number];
+
 /**
- * Talaba profili (0022) — korporativ yozuv sahifasi (Google Admin / Salesforce):
+ * Talaba profili (0022) — BITTA sahifa, tablarsiz (egasi: "murakkab va
+ * ma'lumotlar yetarli yoritilmagan"). Tartib xodimning savoliga mos:
  *
- *   Talabalar › Ism Familiya
- *   ┌ sarlavha: avatar · ism · ID · holat ··········· amallar ┐
- *   └ asosiy faktlar: yo'nalish · hudud · telefon · sana      ┘
- *   [Umumiy] [Hujjatlar N] [Arizalar N] [Tarix]
+ *   1. Botdagi javoblari — egasining ketma-ketligi bo'yicha, raqamlangan
+ *   2. Universitet ro'yxati bilan solishtirish — nima mos, nima mos emas
+ *   3. Hujjatlar — AI nimani o'qidi va nega shu holatda
+ *   4. Arizalar va vakansiyalar
+ *   5. Qo'shimcha ma'lumotlar — bo'sh maydon SABABI bilan
+ *   6. Bandlik tarixi
  *
- * "Universitet ro'yxati" kartasi talaba yozganini ro'yxatdagi qator bilan
- * MAYDONMA-MAYDON solishtiradi — xodim tasdiqlashdan oldin nima mos
- * kelmaganini bir qarashda ko'radi.
+ * Har holat oddiy tilda izohlanadi — "—" o'rniga "botda so'ralmaydi" kabi.
  */
 export function StudentProfile() {
   const { t, i18n } = useTranslation();
@@ -44,6 +46,19 @@ export function StudentProfile() {
   const [busy, setBusy] = useState(false);
   const [messaging, setMessaging] = useState(false);
 
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-5xl space-y-4">
+        <Skeleton className="h-4 w-48" />
+        <Skeleton className="h-32 w-full" />
+        <Skeleton className="h-96 w-full" />
+      </div>
+    );
+  }
+  if (error || !p) return <p className="text-sm text-destructive">{error || "—"}</p>;
+
+  const name = `${p.first_name} ${p.last_name}`;
+  const date = (v: string | null | undefined) => fmtDate(v, i18n.language);
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     try {
@@ -54,32 +69,15 @@ export function StudentProfile() {
       setBusy(false);
     }
   };
-
-  if (loading) {
-    return (
-      <div className="space-y-4">
-        <Skeleton className="h-4 w-48" />
-        <Skeleton className="h-36 w-full" />
-        <Skeleton className="h-64 w-full" />
-      </div>
-    );
-  }
-  if (error || !p) return <p className="text-sm text-destructive">{error || "—"}</p>;
-
-  const name = `${p.first_name} ${p.last_name}`;
-  const date = (v: string | null) => (v ? new Date(v).toLocaleDateString(i18n.language) : "—");
   const verify = () =>
     run(async () => {
       await api.registryVerify(p.id);
       toast.success(t("regs.verified", { name }));
       reload();
     });
-  const exportCsv = () => run(() => api.exportStudentsCsv([p.id]));
-  const openApps = p.requests.length + p.applications.length;
 
   return (
-    <div className="space-y-4">
-      {/* Navigatsiya yo'li */}
+    <div className="mx-auto max-w-5xl space-y-4">
       <nav className="flex items-center gap-1 text-xs text-muted-foreground" aria-label="breadcrumb">
         <Link to="/students" className="hover:text-foreground hover:underline">
           {t("students.title")}
@@ -88,21 +86,28 @@ export function StudentProfile() {
         <span className="text-foreground">{name}</span>
       </nav>
 
-      {/* Sarlavha kartasi */}
+      {/* ── Sarlavha: kim, holati va NEGA shu holatda ── */}
       <Card className="gap-0 py-0">
         <div className="flex flex-wrap items-start gap-4 p-5">
           <span className="grid size-14 shrink-0 place-items-center rounded-full bg-brand-100 text-lg font-semibold text-brand-700">
             {(p.first_name[0] ?? "") + (p.last_name[0] ?? "")}
           </span>
-          <div className="min-w-0 flex-1">
-            <h1 className="text-xl font-semibold leading-tight text-foreground">{name}</h1>
-            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-              <span className="tabular-nums">{p.student_id_number}</span>
-              <StatusDot ok={p.registry.verified}>
-                {p.registry.verified ? t("students.verified") : t("students.unverified")}
-              </StatusDot>
-              {p.share_with_employers === false && <Badge variant="outline">{t("students.noShare")}</Badge>}
-            </div>
+          <div className="min-w-0 flex-1 space-y-1">
+            <h1 className="text-xl font-semibold leading-tight">{name}</h1>
+            <p className="text-sm text-muted-foreground">
+              <span className="tabular-nums">{p.student_id_number}</span> · {catalogLabel(p.program, i18n.language)}
+            </p>
+            <p className="flex items-start gap-1.5 text-sm">
+              <Dot tone={p.registry.verified ? "ok" : "warn"} className="mt-1.5" />
+              <span>
+                <b className="font-medium">{p.registry.verified ? t("students.verified") : t("students.unverified")}</b>
+                {" — "}
+                <span className="text-muted-foreground">{registryExplain(p, t, date)}</span>
+              </span>
+            </p>
+            {p.share_with_employers === false && (
+              <p className="text-sm text-muted-foreground">{t("students.noShareExplain")}</p>
+            )}
           </div>
           <div className="flex items-center gap-2">
             {!p.registry.verified && canVerify && (
@@ -127,7 +132,7 @@ export function StudentProfile() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-48">
-                <DropdownMenuItem onSelect={exportCsv}>
+                <DropdownMenuItem onSelect={() => run(() => api.exportStudentsCsv([p.id]))}>
                   <Download />
                   {t("students.exportCsv")}
                 </DropdownMenuItem>
@@ -135,257 +140,129 @@ export function StudentProfile() {
             </DropdownMenu>
           </div>
         </div>
-        {/* Asosiy faktlar — bir qarashda */}
-        <dl className="grid grid-cols-2 border-t sm:grid-cols-4">
-          <Fact k={t("students.program")} v={catalogLabel(p.program, i18n.language)} />
-          <Fact k={t("students.region")} v={p.region ? catalogLabel(p.region, i18n.language) : "—"} />
-          <Fact k={t("students.phone")} v={p.phone_number ?? "—"} mono />
-          <Fact k={t("students.registered")} v={date(p.created_at)} mono />
-        </dl>
       </Card>
 
-      <Tabs defaultValue="overview">
-        <TabsList>
-          <TabsTrigger value="overview">{t("students.tabOverview")}</TabsTrigger>
-          <TabsTrigger value="documents">
-            {t("students.documents")} <Count n={p.documents.length} />
-          </TabsTrigger>
-          <TabsTrigger value="applications">
-            {t("students.tabApplications")} <Count n={openApps} />
-          </TabsTrigger>
-          <TabsTrigger value="history">{t("students.tabHistory")}</TabsTrigger>
-        </TabsList>
+      {/* ── 1. Botdagi javoblari ── */}
+      <Section n={1} title={t("students.botAnswers")} hint={t("students.botAnswersHint")}>
+        <BotAnswers p={p} date={date} />
+      </Section>
 
-        {/* ── Umumiy ── */}
-        <TabsContent value="overview" className="mt-4 grid gap-4 lg:grid-cols-3">
-          <div className="space-y-4 lg:col-span-2">
-            <Panel title={t("students.personal")}>
-              <DL>
-                <Row k={t("students.birthDate")} v={date(p.birth_date)} />
-                <Row k={t("students.gender")} v={p.gender ? t(`regs.value.${p.gender}`) : "—"} />
-                <Row k={t("students.phone")} v={p.phone_number ?? "—"} />
-                <Row k={t("students.email")} v={p.email ?? "—"} />
-                <Row k="Telegram" v={p.telegram_linked ? t("students.linked") : "—"} />
-                <Row k={t("students.login")} v={p.login ?? "—"} />
-              </DL>
-            </Panel>
-            <Panel title={t("students.academic")}>
-              <DL>
-                <Row k={t("students.program")} v={catalogLabel(p.program, i18n.language)} />
-                <Row k={t("students.course")} v={p.course_year ?? "—"} />
-                <Row k={t("students.gradYear")} v={p.graduation_year ?? "—"} />
-                <Row k="GPA" v={p.current_gpa ?? "—"} />
-                <Row k={t("students.languageLevel")} v={p.language_level ?? "—"} />
-                <Row
-                  k={t("students.languages")}
-                  v={
-                    p.languages.length
-                      ? p.languages.map((l) => `${l.code.toUpperCase()} ${l.level}${l.verified ? " ✓" : ""}`).join(", ")
-                      : "—"
-                  }
-                />
-              </DL>
-            </Panel>
-            <Panel title={t("students.skills")}>
-              {p.skills.length ? (
-                <div className="flex flex-wrap gap-1.5 px-4 py-3">
+      {/* ── 2. Universitet ro'yxati ── */}
+      <Section n={2} title={t("students.registryCompare")} hint={t("students.registryCompareHint")}>
+        <RegistryCompare p={p} date={date} />
+      </Section>
+
+      {/* ── 3. Hujjatlar ── */}
+      <Section n={3} title={t("students.documents")} hint={t("students.documentsHint")}>
+        {p.documents.length ? (
+          <ul className="divide-y">
+            {p.documents.map((d) => (
+              <DocRow key={d.id} d={d} date={date} />
+            ))}
+          </ul>
+        ) : (
+          <Nothing text={t("students.noDocuments")} />
+        )}
+      </Section>
+
+      {/* ── 4. Arizalar va vakansiyalar ── */}
+      <Section n={4} title={t("students.tabApplications")} hint={t("students.applicationsHint")}>
+        {p.requests.length || p.applications.length ? (
+          <ul className="divide-y">
+            {p.requests.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-5 py-3 text-sm">
+                <span className="font-medium">
+                  {t("students.helpRequest")}: {t(`requests.type_${r.type}`)}
+                </span>
+                <span>{t(`requests.status_${r.status}`)}</span>
+                <span className="text-muted-foreground">
+                  {[r.source === "registration" ? t("students.fromRegistration") : null, date(r.submitted_at)]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+                {r.staff_reply && <p className="w-full text-muted-foreground">💬 {r.staff_reply}</p>}
+              </li>
+            ))}
+            {p.applications.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-5 py-3 text-sm">
+                <Link className="font-medium hover:underline" to={`/jobs/${a.job_id}/candidates`}>
+                  {a.job_title} — {a.company_name}
+                </Link>
+                <span>{t(`candidacy.${a.candidacy_status}`, { defaultValue: a.candidacy_status })}</span>
+                <span className="text-muted-foreground">
+                  {[a.match_score != null ? t("students.matchN", { n: Math.round(a.match_score) }) : null, date(a.created_at)]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Nothing text={t("students.noApplications")} />
+        )}
+      </Section>
+
+      {/* ── 5. Qo'shimcha ma'lumotlar ── */}
+      <Section n={5} title={t("students.extra")} hint={t("students.extraHint")}>
+        <dl className="divide-y">
+          <QA q={t("students.email")} a={p.email} none={t("students.noEmail")} />
+          <QA q="Telegram" a={p.telegram_linked ? t("students.linked") : null} none={t("students.noTelegramShort")} />
+          <QA q={t("students.login")} a={p.login} none={t("students.noLogin")} />
+          <QA q={t("students.course")} a={p.course_year} none={t("students.fromRegistry")} />
+          <QA q="GPA" a={p.current_gpa} none={t("students.notAskedInBot")} />
+          <QA q={t("students.gradYear")} a={p.graduation_year} none={t("students.notAskedInBot")} />
+          <QA q={t("students.languageLevel")} a={p.language_level} none={t("students.languageLevelNone")} />
+          <QA
+            q={t("students.languages")}
+            a={p.languages.length ? p.languages.map((l) => `${l.code.toUpperCase()} ${l.level}${l.verified ? " ✓" : ""}`).join(", ") : null}
+            none={t("students.languagesNone")}
+          />
+          <QA
+            q={t("students.skills")}
+            a={
+              p.skills.length ? (
+                <span className="flex flex-wrap gap-1">
                   {p.skills.map((s) => (
                     <Badge key={s.name} variant={s.verified ? "success" : "outline"}>
                       {s.name}
                     </Badge>
                   ))}
+                </span>
+              ) : null
+            }
+            none={t("students.skillsNone")}
+          />
+        </dl>
+      </Section>
+
+      {/* ── 6. Bandlik tarixi ── */}
+      <Section n={6} title={t("students.surveys")} hint={t("students.surveysHint")}>
+        {p.surveys.length ? (
+          <ol className="space-y-3 px-5 py-4">
+            {p.surveys.map((s, i) => (
+              <li key={s.id} className="flex gap-3 text-sm">
+                <Dot tone={i === 0 ? "brand" : "muted"} className="mt-1.5" />
+                <div>
+                  <p className="font-medium">
+                    {t(`students.emp.${s.status}`, { defaultValue: s.status })}
+                    {s.company_name && (
+                      <span className="font-normal text-muted-foreground">
+                        {" · "}
+                        {[s.company_name, s.position].filter(Boolean).join(" — ")}
+                      </span>
+                    )}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {date(s.created_at)} · {t(`students.source_${s.source}`, { defaultValue: s.source })}
+                  </p>
                 </div>
-              ) : (
-                <Empty />
-              )}
-            </Panel>
-          </div>
-
-          <div className="space-y-4">
-            <Panel title={t("students.registry")}>
-              <div className="px-4 pt-3 text-sm">
-                {p.registry.verified ? (
-                  <StatusDot ok>
-                    {p.registry.verified_by
-                      ? t("students.verifiedByStaff", { who: p.registry.verified_by })
-                      : t("students.verifiedAuto")}
-                  </StatusDot>
-                ) : (
-                  <StatusDot ok={false}>
-                    {p.registry.check
-                      ? t(`regs.registry.${p.registry.check}`, { defaultValue: p.registry.check })
-                      : t("students.unverified")}
-                  </StatusDot>
-                )}
-              </div>
-              <RegistryCompare p={p} date={date} />
-            </Panel>
-            <Panel title={t("students.registration")}>
-              {p.registration ? (
-                <DL>
-                  <Row
-                    k={t("students.status")}
-                    v={
-                      p.registration.completed_at
-                        ? `${t("students.completed")} · ${date(p.registration.completed_at)}`
-                        : `${t("regs.stoppedAt")}: ${t(`regs.step.${p.registration.step}`)}`
-                    }
-                  />
-                  <Row k={t("students.suggestion")} v={p.registration.suggestion ?? "—"} />
-                </DL>
-              ) : (
-                <p className="px-4 py-3 text-sm text-muted-foreground">{t("students.legacy")}</p>
-              )}
-            </Panel>
-          </div>
-        </TabsContent>
-
-        {/* ── Hujjatlar ── */}
-        <TabsContent value="documents" className="mt-4">
-          <Panel>
-            {p.documents.length ? (
-              <Table>
-                <TableHeader className="bg-muted/40">
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead className="pl-4">{t("students.docType")}</TableHead>
-                    <TableHead>{t("students.status")}</TableHead>
-                    <TableHead>{t("students.aiSummary")}</TableHead>
-                    <TableHead className="text-right">{t("students.uploaded")}</TableHead>
-                    <TableHead className="w-10" />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {p.documents.map((d) => (
-                    <TableRow key={d.id}>
-                      <TableCell className="pl-4 font-medium">{t(`doctype.${d.doc_type}`)}</TableCell>
-                      <TableCell>
-                        <StatusDot ok={d.status === "AI_VERIFIED"} bad={d.status === "REJECTED"}>
-                          {t(`students.doc.${d.status}`, { defaultValue: d.status })}
-                        </StatusDot>
-                      </TableCell>
-                      <TableCell className="max-w-72 truncate text-muted-foreground">
-                        {Object.values(d.summary).join(" · ") || "—"}
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums text-muted-foreground">{date(d.created_at)}</TableCell>
-                      <TableCell className="pr-3">
-                        {d.download_url && (
-                          <Button asChild size="icon" variant="ghost" className="size-8">
-                            <a href={d.download_url} target="_blank" rel="noreferrer" aria-label={t("students.open")}>
-                              <ExternalLink />
-                            </a>
-                          </Button>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            ) : (
-              <Empty />
-            )}
-          </Panel>
-        </TabsContent>
-
-        {/* ── Arizalar ── */}
-        <TabsContent value="applications" className="mt-4 space-y-4">
-          <Panel title={t("students.requests")}>
-            {p.requests.length ? (
-              <Table>
-                <TableHeader className="bg-muted/40">
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead className="pl-4">{t("students.requestType")}</TableHead>
-                    <TableHead>{t("students.status")}</TableHead>
-                    <TableHead>{t("students.source")}</TableHead>
-                    <TableHead className="text-right">{t("students.submitted")}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {p.requests.map((r) => (
-                    <TableRow key={r.id}>
-                      <TableCell className="pl-4 font-medium">{t(`requests.type_${r.type}`)}</TableCell>
-                      <TableCell>{t(`requests.status_${r.status}`)}</TableCell>
-                      <TableCell className="text-muted-foreground">
-                        {r.source === "registration" ? t("students.fromRegistration") : "—"}
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums text-muted-foreground">{date(r.submitted_at)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            ) : (
-              <Empty />
-            )}
-          </Panel>
-          <Panel title={t("students.applications")}>
-            {p.applications.length ? (
-              <Table>
-                <TableHeader className="bg-muted/40">
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead className="pl-4">{t("students.vacancy")}</TableHead>
-                    <TableHead>{t("students.company")}</TableHead>
-                    <TableHead>{t("students.status")}</TableHead>
-                    <TableHead className="text-right">{t("students.match")}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {p.applications.map((a) => (
-                    <TableRow key={a.id}>
-                      <TableCell className="pl-4 font-medium">
-                        <Link className="hover:underline" to={`/jobs/${a.job_id}/candidates`}>
-                          {a.job_title}
-                        </Link>
-                      </TableCell>
-                      <TableCell className="text-muted-foreground">{a.company_name}</TableCell>
-                      <TableCell>{t(`candidacy.${a.candidacy_status}`, { defaultValue: a.candidacy_status })}</TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {a.match_score != null ? `${Math.round(a.match_score)}%` : "—"}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            ) : (
-              <Empty />
-            )}
-          </Panel>
-        </TabsContent>
-
-        {/* ── Tarix ── */}
-        <TabsContent value="history" className="mt-4">
-          <Panel title={t("students.surveys")}>
-            {p.surveys.length ? (
-              <ol className="relative space-y-4 px-4 py-4">
-                {p.surveys.map((s, i) => (
-                  <li key={s.id} className="flex gap-3">
-                    <span
-                      className={cn(
-                        "mt-1.5 size-2 shrink-0 rounded-full",
-                        i === 0 ? "bg-brand-500" : "bg-muted-foreground/40",
-                      )}
-                    />
-                    <div className="text-sm">
-                      <p className="font-medium">
-                        {t(`students.emp.${s.status}`, { defaultValue: s.status })}
-                        {s.company_name && (
-                          <span className="font-normal text-muted-foreground">
-                            {" "}
-                            · {[s.company_name, s.position].filter(Boolean).join(" — ")}
-                          </span>
-                        )}
-                      </p>
-                      <p className="text-xs text-muted-foreground tabular-nums">
-                        {date(s.created_at)} · {t(`students.source_${s.source}`, { defaultValue: s.source })}
-                      </p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <Empty />
-            )}
-          </Panel>
-        </TabsContent>
-      </Tabs>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <Nothing text={t("students.noSurveys")} />
+        )}
+      </Section>
 
       <Dialog open={messaging} onOpenChange={setMessaging}>
         <DialogContent className="max-w-lg">
@@ -398,113 +275,242 @@ export function StudentProfile() {
   );
 }
 
+type T = ReturnType<typeof useTranslation>["t"];
+
+/** Tasdiq holati — oddiy tilda, NEGA shu holatda ekani bilan. */
+function registryExplain(p: Profile, t: T, date: (v: string | null) => string): string {
+  const r = p.registry;
+  if (r.verified) {
+    return r.verified_by
+      ? t("students.why.staff", { who: r.verified_by, date: date(r.verified_at) })
+      : t("students.why.auto");
+  }
+  return t(`students.why.${r.check ?? "unchecked"}`, { defaultValue: t("students.why.unchecked") });
+}
+
+/** Botdagi javoblar — egasining ketma-ketligi, raqamlangan. */
+function BotAnswers({ p, date }: { p: Profile; date: (v: string | null) => string }) {
+  const { t, i18n } = useTranslation();
+  const reg = p.registration;
+  if (!reg) return <Nothing text={t("students.legacy")} />;
+  const a = reg.answers;
+  const docs = new Map(p.documents.map((d) => [d.id, d]));
+  const has = (k: string) => Object.prototype.hasOwnProperty.call(a, k);
+  const yesNo = (v: unknown) => (v === true ? t("regs.yes") : v === false ? t("regs.no") : null);
+  const file = (v: unknown) => {
+    if (v == null) return t("students.notSent");
+    const d = docs.get(String(v));
+    return d ? docStatus(d, t) : t("students.sent");
+  };
+  const certs = (v: unknown) => {
+    const ids = Array.isArray(v) ? v : [];
+    if (!ids.length) return t("students.notSent");
+    return ids
+      .map((id) => docs.get(String(id)))
+      .map((d) => (d ? `${certLabel(d)} — ${docStatus(d, t)}` : t("students.sent")))
+      .join("; ");
+  };
+
+  const steps: [string, string, ReactNode][] = [
+    ["first_name", t("students.q.first_name"), a.first_name as string],
+    ["last_name", t("students.q.last_name"), a.last_name as string],
+    ["birth_date", t("students.q.birth_date"), date(a.birth_date as string | null)],
+    ["student_id_number", t("students.q.student_id_number"), a.student_id_number as string],
+    ["phone", t("students.q.phone"), a.phone as string],
+    ["gender", t("students.q.gender"), a.gender ? t(`regs.value.${a.gender}`) : null],
+    ["region_id", t("students.q.region_id"), p.region ? catalogLabel(p.region, i18n.language) : t("students.skipped")],
+    ["program_id", t("students.q.program_id"), catalogLabel(p.program, i18n.language)],
+    ["employment", t("students.q.employment"), a.employment ? t(`students.ans.${a.employment}`) : null],
+  ];
+  if (a.employment === "EMPLOYED") {
+    steps.push(
+      ["company", t("students.q.company"), a.company as string],
+      ["position", t("students.q.position"), a.position as string],
+      ["employment_proof", t("students.q.employment_proof"), has("employment_proof") ? file(a.employment_proof) : null],
+    );
+  } else if (a.employment === "UNEMPLOYED") {
+    steps.push(["wants_help", t("students.q.wants_help"), yesNo(a.wants_help)]);
+    if (a.wants_help === true) {
+      steps.push(
+        ["share_with_employers", t("students.q.share_with_employers"), yesNo(a.share_with_employers)],
+        ["cv", t("students.q.cv"), has("cv") ? file(a.cv) : null],
+        ["certificates", t("students.q.certificates"), has("certificates") ? certs(a.certificates) : null],
+      );
+    }
+  }
+  steps.push(["suggestion", t("students.q.suggestion"), has("suggestion") ? ((a.suggestion as string) || t("students.skipped")) : null]);
+
+  return (
+    <>
+      <p className="flex items-center gap-1.5 border-b px-5 py-3 text-sm">
+        <Dot tone={reg.completed_at ? "ok" : "warn"} />
+        {reg.completed_at
+          ? t("students.formSubmitted", { date: date(reg.completed_at) })
+          : t("students.formStopped", { step: t(`students.q.${reg.step}`, { defaultValue: reg.step ?? "" }) })}
+      </p>
+      <ol className="divide-y">
+        {steps.map(([key, q, ans], i) => (
+          <li key={key} className="grid grid-cols-[2rem_1fr] gap-x-2 px-5 py-2.5 text-sm sm:grid-cols-[2rem_18rem_1fr]">
+            <span className="tabular-nums text-muted-foreground">{i + 1}.</span>
+            <span className="text-muted-foreground">{q}</span>
+            <span className={cn("col-start-2 sm:col-start-3", ans == null || ans === "" ? "italic text-muted-foreground" : "")}>
+              {ans == null || ans === "" ? t("students.notAnswered") : ans}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </>
+  );
+}
+
+function certLabel(d: Doc): string {
+  const s = d.summary ?? {};
+  return [s.language_code?.toUpperCase(), s.cefr_level, s.certificate_type].filter(Boolean).join(" ") || "—";
+}
+
+/** Hujjat holati — oddiy tilda, sababi bilan. */
+function docStatus(d: Doc, t: T): string {
+  const base = t(`students.docWhy.${d.status}`, { defaultValue: d.status });
+  const staff = d.checks?.staff_reviewed ? ` (${t("students.staffSaw")})` : "";
+  return `${base}${staff}`;
+}
+
+function DocRow({ d, date }: { d: Doc; date: (v: string | null) => string }) {
+  const { t } = useTranslation();
+  const s = d.summary ?? {};
+  const read = [
+    s.certificate_type,
+    s.language_code ? `${t("students.lang")}: ${s.language_code.toUpperCase()}` : null,
+    s.cefr_level ? `${t("students.level")}: ${s.cefr_level}` : null,
+    s.score_or_grade ? `${t("students.score")}: ${s.score_or_grade}` : null,
+    s.organization,
+    s.position,
+    s.extracted_name ? `${t("students.nameOnDoc")}: ${s.extracted_name}` : null,
+  ].filter(Boolean);
+  return (
+    <li className="flex gap-3 px-5 py-3 text-sm">
+      <Dot
+        tone={d.status === "AI_VERIFIED" ? "ok" : d.status === "REJECTED" ? "bad" : "warn"}
+        className="mt-1.5"
+      />
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <p>
+          <b className="font-medium">{t(`doctype.${d.doc_type}`)}</b>
+          <span className="text-muted-foreground"> · {date(d.created_at)}</span>
+        </p>
+        <p>{docStatus(d, t)}</p>
+        {d.review_notes && <p className="text-muted-foreground">{t("students.reason")}: {d.review_notes}</p>}
+        {read.length > 0 && (
+          <p className="text-muted-foreground">
+            {t("students.aiRead")}: {read.join(" · ")}
+          </p>
+        )}
+      </div>
+      {d.download_url && (
+        <Button asChild size="sm" variant="ghost" className="shrink-0">
+          <a href={d.download_url} target="_blank" rel="noreferrer">
+            <ExternalLink />
+            {t("students.open")}
+          </a>
+        </Button>
+      )}
+    </li>
+  );
+}
+
 /** Talaba yozgani va ro'yxatdagi qator — maydonma-maydon, moslik belgisi bilan. */
-function RegistryCompare({ p, date }: { p: StaffStudentProfile; date: (v: string | null) => string }) {
+function RegistryCompare({ p, date }: { p: Profile; date: (v: string | null) => string }) {
   const { t } = useTranslation();
   const entry = p.registry.entries[0];
-  if (!entry) return <p className="px-4 py-3 text-sm text-muted-foreground">{t("students.noRegistryRow")}</p>;
   const norm = (v: string) => v.toLowerCase().replace(/['’ʼʻ`-]/g, "").split(/\s+/).filter(Boolean);
-  const words = new Set(norm(entry.full_name));
-  const nameOk = [...norm(p.first_name), ...norm(p.last_name)].every((w) => words.has(w));
-  const dateOk = entry.birth_date && p.birth_date ? entry.birth_date === p.birth_date : null;
+  const words = new Set(norm(entry?.full_name ?? ""));
+  const nameOk = entry ? [...norm(p.first_name), ...norm(p.last_name)].every((w) => words.has(w)) : null;
+  const dateOk = entry?.birth_date && p.birth_date ? entry.birth_date === p.birth_date : null;
+  const rows: [string, ReactNode, ReactNode, boolean | null][] = [
+    [t("students.q.student_id_number"), p.student_id_number, entry ? p.student_id_number : t("students.notInRegistry"), entry ? true : false],
+    [t("students.fullName"), name(p), entry?.full_name ?? "—", nameOk],
+    [t("students.birthDate"), date(p.birth_date) || "—", entry ? date(entry.birth_date) || t("students.registryNoDate") : "—", dateOk],
+  ];
+  if (entry?.group_name || entry?.course_year) {
+    rows.push([
+      t("students.group"),
+      "—",
+      [entry.group_name, entry.course_year ? `${entry.course_year}-${t("students.courseShort")}` : null].filter(Boolean).join(" · "),
+      null,
+    ]);
+  }
   return (
-    <Table>
-      <TableHeader>
-        <TableRow className="hover:bg-transparent">
-          <TableHead className="pl-4" />
-          <TableHead>{t("students.selfReported")}</TableHead>
-          <TableHead>{t("students.registryRow")}</TableHead>
-          <TableHead className="w-8" />
-        </TableRow>
-      </TableHeader>
-      <TableBody className="text-xs">
-        <TableRow className="hover:bg-transparent">
-          <TableCell className="pl-4 text-muted-foreground">{t("students.fullName")}</TableCell>
-          <TableCell className="whitespace-normal">{`${p.first_name} ${p.last_name}`}</TableCell>
-          <TableCell className="whitespace-normal">{entry.full_name}</TableCell>
-          <TableCell><Match ok={nameOk} /></TableCell>
-        </TableRow>
-        <TableRow className="hover:bg-transparent">
-          <TableCell className="pl-4 text-muted-foreground">{t("students.birthDate")}</TableCell>
-          <TableCell className="tabular-nums">{date(p.birth_date)}</TableCell>
-          <TableCell className="tabular-nums">{date(entry.birth_date)}</TableCell>
-          <TableCell><Match ok={dateOk} /></TableCell>
-        </TableRow>
-        {(entry.group_name || entry.course_year) && (
-          <TableRow className="hover:bg-transparent">
-            <TableCell className="pl-4 text-muted-foreground">{t("students.group")}</TableCell>
-            <TableCell>—</TableCell>
-            <TableCell>
-              {[entry.group_name, entry.course_year ? `${entry.course_year}-${t("students.courseShort")}` : null]
-                .filter(Boolean)
-                .join(" · ")}
-            </TableCell>
-            <TableCell />
-          </TableRow>
-        )}
-      </TableBody>
-    </Table>
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
+            <th className="px-5 py-2 font-medium" />
+            <th className="px-3 py-2 font-medium">{t("students.selfReported")}</th>
+            <th className="px-3 py-2 font-medium">{t("students.registryRow")}</th>
+            <th className="w-10 px-3 py-2 font-medium">{t("students.matchCol")}</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {rows.map(([k, mine, theirs, ok]) => (
+            <tr key={k}>
+              <td className="px-5 py-2.5 text-muted-foreground">{k}</td>
+              <td className="px-3 py-2.5">{mine}</td>
+              <td className="px-3 py-2.5">{theirs}</td>
+              <td className="px-3 py-2.5">
+                {ok === null ? (
+                  <Minus className="size-4 text-muted-foreground" aria-label="—" />
+                ) : ok ? (
+                  <Check className="size-4 text-emerald-600" aria-label="✓" />
+                ) : (
+                  <X className="size-4 text-destructive" aria-label="✗" />
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
-function Match({ ok }: { ok: boolean | null }) {
-  if (ok === null) return <Minus className="size-4 text-muted-foreground" />;
-  return ok ? <Check className="size-4 text-emerald-600" /> : <X className="size-4 text-destructive" />;
-}
+const name = (p: Profile) => `${p.first_name} ${p.last_name}`;
 
-function StatusDot({ ok, bad = false, children }: { ok: boolean; bad?: boolean; children: ReactNode }) {
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <span className={cn("size-2 rounded-full", ok ? "bg-emerald-500" : bad ? "bg-destructive" : "bg-amber-500")} />
-      {children}
-    </span>
-  );
-}
-
-function Panel({ title, children }: { title?: string; children: ReactNode }) {
+function Section({ n, title, hint, children }: { n: number; title: string; hint: string; children: ReactNode }) {
   return (
     <Card className="gap-0 overflow-hidden py-0">
-      {title && (
-        <div className="border-b px-4 py-3">
-          <h2 className="text-sm font-semibold text-foreground">{title}</h2>
-        </div>
-      )}
+      <div className="border-b px-5 py-3">
+        <h2 className="text-sm font-semibold">
+          <span className="mr-2 tabular-nums text-muted-foreground">{n}.</span>
+          {title}
+        </h2>
+        <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>
+      </div>
       {children}
     </Card>
   );
 }
 
-function DL({ children }: { children: ReactNode }) {
-  return <dl className="divide-y">{children}</dl>;
-}
-
-function Row({ k, v }: { k: string; v: ReactNode }) {
+function QA({ q, a, none }: { q: string; a: ReactNode; none: string }) {
+  const empty = a == null || a === "";
   return (
-    <div className="grid grid-cols-3 gap-4 px-4 py-2.5 text-sm">
-      <dt className="text-muted-foreground">{k}</dt>
-      <dd className="col-span-2 text-foreground">{v}</dd>
+    <div className="grid grid-cols-1 gap-x-4 px-5 py-2.5 text-sm sm:grid-cols-[18rem_1fr]">
+      <dt className="text-muted-foreground">{q}</dt>
+      <dd className={empty ? "italic text-muted-foreground" : ""}>{empty ? none : a}</dd>
     </div>
   );
 }
 
-function Fact({ k, v, mono = false }: { k: string; v: ReactNode; mono?: boolean }) {
-  return (
-    <div className="border-r px-5 py-3 last:border-r-0">
-      <dt className="text-xs text-muted-foreground">{k}</dt>
-      <dd className={cn("mt-0.5 truncate text-sm font-medium text-foreground", mono && "tabular-nums")}>{v}</dd>
-    </div>
-  );
+function Nothing({ text }: { text: string }) {
+  return <p className="px-5 py-6 text-sm text-muted-foreground">{text}</p>;
 }
 
-function Count({ n }: { n: number }) {
-  return n ? (
-    <span className="ml-1.5 rounded-full bg-muted px-1.5 text-[11px] font-medium tabular-nums text-muted-foreground">
-      {n}
-    </span>
-  ) : null;
-}
-
-function Empty() {
-  const { t } = useTranslation();
-  return <p className="px-4 py-8 text-center text-sm text-muted-foreground">{t("students.none")}</p>;
+function Dot({ tone, className }: { tone: "ok" | "warn" | "bad" | "brand" | "muted"; className?: string }) {
+  const color = {
+    ok: "bg-emerald-500",
+    warn: "bg-amber-500",
+    bad: "bg-destructive",
+    brand: "bg-brand-500",
+    muted: "bg-muted-foreground/40",
+  }[tone];
+  return <span className={cn("inline-block size-2 shrink-0 rounded-full", color, className)} />;
 }
