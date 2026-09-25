@@ -88,6 +88,7 @@ async def _out(db: AsyncSession, clist: CandidateList) -> CandidateListOut:
                 student_id=m.student_id,
                 full_name=f"{m.student.first_name} {m.student.last_name}",
                 student_id_number=m.student.student_id_number,
+                course_year=m.student.course_year,
                 candidacy_id=m.candidacy_id,
                 candidacy_status=m.candidacy.candidacy_status if m.candidacy else None,
                 has_active_consent=m.student_id in consents,

@@ -776,5 +776,10 @@
   "regs.value.2": "2-kurs",
   "regs.value.3": "3-kurs",
   "regs.value.4": "4-kurs",
-  "regs.value.GRADUATED": "Bitirgan"
+  "regs.value.GRADUATED": "Bitirgan",
+  "students.courseUnknown": "Kurs noma'lum",
+  "students.graduatesIn": "{{year}}-yil bitiradi",
+  "students.courseRule": "Kurs saqlanmaydi, hisoblanadi: talaba 1-kursni boshlagan o'quv yilidan. O'quv yili 1-sentabrda boshlanadi — kurs har yili o'zi oshadi, 4-kursdan keyin talaba «Bitirgan» bo'ladi. Bitiruv yili ham shundan (1-kurs yili + 4).",
+  "dash.byCourse": "Kurslar bo'yicha",
+  "students.noRegion": "Hudud ko'rsatilmagan"
 }

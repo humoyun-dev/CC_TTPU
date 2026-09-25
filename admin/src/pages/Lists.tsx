@@ -11,6 +11,7 @@ import {
   type EmployerLink,
   type StudentRow,
 } from "@/lib/api";
+import { courseLabel } from "@/lib/course";
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
@@ -219,7 +220,9 @@ function ListCard({
           {active.map((m) => (
             <div key={m.id} className="flex flex-wrap items-center gap-2 text-xs">
               <span className="font-medium text-foreground">{m.full_name}</span>
-              <span className="text-muted-foreground">{m.student_id_number}</span>
+              <span className="text-muted-foreground">
+                {m.student_id_number} · {courseLabel(t, m.course_year)}
+              </span>
               {m.candidacy_status && <Badge>{m.candidacy_status}</Badge>}
               {m.has_active_consent ? (
                 <Badge variant="success">{t("lists.consentActive")}</Badge>
@@ -568,7 +571,8 @@ function MemberSearch({ list, onAdded }: { list: CandidateList; onAdded: () => v
             <Badge variant="warning">{t("lists.notInRegistry")}</Badge>
           )}
           <span className="text-muted-foreground">
-            {s.student_id_number} · {catalogLabel(s.program, i18n.language)} · GPA {s.current_gpa ?? "—"}
+            {s.student_id_number} · {catalogLabel(s.program, i18n.language)} · {courseLabel(t, s.course_year)} · GPA{" "}
+            {s.current_gpa ?? "—"}
             {s.language_level ? ` · ${s.language_level}` : ""}
           </span>
           {s.verified_skills.length > 0 && <Badge variant="success">{s.verified_skills.join(", ")}</Badge>}

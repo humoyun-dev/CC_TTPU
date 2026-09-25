@@ -208,6 +208,7 @@ class CandidateRow(BaseModel):
     program: CatalogRef | None = None
     current_gpa: float | None = None
     graduation_year: int | None = None
+    course_year: int | None = None      # hisoblangan (0023): 1..4, 5 = bitirgan
     language_level: CEFRLevel | None = None
     verified_skills: list[str] = []
     match_score: float | None = None

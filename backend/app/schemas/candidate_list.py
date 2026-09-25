@@ -45,6 +45,7 @@ class MemberOut(ORMModel):
     student_id: uuid.UUID
     full_name: str
     student_id_number: str
+    course_year: int | None = None      # hisoblangan (0023): 1..4, 5 = bitirgan
     candidacy_id: uuid.UUID | None = None
     candidacy_status: CandidacyStatus | None = None
     # Rozilik HOZIR kuchdami. Bu maydon a'zolik holatidan ALOHIDA hisoblanadi:

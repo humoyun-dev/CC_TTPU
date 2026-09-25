@@ -25,6 +25,7 @@ import {
   Users,
 } from "lucide-react";
 import { api, ApiError, type ReportPayload, type WorkbenchItem } from "@/lib/api";
+import { courseLabel } from "@/lib/course";
 import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
 import { PageHeader } from "@/components/AppShell";
@@ -144,6 +145,14 @@ export function Workbench() {
         : Promise.resolve(null),
     [canReport],
   );
+  // Kurslar bo'yicha (0023): kurs serverda HISOBLANADI — har 1-sentabrda o'zi oshadi.
+  const byCourse = useApi(
+    () =>
+      canReport
+        ? api.report("students", { group_by: "course_year" })
+        : Promise.resolve(null),
+    [canReport],
+  );
   const health = useApi(
     () => (canAudit ? api.opsHealth() : Promise.resolve(null)),
     [canAudit],
@@ -253,18 +262,27 @@ export function Workbench() {
       {canQueue && <Queues wb={wb} />}
 
       {/* ── 4-qatlam: ikkinchi darajali kesimlar ─────────────────────── */}
-      <div className="grid gap-4 lg:grid-cols-3">
-        {canReport && (
+      {canReport && (
+        <div className="grid gap-4 lg:grid-cols-3">
+          <ProgrammeChart data={students.data} loading={students.loading} />
           <ProgrammeChart
-            data={students.data}
-            loading={students.loading}
-            /* Tizim holati kartasi ko'rinmasa (ruxsat yo'q) diagramma
-               butun kenglikni oladi — yonida bo'sh ustun qolmasin. */
-            wide={!canAudit}
+            data={byCourse.data}
+            loading={byCourse.loading}
+            title={t("dash.byCourse")}
+            tip={t("students.courseRule")}
+            narrow
+            // Serverdagi yorliq "1".."5"/"—" — ko'rinishi: "1-kurs" … "Bitirgan".
+            label={(v) => courseLabel(t, v)}
+            // Tartib: 1-kurs → 4-kurs → bitirgan → noma'lum (hajm bo'yicha emas).
+            sort={(a, b) => (Number(a) || 99) - (Number(b) || 99)}
           />
-        )}
-        {canAudit && <HealthStrip data={health.data} loading={health.loading} />}
-      </div>
+        </div>
+      )}
+      {canAudit && (
+        <div className="grid gap-4 lg:grid-cols-3">
+          <HealthStrip data={health.data} loading={health.loading} />
+        </div>
+      )}
     </div>
   );
 }
@@ -484,11 +502,19 @@ function RequestsChart({ data, loading }: { data: ReportPayload | null; loading:
 function ProgrammeChart({
   data,
   loading,
-  wide,
+  title,
+  tip,
+  narrow = false,
+  label = (v) => v,
+  sort,
 }: {
   data: ReportPayload | null;
   loading: boolean;
-  wide?: boolean;
+  title?: string;
+  tip?: string;
+  narrow?: boolean;
+  label?: (raw: string) => string;
+  sort?: (a: string, b: string) => number;
 }) {
   const { t } = useTranslation();
   const config: ChartConfig = {
@@ -496,8 +522,10 @@ function ProgrammeChart({
     employed_self_reported: { label: t("dash.selfReported"), color: "var(--brand-400)" },
     seeking: { label: t("dash.seeking"), color: "var(--brand-200)" },
   };
-  const rows = (data?.rows ?? []).map((r) => ({
-    label: String(r.label ?? "—"),
+  const raw = [...(data?.rows ?? [])];
+  if (sort) raw.sort((a, b) => sort(String(a.label ?? "—"), String(b.label ?? "—")));
+  const rows = raw.map((r) => ({
+    label: label(String(r.label ?? "—")),
     employed_confirmed: num(r.employed_confirmed),
     employed_self_reported: num(r.employed_self_reported),
     seeking: num(r.seeking),
@@ -509,13 +537,21 @@ function ProgrammeChart({
     );
 
   return (
-    <Card className={wide ? "lg:col-span-3" : "lg:col-span-2"}>
+    <Card className={narrow ? "lg:col-span-1" : "lg:col-span-2"}>
       <CardHeader className="border-b">
         <CardTitle className="flex items-center gap-1.5">
-          {t("dash.byProgramme")}
+          {title ?? t("dash.byProgramme")}
           {/* Manba ajratmasi MUHIM: "markaz tasdiqlagan" va "talaba
-              o'zi aytgan" bandlik bir xil emas (reja §12). */}
-          {data?.source_split && <InfoTip>{data.source_split}</InfoTip>}
+              o'zi aytgan" bandlik bir xil emas (reja §12). Qo'shimcha izoh
+              (masalan kurs qoidasi) — O'SHA bitta belgida, ikkita "?" emas. */}
+          {(tip || data?.source_split) && (
+            <InfoTip>
+              {tip}
+              {tip && data?.source_split ? <br /> : null}
+              {tip && data?.source_split ? <br /> : null}
+              {data?.source_split}
+            </InfoTip>
+          )}
         </CardTitle>
       </CardHeader>
       <CardContent>

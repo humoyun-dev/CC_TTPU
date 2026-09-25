@@ -17,6 +17,8 @@ import { api, ApiError, catalogLabel, type StudentRow } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
 import { cn, fmtDate } from "@/lib/utils";
+import { courseLabel } from "@/lib/course";
+import { InfoTip } from "@/components/ui/tooltip";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -257,8 +259,7 @@ export function Students() {
                 onValueChange={filter(setCourse)}
                 options={[
                   { value: "ALL", label: t("students.anyCourse") },
-                  ...["1", "2", "3", "4"].map((c) => ({ value: c, label: t(`students.course.${c}`) })),
-                  { value: "5", label: t("students.course.GRADUATED") },
+                  ...["1", "2", "3", "4", "5"].map((c) => ({ value: c, label: courseLabel(t, c) })),
                 ]}
               />
               {filtered && (
@@ -284,7 +285,7 @@ export function Students() {
         <Table>
           <TableHeader className="bg-muted/40">
             <TableRow className="hover:bg-transparent">
-              <TableHead className="w-10 pl-4">
+              <TableHead className="w-10 pl-3 pr-1">
                 <Checkbox
                   aria-label={t("students.selectAll")}
                   disabled={!rows.length}
@@ -294,7 +295,12 @@ export function Students() {
               </TableHead>
               <TableHead>{t("students.student")}</TableHead>
               <TableHead>{t("students.program")}</TableHead>
-              <TableHead>{t("students.region")}</TableHead>
+              <TableHead>
+                <span className="inline-flex items-center gap-1">
+                  {t("students.course")}
+                  <InfoTip>{t("students.courseRule")}</InfoTip>
+                </span>
+              </TableHead>
               <TableHead>{t("students.phone")}</TableHead>
               <TableHead>{t("students.employment")}</TableHead>
               <TableHead>{t("students.verification")}</TableHead>
@@ -320,7 +326,7 @@ export function Students() {
                     data-state={on ? "selected" : undefined}
                     className={on ? "bg-brand-50/60 hover:bg-brand-50" : undefined}
                   >
-                    <TableCell className="pl-4">
+                    <TableCell className="pl-3 pr-1">
                       <Checkbox aria-label={s.student_name} checked={on} onCheckedChange={() => toggle(s.student_id)} />
                     </TableCell>
                     <TableCell>
@@ -330,18 +336,27 @@ export function Students() {
                         </span>
                         <span className="min-w-0">
                           <span className="block font-medium text-foreground group-hover:underline">{s.student_name}</span>
-                          <span className="block text-xs text-muted-foreground">
-                            {s.student_id_number}
-                            {s.course_year
-                              ? ` · ${t(`students.course.${s.course_year === 5 ? "GRADUATED" : s.course_year}`)}`
-                              : ""}
-                          </span>
+                          <span className="block text-xs text-muted-foreground">{s.student_id_number}</span>
                         </span>
                       </Link>
                     </TableCell>
-                    <TableCell className="max-w-56 truncate">{catalogLabel(s.program, i18n.language)}</TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {s.region ? catalogLabel(s.region, i18n.language) : "—"}
+                    {/* Yo'nalish + hudud bitta ustunda: jadval ekranga sig'sin
+                        (yon tomonga aylantirish korporativ jadvalda yo'q). */}
+                    <TableCell className="max-w-52">
+                      <span className="block truncate">{catalogLabel(s.program, i18n.language)}</span>
+                      <span className="block truncate text-xs text-muted-foreground">
+                        {s.region ? catalogLabel(s.region, i18n.language) : t("students.noRegion")}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <span className={cn("block", !s.course_year && "text-muted-foreground")}>
+                        {courseLabel(t, s.course_year)}
+                      </span>
+                      {s.course_year && s.course_year < 5 && s.graduation_year ? (
+                        <span className="block text-xs text-muted-foreground">
+                          {t("students.graduatesIn", { year: s.graduation_year })}
+                        </span>
+                      ) : null}
                     </TableCell>
                     <TableCell className="tabular-nums text-muted-foreground">{s.phone_number ?? "—"}</TableCell>
                     <TableCell>{s.employment_status ? t(`students.emp.${s.employment_status}`) : "—"}</TableCell>

@@ -604,6 +604,7 @@ export type ListMember = {
   student_id: string;
   full_name: string;
   student_id_number: string;
+  course_year?: number | null;
   candidacy_id: string | null;
   candidacy_status: string | null;
   /** Rozilik HOZIR kuchdami — nomzodlik holatidan MUSTAQIL hisoblanadi. */
@@ -1109,6 +1110,8 @@ export type Candidate = {
   program?: CatalogRef | null;
   current_gpa: number | null;
   graduation_year: number | null;
+  /** Hisoblangan (0023): 1..4, 5 = bitirgan. */
+  course_year?: number | null;
   language_level: string | null;
   verified_skills: string[];
   match_score: number | null;

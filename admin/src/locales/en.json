@@ -776,5 +776,10 @@
   "regs.value.2": "Year 2",
   "regs.value.3": "Year 3",
   "regs.value.4": "Year 4",
-  "regs.value.GRADUATED": "Graduated"
+  "regs.value.GRADUATED": "Graduated",
+  "students.courseUnknown": "Year unknown",
+  "students.graduatesIn": "graduates in {{year}}",
+  "students.courseRule": "The year of study is not stored but computed from the academic year the student started year 1. The academic year starts on 1 September — the year advances automatically, and after year 4 the student becomes «Graduated». The graduation year comes from it too (year-1 start + 4).",
+  "dash.byCourse": "By year of study",
+  "students.noRegion": "No region"
 }

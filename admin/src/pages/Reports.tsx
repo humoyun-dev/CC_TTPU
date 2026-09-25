@@ -7,6 +7,7 @@ import {
   REPORTS_WITH_CSV,
   type ReportPayload,
 } from "@/lib/api";
+import { courseLabel } from "@/lib/course";
 import { useApi } from "@/lib/useApi";
 import { Download } from "lucide-react";
 import { PageHeader } from "@/components/AppShell";
@@ -267,9 +268,11 @@ function ReportBody({ name, data }: { name: string; data: ReportPayload }) {
                       <TableCell key={c} className="tabular-nums">
                         {c.endsWith("_pct")
                           ? pct(r[c] as number | null)
-                          : r[c] === null
-                            ? "—"
-                            : String(r[c])}
+                          : c === "label" && data.group_by === "course_year"
+                            ? courseLabel(t, r[c] as string | null) // "5" -> "Bitirgan"
+                            : r[c] === null
+                              ? "—"
+                              : String(r[c])}
                       </TableCell>
                     ))}
                   </TableRow>

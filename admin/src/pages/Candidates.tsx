@@ -11,6 +11,7 @@ import {
   REASON_REQUIRED,
   type Candidate,
 } from "@/lib/api";
+import { courseLabel } from "@/lib/course";
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
@@ -154,7 +155,8 @@ function Row({
           )}
         </div>
         <div className="text-xs text-muted-foreground">
-          {catalogLabel(row.program, i18n.language)} · GPA {row.current_gpa ?? "—"} ·{" "}
+          {catalogLabel(row.program, i18n.language)} · {courseLabel(t, row.course_year)} · GPA{" "}
+          {row.current_gpa ?? "—"} ·{" "}
           {row.language_level ?? "—"}
         </div>
         <div className="text-xs text-muted-foreground">
