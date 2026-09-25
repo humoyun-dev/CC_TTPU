@@ -439,7 +439,7 @@ async def test_students_report_splits_confirmed_and_self_reported() -> None:
                 )
             ).json()
         assert d["group_by"] == "course_year"
-        assert d["group_field"] == "students.course_year"
+        assert d["group_field"] == "students.cohort_year (joriy kurs, 5 = bitirgan)"
         assert d["date_field"] is None, "holat kesimida sana filtri bo'lmasligi kerak"
         row = next(r for r in d["rows"] if r["label"] == "3")
         # 2 ta markaz tasdiqlagan (STARTED) + 1 ta o'zi bildirgan

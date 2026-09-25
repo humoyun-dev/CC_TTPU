@@ -896,4 +896,6 @@ def test_onboarding_schema_carries_non_column_fields() -> None:
     non_columns = schema_fields - columns
     assert non_columns == {
         "employment_status", "employment_company", "employment_position", "seeking_goal",
+        # 0023: ustun emas, hisoblanadigan xossa — setter uni cohort_year'ga aylantiradi.
+        "course_year",
     }, non_columns

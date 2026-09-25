@@ -79,7 +79,7 @@ async def _purge(tg: int) -> None:
         await db.commit()
 
 
-async def _profile(c, tg: int, sid: str, *, first="Aziz", last="Karimov", born="15.03.2004") -> dict:
+async def _profile(c, tg: int, sid: str, *, first="Aziz", last="Karimov", born="15.03.2004", course="2") -> dict:
     """Profil qismini bot kabi qadamma-qadam to'ldiradi."""
     r = await c.post("/auth/bot/register", headers=_h(tg), json={"telegram_id": tg, "language": "UZ"})
     assert r.status_code in (200, 201), r.text
@@ -89,7 +89,7 @@ async def _profile(c, tg: int, sid: str, *, first="Aziz", last="Karimov", born="
     for step, value in (
         ("first_name", first), ("last_name", last), ("birth_date", born),
         ("student_id_number", sid), ("phone", "90 123 45 67"), ("gender", "MALE"),
-        ("region_id", None), ("program_id", pid),
+        ("region_id", None), ("program_id", pid), ("course", course),
     ):
         r = await c.patch("/registration/me", headers=_h(tg), json={"step": step, "value": value})
         assert r.status_code == 200, (step, r.text)
@@ -547,3 +547,49 @@ async def test_admin_student_bulk_actions() -> None:
             await db.execute(text("DELETE FROM notification_outbox WHERE dedup_key LIKE 'staffmsg:%'"))
             await db.commit()
         await _purge(tg)
+
+
+
+def test_academic_year_rolls_over_on_september_first() -> None:
+    """Egasi misoli: 2025-yil bahorida 1-kurs -> 2026-yil bahorida 2-kurs.
+    O'quv yili 1-sentabrda boshlanadi; 4-kursdan keyin — bitirgan (5)."""
+    from app.core import academic as ac
+
+    assert ac.academic_year(date(2025, 8, 31)) == 2024
+    assert ac.academic_year(date(2025, 9, 1)) == 2025
+    cohort = ac.cohort_from_course(1, date(2025, 4, 10))
+    assert cohort == 2024
+    assert ac.course_of(cohort, date(2025, 8, 31)) == 1
+    assert ac.course_of(cohort, date(2025, 9, 1)) == 2
+    assert ac.course_of(cohort, date(2026, 4, 10)) == 2
+    assert ac.course_of(cohort, date(2028, 9, 1)) == ac.GRADUATED
+    assert ac.graduation_year(cohort) == 2028
+
+
+async def test_course_answer_is_stored_as_cohort_and_filters_by_current_course() -> None:
+    from app.core import academic as ac
+    from app.services import student_service
+
+    tg, sid = _ids()
+    tg2, sid2 = _ids()
+    try:
+        async with await _client() as c:
+            st = await _profile(c, tg, sid, course="2")
+            assert st["step"] == "employment"
+            await _profile(c, tg2, sid2, course="GRADUATED")
+        async with AsyncSessionLocal() as db:
+            s1 = (await db.execute(select(Student).where(Student.student_id_number == sid))).scalar_one()
+            s2 = (await db.execute(select(Student).where(Student.student_id_number == sid2))).scalar_one()
+            assert s1.cohort_year == ac.academic_year() - 1 and s1.course_year == 2
+            assert s1.graduation_year == s1.cohort_year + ac.PROGRAM_YEARS, "bitiruv yili kursdan"
+            assert s2.course_year == ac.GRADUATED and s2.graduation_year is None
+            # Keyingi o'quv yilida kurs O'ZI oshadi — hech kim yangilamaydi.
+            next_year = date(ac.academic_year() + 1, 10, 1)
+            assert ac.course_of(s1.cohort_year, next_year) == 3
+            # SQL filtri ham joriy kursni ko'radi (hybrid expression).
+            found = await student_service.staff_search(db, q=sid, course_year=2)
+            assert [x.student_id_number for x in found] == [sid]
+            assert not await student_service.staff_search(db, q=sid, course_year=3)
+    finally:
+        await _purge(tg)
+        await _purge(tg2)

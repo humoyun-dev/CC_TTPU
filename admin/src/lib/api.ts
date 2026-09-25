@@ -679,6 +679,8 @@ export type StaffStudentProfile = {
   program: CatalogRef | null;
   region: CatalogRef | null;
   course_year: number | null;
+  /** 1-kursni boshlagan o'quv yili (0023) — kurs har 1-sentabrda o'zi oshadi. */
+  cohort_year: number | null;
   graduation_year: number | null;
   current_gpa: number | null;
   language_level: string | null;

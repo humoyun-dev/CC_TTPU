@@ -334,5 +334,12 @@
   "regflow.no_share_staff": "During registration the student did not agree to share their details with employers.",
   "notify.registry_verified": "✅ You have been confirmed in the university list! Tap /start to open the menu.",
   "regflow.wrong_step": "This question is not next yet. Please answer the latest question.",
-  "notify.staff_message": "📩 Message from the Career Centre:\n\n{text}"
+  "notify.staff_message": "📩 Message from the Career Centre:\n\n{text}",
+  "rf.ask.course": "Which year are you in?",
+  "rf.course.1": "Year 1",
+  "rf.course.2": "Year 2",
+  "rf.course.3": "Year 3",
+  "rf.course.4": "Year 4",
+  "rf.course.GRADUATED": "🎓 I have graduated",
+  "regflow.invalid.course": "Please choose one of the buttons."
 }

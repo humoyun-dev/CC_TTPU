@@ -334,5 +334,12 @@
   "regflow.no_share_staff": "Talaba ro'yxatdan o'tishda ma'lumotlarini ish beruvchilarga ulashishga rozilik bermagan.",
   "notify.registry_verified": "✅ Siz universitet ro'yxatida tasdiqlandingiz! Menyuni ochish uchun /start bosing.",
   "regflow.wrong_step": "Bu savol hali navbatda emas. Oxirgi savolga javob bering.",
-  "notify.staff_message": "📩 Karyera markazidan xabar:\n\n{text}"
+  "notify.staff_message": "📩 Karyera markazidan xabar:\n\n{text}",
+  "rf.ask.course": "Nechinchi kursdasiz?",
+  "rf.course.1": "1-kurs",
+  "rf.course.2": "2-kurs",
+  "rf.course.3": "3-kurs",
+  "rf.course.4": "4-kurs",
+  "rf.course.GRADUATED": "🎓 Bitirganman",
+  "regflow.invalid.course": "Iltimos, tugmalardan birini tanlang."
 }

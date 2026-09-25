@@ -37,7 +37,8 @@ class StaffStudentProfile(BaseModel):
     language: str
     program: CatalogRef | None = None
     region: CatalogRef | None = None
-    course_year: int | None = None
+    course_year: int | None = None      # hisoblangan: 1..4, 5 = bitirgan
+    cohort_year: int | None = None      # 1-kursni boshlagan o'quv yili (0023)
     graduation_year: int | None = None
     current_gpa: float | None = None
     language_level: str | None = None

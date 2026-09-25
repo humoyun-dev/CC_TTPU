@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.ai_pipeline.factory import get_ai_provider
+from app.core import academic
 from app.core.config import settings
 from app.models.catalog import CatalogItem
 from app.models.enums import (
@@ -139,8 +140,12 @@ def apply_registry_match(student: Student, match: registry_service.RegistryMatch
     if match.verified and match.entry is not None:
         student.registry_entry_id = match.entry.id
         student.registry_matched_at = datetime.now(UTC)
-        if student.course_year is None and match.entry.course_year:
-            student.course_year = match.entry.course_year
+        if student.cohort_year is None and match.entry.course_year:
+            # Reestrdagi kurs IMPORT paytidagi holat — cohort shu sanaga
+            # nisbatan hisoblanadi, aks holda keyingi o'quv yilida eskirardi.
+            student.cohort_year = academic.cohort_from_course(
+                match.entry.course_year, at=match.entry.created_at
+            )
 
 
 async def assign_login(db: AsyncSession, user: User, student_id_number: str) -> None:
@@ -588,6 +593,7 @@ async def staff_profile(db: AsyncSession, student_id) -> dict:
         "program": student.program,
         "region": student.region,
         "course_year": student.course_year,
+        "cohort_year": student.cohort_year,
         "graduation_year": student.graduation_year,
         "current_gpa": float(student.current_gpa) if student.current_gpa is not None else None,
         "language_level": student.language_level.value if student.language_level else None,

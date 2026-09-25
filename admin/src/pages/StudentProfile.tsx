@@ -178,7 +178,23 @@ export function StudentProfile() {
               <QA q={t("students.email")} a={p.email} none={t("students.noEmail")} />
               <QA q="Telegram" a={p.telegram_linked ? t("students.linked") : null} none={t("students.noTelegramShort")} />
               <QA q={t("students.login")} a={p.login} none={t("students.noLogin")} />
-              <QA q={t("students.course")} a={p.course_year} none={t("students.fromRegistry")} />
+              <QA
+                q={t("students.course")}
+                a={
+                  p.course_year ? (
+                    <span>
+                      {t(`students.course.${p.course_year === 5 ? "GRADUATED" : p.course_year}`)}
+                      {p.cohort_year != null && (
+                        <span className="text-muted-foreground">
+                          {" · "}
+                          {t("students.cohortNote", { from: p.cohort_year, to: p.cohort_year + 1 })}
+                        </span>
+                      )}
+                    </span>
+                  ) : null
+                }
+                none={t("students.courseNone")}
+              />
               <QA q="GPA" a={p.current_gpa} none={t("students.notAskedInBot")} />
               <QA q={t("students.gradYear")} a={p.graduation_year} none={t("students.notAskedInBot")} />
               <QA q={t("students.languageLevel")} a={p.language_level} none={t("students.languageLevelNone")} />
@@ -548,6 +564,7 @@ function BotAnswers({ p, date }: { p: Profile; date: (v: string | null) => strin
     ["gender", t("students.q.gender"), a.gender ? t(`regs.value.${a.gender}`) : null],
     ["region_id", t("students.q.region_id"), p.region ? catalogLabel(p.region, i18n.language) : t("students.skipped")],
     ["program_id", t("students.q.program_id"), catalogLabel(p.program, i18n.language)],
+    ["course", t("students.q.course"), a.course ? t(`students.course.${a.course}`) : null],
     ["employment", t("students.q.employment"), a.employment ? t(`students.ans.${a.employment}`) : null],
   ];
   if (a.employment === "EMPLOYED") {

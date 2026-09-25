@@ -1,7 +1,7 @@
 """Ro'yxatdan o'tish anketasi (migratsiya 0022) — loyiha egasining oqimi.
 
     ism -> familiya -> tug'ilgan sana -> talaba ID (reestr tekshiruvi) ->
-    telefon -> jins -> hudud -> yo'nalish  [PROFIL shu yerda yaratiladi]
+    telefon -> jins -> hudud -> yo'nalish -> kurs  [PROFIL shu yerda yaratiladi]
     -> bandlik: ishlaydi | ishlamaydi
        ishlaydi:   qayerda -> lavozim -> tasdiqlovchi hujjat? -> taklif? -> tasdiq
        ishlamaydi: yordam kerakmi?
@@ -18,7 +18,7 @@ Har javob DARHOL bazaga yoziladi (egasi: "qaysidir qismda qolib ketgan bo'lsa
 ham davom etishi va biz aloqaga chiqib to'ldirib qo'ya olishimiz uchun").
 Kalit BOR = savol javoblangan, qiymat `None` = o'tkazib yuborilgan.
 
-Profil (Student qatori) yo'nalishdan keyin yaratiladi: CV va sertifikat
+Profil (Student qatori) kursdan keyin yaratiladi: CV va sertifikat
 yuklash talaba qatoriga bog'lanadi, u esa yo'nalishsiz yaratilmaydi.
 """
 from __future__ import annotations
@@ -33,7 +33,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import audit
+from app.core import academic, audit
 from app.core.i18n import t
 from app.models.catalog import CatalogItem
 from app.models.document import StudentDocument
@@ -58,8 +58,13 @@ logger = logging.getLogger("ttpu.registration")
 
 PROFILE_STEPS = (
     "first_name", "last_name", "birth_date", "student_id_number",
-    "phone", "gender", "region_id", "program_id",
+    "phone", "gender", "region_id", "program_id", "course",
 )
+# Kurs javobi: 1..4 yoki bitirgan. Saqlanadi cohort (0023) — keyingi o'quv
+# yilida kurs o'zi oshadi, talaba qayta so'ralmaydi.
+COURSES = ("1", "2", "3", "4", "GRADUATED")
+# Profil yaratilgandan keyin ham tuzatib bo'ladigan qadamlar (qolgani qulflanadi).
+_EDITABLE_AFTER_PROFILE = frozenset({"program_id", "course"})
 _EMPLOYED_STEPS = ("company", "position", "employment_proof", "suggestion", "confirm")
 _HELP_STEPS = ("share_with_employers", "cv", "certificates", "suggestion", "confirm")
 _NO_HELP_STEPS = ("suggestion",)
@@ -194,6 +199,10 @@ async def _validate(
         if value not in {g.value for g in Gender}:
             raise _bad(lang, step)
         return value
+    if step == "course":
+        if str(value) not in COURSES:
+            raise _bad(lang, step)
+        return str(value)
     if step in ("region_id", "program_id"):
         kind = CatalogItemType.REGION if step == "region_id" else CatalogItemType.PROGRAM
         item_id = await _catalog_ok(db, value, kind)
@@ -304,7 +313,7 @@ async def save_answer(
         # qolardi. Javoblangan qadamni QAYTA javoblash mumkin (tuzatish).
         raise HTTPException(status_code=409, detail=t("regflow.wrong_step", lang))
     student = await student_service.get_by_user(db, user.id, required=False)
-    if step in PROFILE_STEPS and student is not None and step != "program_id":
+    if step in PROFILE_STEPS and student is not None and step not in _EDITABLE_AFTER_PROFILE:
         # Profil yaratilgan — ism/ID o'zgartirish profil orqali (xodim), anketa emas.
         raise HTTPException(status_code=409, detail=t("regflow.profile_locked", lang))
     if step in APPLICATION_KEYS and student is None:
@@ -328,10 +337,12 @@ async def save_answer(
         registry = "empty" if not await registry_service.has_data(db) else match.reason
         answers["registry_check"] = registry
 
-    if step == "program_id" and student is None:
+    if step == PROFILE_STEPS[-1] and student is None:
         student = await _create_student(db, user, answers)
-    elif step == "program_id":
+    elif step == "program_id" and student is not None:
         student.program_id = uuid.UUID(stored)
+    elif step == "course" and student is not None:
+        _apply_course(student, stored)
 
     draft.answers = answers
     draft.step = next_step(answers)
@@ -374,12 +385,23 @@ async def _create_student(db: AsyncSession, user: User, a: dict[str, Any]) -> St
         program_id=uuid.UUID(a["program_id"]),
     )
     student.skills = []
+    _apply_course(student, a["course"])
     student_service.apply_registry_match(student, await _registry_check(db, a))
     db.add(student)
     await student_service.assign_login(db, user, student.student_id_number)
     await db.flush()
     student_service.refresh_embedding(student)
     return await student_service.get_by_user(db, user.id)
+
+
+def _apply_course(student: Student, answer: str) -> None:
+    """Kurs javobi -> cohort (0023). Bitiruv yili ham shundan — bot uni
+    so'ramaydi, hisobotdagi "bitiruv yili" kesimi esa bo'sh qolardi.
+    ponytail: bitirganning aniq yili noma'lum — bitiruv yili yozilmaydi."""
+    course = academic.GRADUATED if answer == "GRADUATED" else int(answer)
+    student.cohort_year = academic.cohort_from_course(course)
+    if course != academic.GRADUATED:
+        student.graduation_year = academic.graduation_year(student.cohort_year)
 
 
 async def _complete(

@@ -56,6 +56,7 @@ function OpenList() {
 const TEXT_STEPS = ["first_name", "last_name", "student_id_number", "phone", "company", "position", "suggestion"];
 const CHOICES: Record<string, string[]> = {
   gender: ["MALE", "FEMALE"],
+  course: ["1", "2", "3", "4", "GRADUATED"],
   employment: ["EMPLOYED", "UNEMPLOYED"],
 };
 const YES_NO = ["wants_help", "share_with_employers", "confirm"];

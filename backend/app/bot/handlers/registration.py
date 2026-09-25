@@ -2,7 +2,7 @@
 
 Oqim (loyiha egasi, 2026-09-24):
     /start -> til -> «Ro'yxatdan o'tish» -> ism -> familiya -> tug'ilgan sana
-    -> talaba ID (reestr tekshiruvi) -> telefon -> jins -> hudud -> yo'nalish
+    -> talaba ID (reestr tekshiruvi) -> telefon -> jins -> hudud -> yo'nalish -> kurs
     -> ishlaysizmi? -> ... -> ariza yuborildi -> menyu (faqat tasdiqlanganga)
 
 Bot QADAM TARTIBINI BILMAYDI: keyingi savolni server aytadi (`step`), bot
@@ -52,8 +52,10 @@ _TEXT_STEPS = frozenset({
 })
 _CHOICES = {
     "gender": ("MALE", "FEMALE"),
+    "course": ("1", "2", "3", "4", "GRADUATED"),
     "employment": ("EMPLOYED", "UNEMPLOYED"),
 }
+_CHOICE_LABELS = {"gender": "rf.gender.", "course": "rf.course.", "employment": "rf.emp."}
 _YES_NO = frozenset({"wants_help", "share_with_employers", "confirm"})
 _FILE_STEPS = {
     "employment_proof": "EMPLOYMENT_PROOF",
@@ -208,10 +210,10 @@ async def _ask(target: Message, state: FSMContext, st: dict, lang: str) -> None:
         sent = await target.answer(text, reply_markup=kb)
     elif step in _CHOICES:
         kb = InlineKeyboardBuilder()
-        prefix = "rf.gender." if step == "gender" else "rf.emp."
         for value in _CHOICES[step]:
-            kb.button(text=tr(prefix + value, lang), callback_data=f"rf:v:{step}:{value}")
-        kb.adjust(2)
+            kb.button(text=tr(_CHOICE_LABELS[step] + value, lang), callback_data=f"rf:v:{step}:{value}")
+        # Kurs: 1–4 bir qatorda, "Bitirganman" alohida qatorda.
+        kb.adjust(*((4, 1) if step == "course" else (2,)))
         sent = await target.answer(text, reply_markup=kb.as_markup())
     elif step in ("region_id", "program_id"):
         try:

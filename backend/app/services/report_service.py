@@ -428,8 +428,9 @@ async def students_report(db: AsyncSession, *, group_by: str = "program") -> dic
         label_col = func.coalesce(parent.name_uz, CatalogItem.name_uz, "—")
         field = "catalog_items.parent_id (yo'q bo'lsa yo'nalishning o'zi)"
     elif group_by == "course_year":
+        # Kurs HISOBLANADI (0023): cohort_year + joriy o'quv yili; 5 = bitirgan.
         label_col = func.coalesce(func.cast(Student.course_year, String), "—")
-        field = "students.course_year"
+        field = "students.cohort_year (joriy kurs, 5 = bitirgan)"
     elif group_by == "graduation_year":
         label_col = func.coalesce(func.cast(Student.graduation_year, String), "—")
         field = "students.graduation_year"

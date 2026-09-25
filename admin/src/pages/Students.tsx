@@ -67,6 +67,7 @@ export function Students() {
   const [regionId, setRegionId] = useState("");
   const [verified, setVerified] = useState("");
   const [employment, setEmployment] = useState("");
+  const [course, setCourse] = useState("");
   const [pageSize, setPageSize] = useState(25);
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -84,16 +85,17 @@ export function Students() {
         region_id: regionId || undefined,
         registry_verified: verified || undefined,
         employment_status: employment || undefined,
+        course_year: course || undefined,
         limit: String(pageSize),
         offset: String(page * pageSize),
       }),
-    [search, programId, regionId, verified, employment, pageSize, page],
+    [search, programId, regionId, verified, employment, course, pageSize, page],
   );
 
   const rows = data ?? [];
   const picked = rows.filter((r) => selected.has(r.student_id));
   const allPicked = rows.length > 0 && picked.length === rows.length;
-  const filtered = Boolean(search || programId || regionId || verified || employment);
+  const filtered = Boolean(search || programId || regionId || verified || employment || course);
 
   // Filtr yoki sahifa o'zgarsa — birinchi sahifa va toza tanlov.
   const filter = (set: (v: string) => void) => (v: string) => {
@@ -108,6 +110,7 @@ export function Students() {
     setRegionId("");
     setVerified("");
     setEmployment("");
+    setCourse("");
     setPage(0);
     setSelected(new Set());
   };
@@ -189,7 +192,7 @@ export function Students() {
           ) : (
             <>
               <form
-                className="relative w-full sm:w-64"
+                className="relative w-full sm:w-48"
                 onSubmit={(e) => {
                   e.preventDefault();
                   setSearch(q.trim());
@@ -208,7 +211,7 @@ export function Students() {
               </form>
               <SelectField
                 size="sm"
-                className="w-48"
+                className="w-44"
                 value={programId || "ALL"}
                 onValueChange={filter(setProgramId)}
                 options={[
@@ -218,7 +221,7 @@ export function Students() {
               />
               <SelectField
                 size="sm"
-                className="w-44"
+                className="w-40"
                 value={regionId || "ALL"}
                 onValueChange={filter(setRegionId)}
                 options={[
@@ -228,7 +231,7 @@ export function Students() {
               />
               <SelectField
                 size="sm"
-                className="w-40"
+                className="w-36"
                 value={verified || "ALL"}
                 onValueChange={filter(setVerified)}
                 options={[
@@ -239,12 +242,23 @@ export function Students() {
               />
               <SelectField
                 size="sm"
-                className="w-44"
+                className="w-40"
                 value={employment || "ALL"}
                 onValueChange={filter(setEmployment)}
                 options={[
                   { value: "ALL", label: t("students.anyEmployment") },
                   ...EMPLOYMENT.map((e) => ({ value: e, label: t(`students.emp.${e}`) })),
+                ]}
+              />
+              <SelectField
+                size="sm"
+                className="w-32"
+                value={course || "ALL"}
+                onValueChange={filter(setCourse)}
+                options={[
+                  { value: "ALL", label: t("students.anyCourse") },
+                  ...["1", "2", "3", "4"].map((c) => ({ value: c, label: t(`students.course.${c}`) })),
+                  { value: "5", label: t("students.course.GRADUATED") },
                 ]}
               />
               {filtered && (
@@ -316,7 +330,12 @@ export function Students() {
                         </span>
                         <span className="min-w-0">
                           <span className="block font-medium text-foreground group-hover:underline">{s.student_name}</span>
-                          <span className="block text-xs text-muted-foreground">{s.student_id_number}</span>
+                          <span className="block text-xs text-muted-foreground">
+                            {s.student_id_number}
+                            {s.course_year
+                              ? ` · ${t(`students.course.${s.course_year === 5 ? "GRADUATED" : s.course_year}`)}`
+                              : ""}
+                          </span>
                         </span>
                       </Link>
                     </TableCell>
