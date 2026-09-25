@@ -25,11 +25,13 @@ router = Router(name="actions")
 # Private filtr DISPETCHER darajasida (bot_instance.build_dispatcher) — u
 # `message` va `callback_query` ga birga tegadi va yangi routerda unutilmaydi.
 
-_DOC_LABELS = {
-    "LANGUAGE_CERTIFICATE": "Til sertifikati",
-    "ENGINEERING_CERTIFICATE": "Muhandislik sertifikati",
-    "RESUME_CV": "CV / Rezyume",
-}
+_DOC_TYPES = ("LANGUAGE_CERTIFICATE", "ENGINEERING_CERTIFICATE", "RESUME_CV")
+
+
+def _doc_label(doc_type: str, lang: str) -> str:
+    """Hujjat turi talaba tilida (ilgari faqat o'zbekcha qotirilgan edi)."""
+    label = tr(f"doctype.{doc_type}", lang)
+    return label[:1].upper() + label[1:]
 
 
 class ChatFlow(StatesGroup):
@@ -61,19 +63,19 @@ async def list_jobs(msg: Message, state: FSMContext) -> None:
     except api.BackendError as exc:
         await msg.answer(exc.detail)
         return
-    if not jobs:
-        await msg.answer("Hozircha faol vakansiya yo'q.")
-        return
     lang = await lang_of(state, msg.from_user.id)
+    if not jobs:
+        await msg.answer(tr("bot.jobs_none", lang))
+        return
     for j in jobs[:10]:
         kb = InlineKeyboardBuilder()
-        kb.button(text="✅ Ariza topshirish", callback_data=f"apply:{j['id']}")
+        kb.button(text=tr("bot.apply_btn", lang), callback_data=f"apply:{j['id']}")
         # Tayyorgarlik (5-bosqich): nima yetishmaydi va nega — ariza oldidan.
         kb.button(text=tr("career.prep_button", lang), callback_data=f"prep:{j['id']}")
         kb.adjust(1)
         await msg.answer(
             f"<b>{j['title']}</b> — {j['company_name']}\n"
-            f"Yo'nalish: {_program_label(j.get('target_program'))} "
+            f"{tr('bot.program', lang)}: {_program_label(j.get('target_program'), lang)} "
             f"| Min GPA: {j['min_gpa']}\n\n"
             f"{j['description'][:400]}",
             reply_markup=kb.as_markup(),
@@ -81,11 +83,11 @@ async def list_jobs(msg: Message, state: FSMContext) -> None:
 
 
 @router.callback_query(F.data.startswith("apply:"))
-async def do_apply(cb: CallbackQuery) -> None:
+async def do_apply(cb: CallbackQuery, state: FSMContext) -> None:
     job_id = cb.data.split(":", 1)[1]
     try:
         await api.apply(cb.from_user.id, job_id)
-        await cb.answer("Ariza topshirildi ✅", show_alert=True)
+        await cb.answer(tr("bot.applied", await lang_of(state, cb.from_user.id)), show_alert=True)
     except api.BackendError as exc:
         await cb.answer(exc.detail, show_alert=True)
         return
@@ -180,10 +182,10 @@ async def my_apps(msg: Message, state: FSMContext) -> None:
     except api.BackendError as exc:
         await msg.answer(exc.detail)
         return
-    if not apps:
-        await msg.answer("Siz hali ariza topshirmagansiz.")
-        return
     lang = await lang_of(state, msg.from_user.id)
+    if not apps:
+        await msg.answer(tr("bot.apps_none", lang))
+        return
     lines = [
         # `candidacy_status`, `status` EMAS: maydon 0005 da qayta nomlangan
         # (AI bahosi biznes holatidan ajratilgan). Eski nom `KeyError` berib
@@ -260,7 +262,7 @@ def _doc_picker(sid: str, docs: list[dict], chosen: set[str], lang) -> object:
     kb = InlineKeyboardBuilder()
     for i, d in enumerate(docs):
         mark = "☑️" if d["id"] in chosen else "⬜️"
-        label = _DOC_LABELS.get(d["doc_type"], d["doc_type"])
+        label = _doc_label(d["doc_type"], lang)
         kb.button(text=f"{mark} {label}", callback_data=f"cdoc:{sid}:{i}")
     kb.button(text=tr("consent.docs_confirm", lang), callback_data=f"cdok:{sid}")
     kb.adjust(1)
@@ -511,17 +513,19 @@ async def consent_revoke(cb: CallbackQuery, state: FSMContext) -> None:
 
 
 @router.message(menu_btn("menu.documents"))
-async def my_docs(msg: Message) -> None:
+async def my_docs(msg: Message, state: FSMContext) -> None:
     try:
         docs = await api.get_documents(msg.from_user.id)
     except api.BackendError as exc:
         await msg.answer(exc.detail)
         return
+    lang = await lang_of(state, msg.from_user.id)
     if not docs:
-        await msg.answer("Yuklangan hujjat yo'q.")
+        await msg.answer(tr("bot.docs_none", lang))
         return
+    # Holat TARJIMA KALITI orqali — ilgari xom enum ("AI_VERIFIED") chiqardi.
     lines = [
-        f"• {_DOC_LABELS.get(d['doc_type'], d['doc_type'])}: <b>{d['status']}</b>"
+        f"• {_doc_label(d['doc_type'], lang)}: <b>{tr('docstatus.' + d['status'], lang)}</b>"
         + (f"\n  {d['review_notes']}" if d.get("review_notes") else "")
         for d in docs
     ]
@@ -532,12 +536,13 @@ async def my_docs(msg: Message) -> None:
 
 @router.message(menu_btn("menu.upload"))
 async def upload_start(msg: Message, state: FSMContext) -> None:
+    lang = await lang_of(state, msg.from_user.id)
     kb = InlineKeyboardBuilder()
-    for value, label in _DOC_LABELS.items():
-        kb.button(text=label, callback_data=f"ut:{value}")
+    for value in _DOC_TYPES:
+        kb.button(text=_doc_label(value, lang), callback_data=f"ut:{value}")
     kb.adjust(1)
     await state.set_state(UploadFlow.file)
-    await msg.answer("Hujjat turini tanlang:", reply_markup=kb.as_markup())
+    await msg.answer(tr("bot.doc_ask_type", lang), reply_markup=kb.as_markup())
 
 
 @router.callback_query(UploadFlow.file, F.data.startswith("ut:"))
@@ -545,7 +550,7 @@ async def upload_type(cb: CallbackQuery, state: FSMContext) -> None:
     await state.update_data(doc_type=cb.data.split(":", 1)[1])
     await cb.answer()
     await close_buttons(cb)
-    await cb.message.answer("Endi faylni (rasm yoki PDF) yuboring.")
+    await cb.message.answer(tr("bot.doc_ask_file", await lang_of(state, cb.from_user.id)))
 
 
 @router.message(UploadFlow.file, F.document | F.photo)
@@ -553,7 +558,7 @@ async def upload_file(msg: Message, state: FSMContext, bot: Bot) -> None:
     data = await state.get_data()
     doc_type = data.get("doc_type")
     if not doc_type:
-        await msg.answer("Avval hujjat turini tanlang.")
+        await msg.answer(tr("bot.doc_type_first", await lang_of(state, msg.from_user.id)))
         return
     if msg.document:
         file_id = msg.document.file_id
@@ -574,7 +579,7 @@ async def upload_file(msg: Message, state: FSMContext, bot: Bot) -> None:
     lang = await lang_of(state, msg.from_user.id)
     await state.clear()
     await msg.answer(
-        f"✅ Yuklandi. Holat: <b>{doc['status']}</b>. Tekshiruv natijasi haqida xabar beramiz.",
+        tr("bot.doc_uploaded", lang, status=f"<b>{tr('docstatus.' + doc['status'], lang)}</b>"),
         reply_markup=MENU(lang),
     )
 
@@ -585,7 +590,7 @@ async def upload_file(msg: Message, state: FSMContext, bot: Bot) -> None:
 async def chat_start(msg: Message, state: FSMContext) -> None:
     await state.set_state(ChatFlow.active)
     await state.update_data(history=[])
-    await msg.answer("Savolingizni yozing. Chiqish uchun /stop.")
+    await msg.answer(tr("bot.assistant_start", await lang_of(state, msg.from_user.id)))
 
 
 @router.message(Command("stop"), ChatFlow.active)
@@ -647,6 +652,6 @@ async def set_language(cb: CallbackQuery) -> None:
         await api.set_language(cb.from_user.id, code)
         await cb.answer("✅", show_alert=False)
         await close_buttons(cb)
-        await cb.message.answer(f"Til o'rnatildi: {code}")
+        await cb.message.answer(tr("bot.lang_set", code))
     except api.BackendError as exc:
         await cb.answer(exc.detail, show_alert=True)

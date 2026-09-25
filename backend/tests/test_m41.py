@@ -738,3 +738,36 @@ async def test_student_profile_carries_computed_course() -> None:
         assert me["graduation_year"] == academic.graduation_year(academic.cohort_from_course(3))
     finally:
         await _purge(tg)
+
+
+def test_student_texts_are_polite_and_translated() -> None:
+    """Egasi (2026-09-25): talabaga murojaat samimiy va rasmiy bo'lsin.
+
+    Ikki qo'riqchi: (1) talaba ko'radigan matnlarda KATTA HARF bilan
+    "baqirish" yo'q ("BERA OLMAYSIZ", "SIZ boshladingizmi"); (2) bot
+    handlerlarida qotirilgan matn yo'q — hammasi `tr()` orqali, aks holda
+    ruscha tanlagan talaba ham o'zbekcha quruq buyruq olardi."""
+    import json
+    import re
+
+    root = Path(__file__).resolve().parent.parent
+    acronyms = {"TTPU", "IELTS", "TOPIK", "TORFL", "PDF", "GPA", "CEFR", "YYYY", "ГГГГ", "ММ", "ДД", "ИИ"}
+    # lotin 3+ ("SIZ"), kirill 2+ ("ВЫ") — qisqaroq lotin so'zlar (AI, ID, CV) atama
+    shout = re.compile(r"\b(?:[A-Z]{3,}|[А-ЯЁ]{2,})\b")
+    loud = []
+    for lang in ("uz", "ru", "en"):
+        for key, text in json.loads((root / "app" / "locales" / f"{lang}.json").read_text()).items():
+            if key.startswith(("employer.", "channel.")):   # talabaga emas
+                continue
+            loud += [f"{lang}:{key}:{w}" for w in shout.findall(text) if w not in acronyms]
+    assert not loud, loud
+
+    literal = re.compile(r"""\.answer\(\s*f?["'][A-Za-zА-Яа-яЁё]""")
+    allowed = ("Til / Язык / Language:",)   # til tanlovi — uch tilda ataylab
+    hard = [
+        f"{p.name}:{n}"
+        for p in (root / "app" / "bot" / "handlers").glob("*.py")
+        for n, line in enumerate(p.read_text().splitlines(), 1)
+        if literal.search(line) and not any(a in line for a in allowed)
+    ]
+    assert not hard, hard

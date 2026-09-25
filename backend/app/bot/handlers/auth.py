@@ -58,7 +58,7 @@ _HOW_TO_LINK = (
     "2. @turin.uz pochtangiz va parolingiz bilan tizimga kiring\n"
     "3. Profil bo'limidagi «Telegramni bog'lash» tugmasini bosing\n"
     "4. Chiqqan havolani oching — shu yerga qaytasiz\n\n"
-    "Parolingizni bu yerga YOZMANG."
+    "Iltimos, parolingizni bu yerga yozmang."
 )
 
 
