@@ -13,17 +13,19 @@ import asyncio
 import logging
 from datetime import timedelta
 
-from aiogram import Bot, Dispatcher, F
+from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
 from aiogram.client.session.middlewares.base import BaseRequestMiddleware
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramNetworkError, TelegramRetryAfter
+from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.storage.redis import RedisStorage
 
 from app.bot.handlers import actions, auth, registration
 from app.bot.handlers import requests as bot_requests
 from app.bot.middlewares.gate import VerifiedOnly
+from app.bot.texts import close_buttons, tr
 from app.core.config import settings
 
 logging.basicConfig(level=logging.INFO)
@@ -59,6 +61,19 @@ class RetryTransient(BaseRequestMiddleware):
                 if attempt == 2:
                     raise
                 await asyncio.sleep(0.5 * (attempt + 1))
+
+
+# OXIRGI router: hech bir handler olmagan tugma — eski xabardagi (holat
+# o'zgargan, `/start` bosilgan yoki bot yangilangan). Jonli sinovda kechagi
+# «O'zbekcha» bosilsa soat aylanib turaverardi va tugma qolib ketardi.
+stale = Router(name="stale_buttons")
+
+
+@stale.callback_query()
+async def stale_button(cb, state: FSMContext) -> None:
+    lang = (await state.get_data()).get("language", "UZ")
+    await cb.answer(tr("rf.stale_button", lang), show_alert=True)
+    await close_buttons(cb, keep_label=False)
 
 
 def build_storage():
@@ -108,6 +123,7 @@ def build_dispatcher() -> Dispatcher:
     dp.include_router(auth.router)
     dp.include_router(bot_requests.router)
     dp.include_router(actions.router)
+    dp.include_router(stale)   # oxirida — boshqa hech kim olmagan tugma
     # Menyu faqat tasdiqlangan talabaga (0022). `auth.router` ATAYLAB
     # to'silmaydi: web ro'yxatdan o'tish va kirishni tasdiqlash shu yerda.
     for r in (bot_requests.router, actions.router):

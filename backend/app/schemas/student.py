@@ -123,6 +123,7 @@ class StudentOut(TimestampedOut):
     department: DepartmentType | None = None
     current_gpa: float | None = None
     graduation_year: int | None = None
+    course_year: int | None = None          # hisoblanadi (0023): 1..4, 5 = bitirgan
     language_level: CEFRLevel | None = None
     bio: str | None = None
     skills: list[SkillOut] = []

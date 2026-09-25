@@ -674,3 +674,67 @@ async def test_bot_waits_out_telegram_flood_limit(monkeypatch) -> None:
 
     with pytest.raises(TelegramRetryAfter):  # cheksiz kutmaydi — 3 urinish
         await bot_instance.RetryTransient()(always_flooded, None, None)
+
+
+async def test_stale_button_is_answered_and_removed() -> None:
+    """Jonli sinov: kechagi «O'zbekcha» bosilsa hech kim javob bermasdi — soat
+    aylanib, tugma qolib ketardi. Oxirgi router har qanday egasiz tugmani yopadi."""
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+    from _helpers import dispatcher
+    from app.bot import bot_instance
+
+    assert dispatcher().sub_routers[-1] is bot_instance.stale   # oxirida bo'lmasa hammani yutadi
+    calls: list = []
+
+    class _Msg:
+        text = "Tilni tanlang"
+        reply_markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="O'zbekcha", callback_data="reg:lang:UZ")]])
+
+        async def edit_reply_markup(self, reply_markup=None):
+            calls.append(("markup", reply_markup))
+
+    class _Cb:
+        data = "reg:lang:UZ"
+        message = _Msg()
+
+        async def answer(self, text=None, show_alert=False):
+            calls.append(("answer", show_alert))
+
+    class _State:
+        async def get_data(self):
+            return {}
+
+    await bot_instance.stale_button(_Cb(), _State())
+    assert calls == [("answer", True), ("markup", None)]
+
+
+def test_confirm_summary_shows_every_answer() -> None:
+    """Jonli sinov: ariza ko'rinishida hudud, yo'nalish, kurs, jins va "yordam
+    kerakmi" yo'q edi — talaba nima yuborayotganini to'liq ko'rmasdi."""
+    from app.bot.handlers.registration import _summary
+
+    a = {
+        "first_name": "Sinov", "last_name": "Talaba", "birth_date": "2004-03-15", "student_id_number": "DEMO1",
+        "phone": "+998901112233", "gender": "MALE", "region_id": "r1", "program_id": "p1", "course": "3",
+        "employment": "UNEMPLOYED", "wants_help": False, "suggestion": None,
+    }
+    text = _summary(a, "UZ", {"r1": "Samarqand viloyati", "p1": "Kompyuter injiniringi"})
+    for part in ("Erkak", "Samarqand viloyati", "Kompyuter injiniringi", "3-kurs", "yordam kerak emas"):
+        assert part in text, part
+
+
+async def test_student_profile_carries_computed_course() -> None:
+    """Jonli sinov: talaba saytidagi profilda kurs yo'q, bitiruv yili esa
+    izohsiz "· 2028" edi. Kurs hisoblanadi (0023) va profilda qaytadi."""
+    from app.core import academic
+
+    tg, sid = _ids()
+    try:
+        async with await _client() as c:
+            await _profile(c, tg, sid, course="3")
+            me = (await c.get("/students/me", headers=_h(tg))).json()
+        assert me["course_year"] == 3
+        assert me["graduation_year"] == academic.graduation_year(academic.cohort_from_course(3))
+    finally:
+        await _purge(tg)

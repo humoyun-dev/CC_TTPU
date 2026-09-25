@@ -715,7 +715,7 @@ def test_registration_router_is_first() -> None:
     from _helpers import dispatcher
 
     assert [r.name for r in dispatcher().sub_routers] == [
-        "registration", "auth", "requests", "actions",
+        "registration", "auth", "requests", "actions", "stale_buttons",
     ]
 
 

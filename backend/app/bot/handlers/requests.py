@@ -148,7 +148,7 @@ async def start_request(msg: Message, state: FSMContext) -> None:
         kb.button(text=tr(key, lang), callback_data=f"req:type:{value}")
     kb.adjust(1)
     await state.set_state(ReqFlow.picking_type)
-    await msg.answer(tr("req.ask_type", lang), reply_markup=kb.as_markup())
+    await remember_prompt(state, await msg.answer(tr("req.ask_type", lang), reply_markup=kb.as_markup()))
 
 
 @router.callback_query(ReqFlow.picking_type, F.data.startswith("req:type:"))

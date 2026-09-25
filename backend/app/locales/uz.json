@@ -309,6 +309,8 @@
   "rf.sum.share_yes": "Ish beruvchilarga ulashishga roziman",
   "rf.sum.share_no": "Ish beruvchilarga ulashmang",
   "rf.sum.certs": "Til sertifikatlari: {n} ta",
+  "rf.sum.help_yes": "Ish topishda yordam kerak",
+  "rf.sum.help_no": "Ish topishda yordam kerak emas",
   "rf.restart_app": "Mayli, bandlik haqidagi savoldan qaytadan boshlaymiz. Shaxsiy ma'lumotlaringiz saqlanib qoldi.",
   "rf.done_verified": "✅ Rahmat! Arizangiz qabul qilindi. Endi menyudan foydalanishingiz mumkin.",
   "rf.done_unverified": "✅ Rahmat! Arizangiz qabul qilindi.\n\nMenyu siz universitet ro'yxatida tasdiqlanganingizdan keyin ochiladi. Tasdiqlash uchun talaba ID va talabalik guvohnomangiz bilan keling: {office}.",

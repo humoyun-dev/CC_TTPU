@@ -9,11 +9,12 @@ import { Badge, Register, RegisterRow } from "@/components/ui/card";
 import { Empty } from "@/components/ui/empty";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/sonner";
-import { NextSteps, Prepare } from "@/components/Career";
+import { NextSteps, Prepare, useNextSteps } from "@/components/Career";
 
 export function Jobs() {
   const { t, i18n } = useTranslation();
   const { data, loading } = useApi(() => api.jobs(), []);
+  const { next, locked } = useNextSteps();
   // Mahalliy holat FAQAT shu sessiyadagi bosishlar uchun. "Ariza
   // berilgan" haqiqati SERVERDAN keladi (`j.applied`) — aks holda sahifa
   // yangilangandan keyin tugma yana faol bo'lib, talaba bosib 409 olardi.
@@ -46,7 +47,7 @@ export function Jobs() {
         }
       />
       {/* Keyingi qadamlar — eng muhim uchtasi; to'liq ro'yxat profilda. */}
-      <NextSteps limit={3} />
+      {next && <NextSteps limit={3} data={next} />}
       {loading && <SkeletonRows rows={4} />}
       {!loading && (data?.length ?? 0) === 0 && (
         <Empty icon={<Briefcase />} title={t("jobs.empty")} description={t("jobs.emptyHint")} />
@@ -95,6 +96,8 @@ export function Jobs() {
                       <Check />
                       {t("jobs.applied")}
                     </Badge>
+                  ) : locked ? (
+                    <p className="max-w-[20ch] text-xs text-muted-foreground">{t("jobs.applyAfterVerify")}</p>
                   ) : (
                     <Button size="sm" onClick={() => apply(j.id)}>
                       {t("jobs.apply")}

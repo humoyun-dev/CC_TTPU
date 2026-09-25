@@ -96,7 +96,7 @@ async def start(msg: Message, state: FSMContext) -> None:
                 kb.button(text=label, callback_data=f"reg:lang:{code}")
             kb.adjust(3)
             await state.set_state(Reg.language)
-            await msg.answer(tr("reg.welcome", "UZ"), reply_markup=kb.as_markup())
+            await remember_prompt(state, await msg.answer(tr("reg.welcome", "UZ"), reply_markup=kb.as_markup()))
             return
         await msg.answer(tr("common.temporary_error", "UZ"))
         return
@@ -130,7 +130,7 @@ async def pick_language(cb: CallbackQuery, state: FSMContext) -> None:
     await close_buttons(cb)
     kb = InlineKeyboardBuilder()
     kb.button(text=tr("rf.register_btn", lang), callback_data="rf:go")
-    await cb.message.answer(tr("rf.start_register", lang), reply_markup=kb.as_markup())
+    await remember_prompt(state, await cb.message.answer(tr("rf.start_register", lang), reply_markup=kb.as_markup()))
 
 
 @router.callback_query(Reg.start, F.data == "rf:go")
@@ -170,14 +170,19 @@ def _dmy(iso: str | None) -> str:
     return ".".join(reversed(iso.split("-"))) if iso else ""
 
 
-def _summary(a: dict, lang: str) -> str:
-    """Tasdiq oldidan ariza ko'rinishi — talaba nima yuborayotganini ko'rsin."""
+def _summary(a: dict, lang: str, names: dict[str, str]) -> str:
+    """Tasdiq oldidan ariza ko'rinishi — talaba nima yuborayotganini ko'rsin.
+    `names` — katalog id -> nom (hudud, yo'nalish); anketada faqat id saqlanadi."""
     rows = [
         f"👤 {a.get('first_name', '')} {a.get('last_name', '')}",
-        f"🎂 {_dmy(a.get('birth_date'))}",
+        f"🎂 {_dmy(a.get('birth_date'))} · {tr('rf.gender.' + a['gender'], lang) if a.get('gender') else ''}",
         f"🆔 {a.get('student_id_number', '')}",
         f"📱 {a.get('phone', '')}",
     ]
+    if a.get("region_id") in names:
+        rows.append(f"📍 {names[a['region_id']]}")
+    course = tr(f"rf.course.{a['course']}", lang) if a.get("course") else ""
+    rows.append(f"🏫 {names.get(a.get('program_id'), '')} · {course}")
     emp = a.get("employment")
     rows.append("💼 " + tr(f"rf.emp.{emp}", lang))
     if emp in ("EMPLOYED", "SELF_EMPLOYED"):
@@ -187,6 +192,7 @@ def _summary(a: dict, lang: str) -> str:
     else:
         if a.get("other_note"):
             rows.append(f"📝 {a['other_note']}")
+        rows.append("🙋 " + tr("rf.sum.help_yes" if a.get("wants_help") else "rf.sum.help_no", lang))
         if a.get("wants_help"):
             rows.append("🤝 " + tr("rf.sum.share_yes" if a.get("share_with_employers") else "rf.sum.share_no", lang))
         if a.get("cv"):
@@ -242,7 +248,13 @@ async def _ask(target: Message, state: FSMContext, st: dict, lang: str) -> None:
         kb.adjust(1)
         sent = await target.answer(text, reply_markup=kb.as_markup())
     elif step == "confirm":
-        body = tr("rf.ask.confirm", lang, summary=_summary(st["answers"], lang))
+        names: dict[str, str] = {}
+        for fetch in (api.regions, api.programs):
+            try:
+                names |= {o["id"]: o["label"] for o in await fetch(target.chat.id)}
+            except api.BackendError:
+                pass   # nomsiz ko'rinish ham tasdiqlashga yaraydi
+        body = tr("rf.ask.confirm", lang, summary=_summary(st["answers"], lang, names))
         sent = await target.answer(body, reply_markup=_yes_no_kb(step, lang))
     elif step in _YES_NO:
         sent = await target.answer(text, reply_markup=_yes_no_kb(step, lang))

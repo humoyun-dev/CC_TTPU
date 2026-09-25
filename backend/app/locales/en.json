@@ -309,6 +309,8 @@
   "rf.sum.share_yes": "I agree to share with employers",
   "rf.sum.share_no": "Do not share with employers",
   "rf.sum.certs": "Language certificates: {n}",
+  "rf.sum.help_yes": "Wants help finding a job",
+  "rf.sum.help_no": "Does not need job-search help",
   "rf.restart_app": "OK, let's start again from the employment question. Your personal details are kept.",
   "rf.done_verified": "✅ Thank you! Your application has been received. You can now use the menu.",
   "rf.done_unverified": "✅ Thank you! Your application has been received.\n\nThe menu opens once you are confirmed in the university list. To get confirmed, come with your student ID and student card: {office}.",
