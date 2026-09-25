@@ -162,7 +162,20 @@ export function Requests() {
   );
 }
 
-function ReviewForm({ request, onDone }: { request: StaffRequest; onDone: () => void }) {
+/**
+ * Arizani ko'rib chiqish formasi. Talaba profilida ham ishlatiladi (0022):
+ * u yerda ariza mazmuni tepada alohida chiziladi, shuning uchun `embedded`
+ * sarlavhani yashiradi.
+ */
+export function ReviewForm({
+  request,
+  onDone,
+  embedded = false,
+}: {
+  request: StaffRequest;
+  onDone: () => void;
+  embedded?: boolean;
+}) {
   const { t } = useTranslation();
   // TAFSILOT alohida yuklanadi — talabaning hujjatlari FAQAT shu yerda
   // keladi (navbat javobida ular bo'sh). Xodim CV'ni ko'rmasdan qaror
@@ -182,12 +195,14 @@ function ReviewForm({ request, onDone }: { request: StaffRequest; onDone: () => 
 
   return (
     <>
-      <DialogHeader>
-        <DialogTitle>{t("requests.review")}</DialogTitle>
-        <DialogDescription>
-          {request.student_name ?? "—"} · {request.student_id_number}
-        </DialogDescription>
-      </DialogHeader>
+      {!embedded && (
+        <DialogHeader>
+          <DialogTitle>{t("requests.review")}</DialogTitle>
+          <DialogDescription>
+            {request.student_name ?? "—"} · {request.student_id_number}
+          </DialogDescription>
+        </DialogHeader>
+      )}
       <div className="space-y-3">
         <div>
           <Label>{t("requests.status")}</Label>

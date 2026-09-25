@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Check, ChevronRight, Download, ExternalLink, Minus, MoreHorizontal, Send, ShieldCheck, X } from "lucide-react";
 import { api, ApiError, catalogLabel, type StaffStudentProfile } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
@@ -10,48 +10,56 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/sonner";
 import { Badge, Card } from "@/components/ui/card";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { StudentMessageForm } from "@/components/StudentMessageForm";
+import { ReviewForm } from "@/pages/Requests";
 
 type Profile = StaffStudentProfile;
 type Doc = Profile["documents"][number];
+const TABS = ["overview", "answers", "registry", "documents", "applications", "history"] as const;
+type Tab = (typeof TABS)[number];
 
 /**
- * Talaba profili (0022) — BITTA sahifa, tablarsiz (egasi: "murakkab va
- * ma'lumotlar yetarli yoritilmagan"). Tartib xodimning savoliga mos:
+ * Talaba profili (0022) — bo'limlar TABLARDA (egasi: ma'lumot ko'paysa sahifa
+ * pastga cho'zilmasin). Har tab o'z izohi bilan; bo'sh maydon sababi bilan.
  *
- *   1. Botdagi javoblari — egasining ketma-ketligi bo'yicha, raqamlangan
- *   2. Universitet ro'yxati bilan solishtirish — nima mos, nima mos emas
- *   3. Hujjatlar — AI nimani o'qidi va nega shu holatda
- *   4. Arizalar va vakansiyalar
- *   5. Qo'shimcha ma'lumotlar — bo'sh maydon SABABI bilan
- *   6. Bandlik tarixi
+ *   Talabalar › Ism
+ *   ┌ sarlavha: kim · holat va NEGA · amallar ┐
+ *   [Umumiy][Botdagi javoblari][Universitet ro'yxati][Hujjatlar N][Arizalar N][Tarix]
  *
- * Har holat oddiy tilda izohlanadi — "—" o'rniga "botda so'ralmaydi" kabi.
+ * Tanlangan tab URL'da (`?tab=`) — havolani ulashish va "orqaga" ishlaydi.
+ * Arizani bosish uni OYNADA ochadi: mazmuni + xodim ko'rib chiqish formasi.
  */
 export function StudentProfile() {
   const { t, i18n } = useTranslation();
   const { studentId = "" } = useParams();
+  const [params, setParams] = useSearchParams();
+  const tab: Tab = (TABS as readonly string[]).includes(params.get("tab") ?? "") ? (params.get("tab") as Tab) : "overview";
+  const go = (next: Tab) => setParams(next === "overview" ? {} : { tab: next }, { replace: true });
   const { me } = useAuth();
   const perms = me?.permissions ?? [];
   const canVerify = perms.includes("PROFILE_VERIFY");
   const canMessage = perms.includes("STUDENT_MESSAGE");
+  const canReview = perms.includes("REQUEST_REVIEW");
   const { data: p, loading, error, reload } = useApi(() => api.studentProfile(studentId), [studentId]);
   const [busy, setBusy] = useState(false);
   const [messaging, setMessaging] = useState(false);
+  const [openRequest, setOpenRequest] = useState<string | null>(null);
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-5xl space-y-4">
+      <div className="space-y-4">
         <Skeleton className="h-4 w-48" />
         <Skeleton className="h-32 w-full" />
-        <Skeleton className="h-96 w-full" />
+        <Skeleton className="h-9 w-2/3" />
+        <Skeleton className="h-72 w-full" />
       </div>
     );
   }
@@ -75,9 +83,12 @@ export function StudentProfile() {
       toast.success(t("regs.verified", { name }));
       reload();
     });
+  const needsReview = p.documents.filter((d) => d.status === "NEEDS_REVIEW").length;
+  const appsCount = p.requests.length + p.applications.length;
+  const latest = p.surveys[0];
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4">
+    <div className="space-y-4">
       <nav className="flex items-center gap-1 text-xs text-muted-foreground" aria-label="breadcrumb">
         <Link to="/students" className="hover:text-foreground hover:underline">
           {t("students.title")}
@@ -142,127 +153,243 @@ export function StudentProfile() {
         </div>
       </Card>
 
-      {/* ── 1. Botdagi javoblari ── */}
-      <Section n={1} title={t("students.botAnswers")} hint={t("students.botAnswersHint")}>
-        <BotAnswers p={p} date={date} />
-      </Section>
+      <Tabs value={tab} onValueChange={(v) => go(v as Tab)}>
+        <TabsList className="h-auto flex-wrap">
+          <TabsTrigger value="overview">{t("students.tabOverview")}</TabsTrigger>
+          <TabsTrigger value="answers">{t("students.botAnswers")}</TabsTrigger>
+          <TabsTrigger value="registry">{t("students.tabRegistry")}</TabsTrigger>
+          <TabsTrigger value="documents">
+            {t("students.documents")} <Count n={p.documents.length} alert={needsReview > 0} />
+          </TabsTrigger>
+          <TabsTrigger value="applications">
+            {t("students.tabApplications")} <Count n={appsCount} />
+          </TabsTrigger>
+          <TabsTrigger value="history">{t("students.tabHistory")}</TabsTrigger>
+        </TabsList>
 
-      {/* ── 2. Universitet ro'yxati ── */}
-      <Section n={2} title={t("students.registryCompare")} hint={t("students.registryCompareHint")}>
-        <RegistryCompare p={p} date={date} />
-      </Section>
+        {/* ── Umumiy: asosiy ma'lumot + holat kartalari (bosilsa tegishli tab) ── */}
+        <TabsContent value="overview" className="mt-4 grid gap-4 lg:grid-cols-3">
+          <Section title={t("students.mainInfo")} hint={t("students.mainInfoHint")} className="lg:col-span-2">
+            <dl className="divide-y">
+              <QA q={t("students.q.birth_date")} a={date(p.birth_date)} none={t("students.notAnsweredYet")} />
+              <QA q={t("students.q.gender")} a={p.gender ? t(`regs.value.${p.gender}`) : null} none={t("students.notAnsweredYet")} />
+              <QA q={t("students.q.phone")} a={p.phone_number} none={t("students.notAnsweredYet")} />
+              <QA q={t("students.q.region_id")} a={p.region ? catalogLabel(p.region, i18n.language) : null} none={t("students.skipped")} />
+              <QA q={t("students.email")} a={p.email} none={t("students.noEmail")} />
+              <QA q="Telegram" a={p.telegram_linked ? t("students.linked") : null} none={t("students.noTelegramShort")} />
+              <QA q={t("students.login")} a={p.login} none={t("students.noLogin")} />
+              <QA q={t("students.course")} a={p.course_year} none={t("students.fromRegistry")} />
+              <QA q="GPA" a={p.current_gpa} none={t("students.notAskedInBot")} />
+              <QA q={t("students.gradYear")} a={p.graduation_year} none={t("students.notAskedInBot")} />
+              <QA q={t("students.languageLevel")} a={p.language_level} none={t("students.languageLevelNone")} />
+              <QA
+                q={t("students.languages")}
+                a={p.languages.length ? p.languages.map((l) => `${l.code.toUpperCase()} ${l.level}${l.verified ? " ✓" : ""}`).join(", ") : null}
+                none={t("students.languagesNone")}
+              />
+              <QA
+                q={t("students.skills")}
+                a={
+                  p.skills.length ? (
+                    <span className="flex flex-wrap gap-1">
+                      {p.skills.map((s) => (
+                        <Badge key={s.name} variant={s.verified ? "success" : "outline"}>
+                          {s.name}
+                        </Badge>
+                      ))}
+                    </span>
+                  ) : null
+                }
+                none={t("students.skillsNone")}
+              />
+            </dl>
+          </Section>
 
-      {/* ── 3. Hujjatlar ── */}
-      <Section n={3} title={t("students.documents")} hint={t("students.documentsHint")}>
-        {p.documents.length ? (
-          <ul className="divide-y">
-            {p.documents.map((d) => (
-              <DocRow key={d.id} d={d} date={date} />
-            ))}
-          </ul>
-        ) : (
-          <Nothing text={t("students.noDocuments")} />
-        )}
-      </Section>
+          <div className="space-y-3">
+            <StatusCard
+              title={t("students.tabRegistry")}
+              tone={p.registry.verified ? "ok" : "warn"}
+              value={p.registry.verified ? t("students.verified") : t("students.unverified")}
+              detail={registryExplain(p, t, date)}
+              action={t("students.seeComparison")}
+              onOpen={() => go("registry")}
+            />
+            <StatusCard
+              title={t("students.botAnswers")}
+              tone={p.registration?.completed_at ? "ok" : p.registration ? "warn" : "muted"}
+              value={
+                p.registration?.completed_at
+                  ? t("students.formSubmitted", { date: date(p.registration.completed_at) })
+                  : p.registration
+                    ? t("students.formStoppedShort")
+                    : t("students.noForm")
+              }
+              detail={
+                p.registration && !p.registration.completed_at
+                  ? t("students.stoppedAtStep", { step: t(`students.q.${p.registration.step}`, { defaultValue: p.registration.step ?? "" }) })
+                  : undefined
+              }
+              action={t("students.seeAnswers")}
+              onOpen={() => go("answers")}
+            />
+            <StatusCard
+              title={t("students.employment")}
+              tone={latest ? "brand" : "muted"}
+              value={latest ? t(`students.emp.${latest.status}`, { defaultValue: latest.status }) : t("students.noSurveys")}
+              detail={latest ? [latest.company_name, latest.position].filter(Boolean).join(" — ") || date(latest.created_at) : undefined}
+              action={t("students.seeHistory")}
+              onOpen={() => go("history")}
+            />
+            <StatusCard
+              title={t("students.documents")}
+              tone={needsReview ? "warn" : p.documents.length ? "ok" : "muted"}
+              value={p.documents.length ? t("students.docsN", { n: p.documents.length }) : t("students.noDocuments")}
+              detail={needsReview ? t("students.docsNeedReview", { n: needsReview }) : undefined}
+              action={t("students.seeDocuments")}
+              onOpen={() => go("documents")}
+            />
+            <StatusCard
+              title={t("students.tabApplications")}
+              tone={appsCount ? "brand" : "muted"}
+              value={appsCount ? t("students.appsN", { n: appsCount }) : t("students.noApplications")}
+              action={t("students.seeApplications")}
+              onOpen={() => go("applications")}
+            />
+          </div>
+        </TabsContent>
 
-      {/* ── 4. Arizalar va vakansiyalar ── */}
-      <Section n={4} title={t("students.tabApplications")} hint={t("students.applicationsHint")}>
-        {p.requests.length || p.applications.length ? (
-          <ul className="divide-y">
-            {p.requests.map((r) => (
-              <li key={r.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-5 py-3 text-sm">
-                <span className="font-medium">
-                  {t("students.helpRequest")}: {t(`requests.type_${r.type}`)}
-                </span>
-                <span>{t(`requests.status_${r.status}`)}</span>
-                <span className="text-muted-foreground">
-                  {[r.source === "registration" ? t("students.fromRegistration") : null, date(r.submitted_at)]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
-                {r.staff_reply && <p className="w-full text-muted-foreground">💬 {r.staff_reply}</p>}
-              </li>
-            ))}
-            {p.applications.map((a) => (
-              <li key={a.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-5 py-3 text-sm">
-                <Link className="font-medium hover:underline" to={`/jobs/${a.job_id}/candidates`}>
-                  {a.job_title} — {a.company_name}
-                </Link>
-                <span>{t(`candidacy.${a.candidacy_status}`, { defaultValue: a.candidacy_status })}</span>
-                <span className="text-muted-foreground">
-                  {[a.match_score != null ? t("students.matchN", { n: Math.round(a.match_score) }) : null, date(a.created_at)]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <Nothing text={t("students.noApplications")} />
-        )}
-      </Section>
+        <TabsContent value="answers" className="mt-4">
+          <Section title={t("students.botAnswers")} hint={t("students.botAnswersHint")}>
+            <BotAnswers p={p} date={date} />
+          </Section>
+        </TabsContent>
 
-      {/* ── 5. Qo'shimcha ma'lumotlar ── */}
-      <Section n={5} title={t("students.extra")} hint={t("students.extraHint")}>
-        <dl className="divide-y">
-          <QA q={t("students.email")} a={p.email} none={t("students.noEmail")} />
-          <QA q="Telegram" a={p.telegram_linked ? t("students.linked") : null} none={t("students.noTelegramShort")} />
-          <QA q={t("students.login")} a={p.login} none={t("students.noLogin")} />
-          <QA q={t("students.course")} a={p.course_year} none={t("students.fromRegistry")} />
-          <QA q="GPA" a={p.current_gpa} none={t("students.notAskedInBot")} />
-          <QA q={t("students.gradYear")} a={p.graduation_year} none={t("students.notAskedInBot")} />
-          <QA q={t("students.languageLevel")} a={p.language_level} none={t("students.languageLevelNone")} />
-          <QA
-            q={t("students.languages")}
-            a={p.languages.length ? p.languages.map((l) => `${l.code.toUpperCase()} ${l.level}${l.verified ? " ✓" : ""}`).join(", ") : null}
-            none={t("students.languagesNone")}
-          />
-          <QA
-            q={t("students.skills")}
-            a={
-              p.skills.length ? (
-                <span className="flex flex-wrap gap-1">
-                  {p.skills.map((s) => (
-                    <Badge key={s.name} variant={s.verified ? "success" : "outline"}>
-                      {s.name}
-                    </Badge>
-                  ))}
-                </span>
-              ) : null
-            }
-            none={t("students.skillsNone")}
-          />
-        </dl>
-      </Section>
+        <TabsContent value="registry" className="mt-4">
+          <Section title={t("students.registryCompare")} hint={t("students.registryCompareHint")}>
+            <p className="flex items-start gap-1.5 border-b px-5 py-3 text-sm">
+              <Dot tone={p.registry.verified ? "ok" : "warn"} className="mt-1.5" />
+              <span>
+                <b className="font-medium">{p.registry.verified ? t("students.verified") : t("students.unverified")}</b>
+                {" — "}
+                <span className="text-muted-foreground">{registryExplain(p, t, date)}</span>
+              </span>
+              {!p.registry.verified && canVerify && (
+                <Button size="sm" className="ml-auto" disabled={busy} onClick={verify}>
+                  <ShieldCheck />
+                  {t("regs.verify")}
+                </Button>
+              )}
+            </p>
+            <RegistryCompare p={p} date={date} />
+          </Section>
+        </TabsContent>
 
-      {/* ── 6. Bandlik tarixi ── */}
-      <Section n={6} title={t("students.surveys")} hint={t("students.surveysHint")}>
-        {p.surveys.length ? (
-          <ol className="space-y-3 px-5 py-4">
-            {p.surveys.map((s, i) => (
-              <li key={s.id} className="flex gap-3 text-sm">
-                <Dot tone={i === 0 ? "brand" : "muted"} className="mt-1.5" />
-                <div>
-                  <p className="font-medium">
-                    {t(`students.emp.${s.status}`, { defaultValue: s.status })}
-                    {s.company_name && (
-                      <span className="font-normal text-muted-foreground">
-                        {" · "}
-                        {[s.company_name, s.position].filter(Boolean).join(" — ")}
+        <TabsContent value="documents" className="mt-4">
+          <Section title={t("students.documents")} hint={t("students.documentsHint")}>
+            {p.documents.length ? (
+              <ul className="divide-y">
+                {p.documents.map((d) => (
+                  <DocRow key={d.id} d={d} date={date} />
+                ))}
+              </ul>
+            ) : (
+              <Nothing text={t("students.noDocuments")} />
+            )}
+          </Section>
+        </TabsContent>
+
+        <TabsContent value="applications" className="mt-4 space-y-4">
+          <Section title={t("students.helpRequests")} hint={t("students.helpRequestsHint")}>
+            {p.requests.length ? (
+              <ul className="divide-y">
+                {p.requests.map((r) => (
+                  <li key={r.id}>
+                    <button
+                      type="button"
+                      className="flex w-full flex-wrap items-center gap-x-3 gap-y-0.5 px-5 py-3 text-left text-sm hover:bg-muted/50"
+                      onClick={() => setOpenRequest(r.id)}
+                    >
+                      <span className="font-medium">
+                        {t("students.helpRequest")}: {t(`requests.type_${r.type}`)}
                       </span>
-                    )}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {date(s.created_at)} · {t(`students.source_${s.source}`, { defaultValue: s.source })}
-                  </p>
-                </div>
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <Nothing text={t("students.noSurveys")} />
-        )}
-      </Section>
+                      <Badge>{t(`requests.status_${r.status}`)}</Badge>
+                      <span className="text-muted-foreground">
+                        {[r.source === "registration" ? t("students.fromRegistration") : null, date(r.submitted_at)]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                      <span className="ml-auto inline-flex items-center gap-1 text-xs text-brand-700">
+                        {t("students.openRequest")} <ChevronRight className="size-3.5" />
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <Nothing text={t("students.noRequests")} />
+            )}
+          </Section>
+          <Section title={t("students.candidacies")} hint={t("students.candidaciesHint")}>
+            {p.applications.length ? (
+              <ul className="divide-y">
+                {p.applications.map((a) => (
+                  <li key={a.id}>
+                    <Link
+                      to={`/jobs/${a.job_id}/candidates`}
+                      className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-5 py-3 text-sm hover:bg-muted/50"
+                    >
+                      <span className="font-medium">
+                        {a.job_title} — {a.company_name}
+                      </span>
+                      <Badge>{t(`candidacy.${a.candidacy_status}`, { defaultValue: a.candidacy_status })}</Badge>
+                      <span className="text-muted-foreground">
+                        {[a.match_score != null ? t("students.matchN", { n: Math.round(a.match_score) }) : null, date(a.created_at)]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                      <span className="ml-auto inline-flex items-center gap-1 text-xs text-brand-700">
+                        {t("students.openCandidates")} <ChevronRight className="size-3.5" />
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <Nothing text={t("students.noCandidacies")} />
+            )}
+          </Section>
+        </TabsContent>
+
+        <TabsContent value="history" className="mt-4">
+          <Section title={t("students.surveys")} hint={t("students.surveysHint")}>
+            {p.surveys.length ? (
+              <ol className="space-y-3 px-5 py-4">
+                {p.surveys.map((s, i) => (
+                  <li key={s.id} className="flex gap-3 text-sm">
+                    <Dot tone={i === 0 ? "brand" : "muted"} className="mt-1.5" />
+                    <div>
+                      <p className="font-medium">
+                        {t(`students.emp.${s.status}`, { defaultValue: s.status })}
+                        {s.company_name && (
+                          <span className="font-normal text-muted-foreground">
+                            {" · "}
+                            {[s.company_name, s.position].filter(Boolean).join(" — ")}
+                          </span>
+                        )}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {date(s.created_at)} · {t(`students.source_${s.source}`, { defaultValue: s.source })}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <Nothing text={t("students.noSurveys")} />
+            )}
+          </Section>
+        </TabsContent>
+      </Tabs>
 
       <Dialog open={messaging} onOpenChange={setMessaging}>
         <DialogContent className="max-w-lg">
@@ -271,8 +398,109 @@ export function StudentProfile() {
           )}
         </DialogContent>
       </Dialog>
+
+      <Dialog open={openRequest !== null} onOpenChange={(v) => !v && setOpenRequest(null)}>
+        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+          {openRequest && (
+            <RequestView
+              id={openRequest}
+              canReview={canReview}
+              onDone={() => {
+                setOpenRequest(null);
+                reload();
+              }}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
+}
+
+/** Ariza oynasi: mazmuni (o'qish) + xodim ko'rib chiqish formasi (ruxsat bo'lsa). */
+function RequestView({ id, canReview, onDone }: { id: string; canReview: boolean; onDone: () => void }) {
+  const { t, i18n } = useTranslation();
+  const { data: r, loading, error } = useApi(() => api.requestDetail(id), [id]);
+  if (loading) return <Skeleton className="h-48 w-full" />;
+  if (error || !r) return <p className="text-sm text-destructive">{error || "—"}</p>;
+  const date = (v: string | null | undefined) => fmtDate(v, i18n.language);
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          {t("students.helpRequest")}: {t(`requests.type_${r.type}`)}
+        </DialogTitle>
+        <DialogDescription>
+          {r.student_name} · {r.student_id_number} · {t(`requests.status_${r.status}`)}
+        </DialogDescription>
+      </DialogHeader>
+      <dl className="divide-y rounded-md border">
+        <QA q={t("students.submitted")} a={date(r.submitted_at)} none={t("students.notSubmitted")} />
+        <QA q={t("students.dueAt")} a={date(r.due_at)} none={t("students.noDue")} />
+        <QA q={t("students.interests")} a={r.interests} none={t("students.interestsNone")} />
+        <QA q={t("students.workMode")} a={r.work_mode ? t(`requests.mode_${r.work_mode}`) : null} none={t("students.notSpecified")} />
+        <QA q={t("students.availableFrom")} a={date(r.available_from)} none={t("students.notSpecified")} />
+        <QA q={t("students.note")} a={r.note} none={t("students.notSpecified")} />
+        <QA q={t("requests.reply")} a={r.staff_reply} none={t("students.noReplyYet")} />
+        {r.closure_reason && <QA q={t("requests.closureReason")} a={r.closure_reason} none="" />}
+      </dl>
+      {canReview ? (
+        <div className="border-t pt-4">
+          <p className="mb-3 text-sm font-semibold">{t("requests.review")}</p>
+          <ReviewForm request={r} onDone={onDone} embedded />
+        </div>
+      ) : (
+        <p className="text-xs text-muted-foreground">{t("students.reviewNoPerm")}</p>
+      )}
+    </>
+  );
+}
+
+function StatusCard({
+  title,
+  tone,
+  value,
+  detail,
+  action,
+  onOpen,
+}: {
+  title: string;
+  tone: "ok" | "warn" | "bad" | "brand" | "muted";
+  value: string;
+  detail?: string;
+  action: string;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="group block w-full rounded-lg border bg-card p-4 text-left shadow-xs transition-colors hover:border-brand-200 hover:bg-brand-50/40"
+    >
+      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{title}</p>
+      <p className="mt-1 flex items-center gap-1.5 text-sm font-medium">
+        <Dot tone={tone} />
+        {value}
+      </p>
+      {detail && <p className="mt-0.5 text-xs text-muted-foreground">{detail}</p>}
+      <p className="mt-2 inline-flex items-center gap-1 text-xs text-brand-700 group-hover:underline">
+        {action} <ChevronRight className="size-3.5" />
+      </p>
+    </button>
+  );
+}
+
+function Count({ n, alert = false }: { n: number; alert?: boolean }) {
+  return n ? (
+    <span
+      className={cn(
+        "ml-1.5 rounded-full px-1.5 text-[11px] font-medium tabular-nums",
+        alert ? "bg-amber-100 text-amber-800" : "bg-muted text-muted-foreground",
+      )}
+    >
+      {n}
+    </span>
+  ) : null;
 }
 
 type T = ReturnType<typeof useTranslation>["t"];
@@ -475,14 +703,21 @@ function RegistryCompare({ p, date }: { p: Profile; date: (v: string | null) => 
 
 const name = (p: Profile) => `${p.first_name} ${p.last_name}`;
 
-function Section({ n, title, hint, children }: { n: number; title: string; hint: string; children: ReactNode }) {
+function Section({
+  title,
+  hint,
+  className,
+  children,
+}: {
+  title: string;
+  hint: string;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
-    <Card className="gap-0 overflow-hidden py-0">
+    <Card className={cn("gap-0 overflow-hidden py-0", className)}>
       <div className="border-b px-5 py-3">
-        <h2 className="text-sm font-semibold">
-          <span className="mr-2 tabular-nums text-muted-foreground">{n}.</span>
-          {title}
-        </h2>
+        <h2 className="text-sm font-semibold">{title}</h2>
         <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>
       </div>
       {children}
