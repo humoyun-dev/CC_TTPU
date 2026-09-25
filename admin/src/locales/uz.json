@@ -697,7 +697,7 @@
   "students.q.gender": "Jinsi",
   "students.q.region_id": "Yashash hududi",
   "students.q.program_id": "Yo'nalishi",
-  "students.q.employment": "Hozir ishlaydimi?",
+  "students.q.employment": "Hozirgi bandligi",
   "students.q.company": "Qayerda ishlaydi",
   "students.q.position": "Lavozimi",
   "students.q.employment_proof": "Ishlashini tasdiqlovchi hujjat",
@@ -781,5 +781,15 @@
   "students.graduatesIn": "{{year}}-yil bitiradi",
   "students.courseRule": "Kurs saqlanmaydi, hisoblanadi: talaba 1-kursni boshlagan o'quv yilidan. O'quv yili 1-sentabrda boshlanadi — kurs har yili o'zi oshadi, 4-kursdan keyin talaba «Bitirgan» bo'ladi. Bitiruv yili ham shundan (1-kurs yili + 4).",
   "dash.byCourse": "Kurslar bo'yicha",
-  "students.noRegion": "Hudud ko'rsatilmagan"
+  "students.noRegion": "Hudud ko'rsatilmagan",
+  "students.ans.SELF_EMPLOYED": "O'zi uchun ishlaydi (tadbirkor, frilanser)",
+  "students.ans.STUDYING": "Faqat o'qiydi",
+  "students.ans.OTHER": "Boshqa",
+  "students.q.other_note": "Izohi (nima bilan band)",
+  "students.q.company_self": "Faoliyat nomi",
+  "students.q.position_self": "Nima bilan shug'ullanadi",
+  "regs.value.SELF_EMPLOYED": "O'zi uchun ishlaydi",
+  "regs.value.STUDYING": "Faqat o'qiydi",
+  "regs.value.OTHER": "Boshqa",
+  "regs.step.other_note": "Bandlik izohi"
 }

@@ -124,6 +124,15 @@ def test_next_step_follows_the_owner_flow() -> None:
         help_[s] = True
     assert seen == ["share_with_employers", "cv", "certificates", "suggestion", "confirm"]
 
+    # O'zi uchun ishlaydigan — ish joyi tarmog'i; "boshqa" — avval izoh.
+    self_emp = {**a, "employment": "SELF_EMPLOYED"}
+    assert rs.next_step(self_emp) == "company"
+    other = {**a, "employment": "OTHER"}
+    assert rs.next_step(other) == "other_note"
+    other["other_note"] = "Harbiy xizmat"
+    assert rs.next_step(other) == "wants_help"
+    assert rs.next_step({**a, "employment": "STUDYING"}) == "wants_help"
+
     # Yordam istamaydi — taklif va TAMOM (tasdiq so'ralmaydi).
     no = {**a, "employment": "UNEMPLOYED", "wants_help": False}
     assert rs.next_step(no) == "suggestion"
@@ -593,3 +602,43 @@ async def test_course_answer_is_stored_as_cohort_and_filters_by_current_course()
     finally:
         await _purge(tg)
         await _purge(tg2)
+
+
+
+@pytest.mark.parametrize(
+    ("steps", "status", "request_opened"),
+    [
+        ([("employment", "SELF_EMPLOYED"), ("company", "Frilanser"), ("position", "Veb-dasturlash"),
+          ("employment_proof", "done"), ("suggestion", None), ("confirm", True)], "SELF_EMPLOYED", False),
+        ([("employment", "STUDYING"), ("wants_help", True), ("share_with_employers", True), ("cv", "done"),
+          ("certificates", "done"), ("suggestion", None), ("confirm", True)], "STUDYING", True),
+        ([("employment", "OTHER"), ("other_note", "Harbiy xizmatda"), ("wants_help", False),
+          ("suggestion", None)], "OTHER", False),
+    ],
+)
+async def test_new_employment_answers_map_to_survey_status(steps, status, request_opened) -> None:
+    """Egasi (2026-09-25): bandlik 5 javob — admin filtridagi har holat botdan keladi."""
+    tg, sid = _ids()
+    try:
+        async with await _client() as c:
+            await _profile(c, tg, sid)
+            for step, value in steps:
+                r = await c.patch("/registration/me", headers=_h(tg), json={"step": step, "value": value})
+                assert r.status_code == 200, (step, r.text)
+            assert r.json()["completed"]
+        async with AsyncSessionLocal() as db:
+            st = (await db.execute(select(Student).where(Student.student_id_number == sid))).scalar_one()
+            survey = (await db.execute(
+                select(EmploymentSurvey).where(EmploymentSurvey.student_id == st.id)
+            )).scalar_one()
+            assert survey.status.value == status
+            reqs = (await db.execute(
+                select(EmploymentRequest).where(EmploymentRequest.student_id == st.id)
+            )).scalars().all()
+            assert bool(reqs) is request_opened
+            if status == "SELF_EMPLOYED":
+                assert (survey.company_name, survey.position) == ("Frilanser", "Veb-dasturlash")
+            if status == "OTHER":
+                assert survey.answers["other_note"] == "Harbiy xizmatda"
+    finally:
+        await _purge(tg)

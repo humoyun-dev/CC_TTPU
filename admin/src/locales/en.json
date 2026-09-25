@@ -697,7 +697,7 @@
   "students.q.gender": "Gender",
   "students.q.region_id": "Region of residence",
   "students.q.program_id": "Programme",
-  "students.q.employment": "Currently working?",
+  "students.q.employment": "Current employment",
   "students.q.company": "Where they work",
   "students.q.position": "Position",
   "students.q.employment_proof": "Proof of employment",
@@ -781,5 +781,15 @@
   "students.graduatesIn": "graduates in {{year}}",
   "students.courseRule": "The year of study is not stored but computed from the academic year the student started year 1. The academic year starts on 1 September — the year advances automatically, and after year 4 the student becomes «Graduated». The graduation year comes from it too (year-1 start + 4).",
   "dash.byCourse": "By year of study",
-  "students.noRegion": "No region"
+  "students.noRegion": "No region",
+  "students.ans.SELF_EMPLOYED": "Works for themselves (entrepreneur, freelancer)",
+  "students.ans.STUDYING": "Only studying",
+  "students.ans.OTHER": "Other",
+  "students.q.other_note": "Explanation (what they do)",
+  "students.q.company_self": "Name of activity",
+  "students.q.position_self": "What they do",
+  "regs.value.SELF_EMPLOYED": "Self-employed",
+  "regs.value.STUDYING": "Only studying",
+  "regs.value.OTHER": "Other",
+  "regs.step.other_note": "Employment note"
 }

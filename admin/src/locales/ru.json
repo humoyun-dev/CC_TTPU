@@ -697,7 +697,7 @@
   "students.q.gender": "Пол",
   "students.q.region_id": "Регион проживания",
   "students.q.program_id": "Направление",
-  "students.q.employment": "Работает сейчас?",
+  "students.q.employment": "Текущая занятость",
   "students.q.company": "Где работает",
   "students.q.position": "Должность",
   "students.q.employment_proof": "Документ, подтверждающий работу",
@@ -781,5 +781,15 @@
   "students.graduatesIn": "выпуск в {{year}}",
   "students.courseRule": "Курс не хранится, а вычисляется из учебного года начала 1 курса. Учебный год начинается 1 сентября — курс сам растёт каждый год, после 4 курса студент становится «Выпускником». Год выпуска тоже отсюда (год 1 курса + 4).",
   "dash.byCourse": "По курсам",
-  "students.noRegion": "Регион не указан"
+  "students.noRegion": "Регион не указан",
+  "students.ans.SELF_EMPLOYED": "Работает на себя (предприниматель, фрилансер)",
+  "students.ans.STUDYING": "Только учится",
+  "students.ans.OTHER": "Другое",
+  "students.q.other_note": "Пояснение (чем занят)",
+  "students.q.company_self": "Название деятельности",
+  "students.q.position_self": "Чем занимается",
+  "regs.value.SELF_EMPLOYED": "Работает на себя",
+  "regs.value.STUDYING": "Только учится",
+  "regs.value.OTHER": "Другое",
+  "regs.step.other_note": "Пояснение о занятости"
 }

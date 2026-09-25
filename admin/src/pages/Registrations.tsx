@@ -53,11 +53,11 @@ function OpenList() {
   );
 }
 
-const TEXT_STEPS = ["first_name", "last_name", "student_id_number", "phone", "company", "position", "suggestion"];
+const TEXT_STEPS = ["first_name", "last_name", "student_id_number", "phone", "company", "position", "other_note", "suggestion"];
 const CHOICES: Record<string, string[]> = {
   gender: ["MALE", "FEMALE"],
   course: ["1", "2", "3", "4", "GRADUATED"],
-  employment: ["EMPLOYED", "UNEMPLOYED"],
+  employment: ["EMPLOYED", "SELF_EMPLOYED", "STUDYING", "UNEMPLOYED", "OTHER"],
 };
 const YES_NO = ["wants_help", "share_with_employers", "confirm"];
 const FILES = ["employment_proof", "cv", "certificates"];

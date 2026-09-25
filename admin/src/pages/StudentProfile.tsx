@@ -567,13 +567,16 @@ function BotAnswers({ p, date }: { p: Profile; date: (v: string | null) => strin
     ["course", t("students.q.course"), a.course ? t(`students.course.${a.course}`) : null],
     ["employment", t("students.q.employment"), a.employment ? t(`students.ans.${a.employment}`) : null],
   ];
-  if (a.employment === "EMPLOYED") {
+  const self = a.employment === "SELF_EMPLOYED";
+  if (a.employment === "EMPLOYED" || self) {
+    // O'zi uchun ishlaydiganga bot savollarni boshqacha beradi — admin ham shunday yozadi.
     steps.push(
-      ["company", t("students.q.company"), a.company as string],
-      ["position", t("students.q.position"), a.position as string],
+      ["company", t(self ? "students.q.company_self" : "students.q.company"), a.company as string],
+      ["position", t(self ? "students.q.position_self" : "students.q.position"), a.position as string],
       ["employment_proof", t("students.q.employment_proof"), has("employment_proof") ? file(a.employment_proof) : null],
     );
-  } else if (a.employment === "UNEMPLOYED") {
+  } else if (a.employment) {
+    if (a.employment === "OTHER") steps.push(["other_note", t("students.q.other_note"), a.other_note as string]);
     steps.push(["wants_help", t("students.q.wants_help"), yesNo(a.wants_help)]);
     if (a.wants_help === true) {
       steps.push(

@@ -48,12 +48,12 @@ _LANGS = (("UZ", "O'zbekcha"), ("RU", "Русский"), ("EN", "English"))
 
 _TEXT_STEPS = frozenset({
     "first_name", "last_name", "birth_date", "student_id_number", "phone",
-    "company", "position", "suggestion",
+    "company", "position", "other_note", "suggestion",
 })
 _CHOICES = {
     "gender": ("MALE", "FEMALE"),
     "course": ("1", "2", "3", "4", "GRADUATED"),
-    "employment": ("EMPLOYED", "UNEMPLOYED"),
+    "employment": ("EMPLOYED", "SELF_EMPLOYED", "STUDYING", "UNEMPLOYED", "OTHER"),
 }
 _CHOICE_LABELS = {"gender": "rf.gender.", "course": "rf.course.", "employment": "rf.emp."}
 _YES_NO = frozenset({"wants_help", "share_with_employers", "confirm"})
@@ -178,13 +178,17 @@ def _summary(a: dict, lang: str) -> str:
         f"🆔 {a.get('student_id_number', '')}",
         f"📱 {a.get('phone', '')}",
     ]
-    if a.get("employment") == "EMPLOYED":
-        rows.append(f"💼 {a.get('company', '')} — {a.get('position', '')}")
+    emp = a.get("employment")
+    rows.append("💼 " + tr(f"rf.emp.{emp}", lang))
+    if emp in ("EMPLOYED", "SELF_EMPLOYED"):
+        rows.append(f"🏢 {a.get('company', '')} — {a.get('position', '')}")
         if a.get("employment_proof"):
             rows.append("📎 " + tr("rf.sum.proof", lang))
     else:
-        rows.append("💼 " + tr("rf.emp.UNEMPLOYED", lang))
-        rows.append("🤝 " + tr("rf.sum.share_yes" if a.get("share_with_employers") else "rf.sum.share_no", lang))
+        if a.get("other_note"):
+            rows.append(f"📝 {a['other_note']}")
+        if a.get("wants_help"):
+            rows.append("🤝 " + tr("rf.sum.share_yes" if a.get("share_with_employers") else "rf.sum.share_no", lang))
         if a.get("cv"):
             rows.append("📄 CV")
         if a.get("certificates"):
@@ -200,7 +204,10 @@ async def _ask(target: Message, state: FSMContext, st: dict, lang: str) -> None:
     await clear_prompt(target, state)   # chatda bir vaqtda BITTA faol savol
     await state.set_state(Reg.flow)
     await state.update_data(step=step, certs=0)
-    text = tr(f"rf.ask.{step}", lang)
+    # O'zi uchun ishlaydiganga ish joyi savollari boshqacha so'raladi
+    # ("faoliyatingiz nomi", "nima bilan shug'ullanasiz").
+    self_emp = st["answers"].get("employment") == "SELF_EMPLOYED" and step in ("company", "position", "employment_proof")
+    text = tr(f"rf.ask.{step}{'.self' if self_emp else ''}", lang)
 
     if step == "phone":
         kb = ReplyKeyboardMarkup(
@@ -212,8 +219,9 @@ async def _ask(target: Message, state: FSMContext, st: dict, lang: str) -> None:
         kb = InlineKeyboardBuilder()
         for value in _CHOICES[step]:
             kb.button(text=tr(_CHOICE_LABELS[step] + value, lang), callback_data=f"rf:v:{step}:{value}")
-        # Kurs: 1–4 bir qatorda, "Bitirganman" alohida qatorda.
-        kb.adjust(*((4, 1) if step == "course" else (2,)))
+        # Kurs: 1–4 bir qatorda, "Bitirganman" alohida; bandlik — har javob
+        # alohida qatorda (matnlari uzun); jins — ikkitasi yonma-yon.
+        kb.adjust(*{"course": (4, 1), "employment": (1,)}.get(step, (2,)))
         sent = await target.answer(text, reply_markup=kb.as_markup())
     elif step in ("region_id", "program_id"):
         try:
