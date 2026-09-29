@@ -1015,7 +1015,10 @@ export type BulkResult = {
 };
 export type WorkbenchItem = {
   id: string;
-  keyingi_qadam: string;
+  // Keyingi qadam KODI — matn `workbench.step_<KOD>` tarjimasidan olinadi.
+  qadam?: string;
+  // Korxona qadamida: xodim o'zi yozgan erkin matn (tarjima qilinmaydi).
+  keyingi_qadam?: string;
   talaba?: string | null;
   tur?: string;
   holat?: string;
@@ -1029,21 +1032,24 @@ export type WorkbenchItem = {
   nomzodlik_id?: string;
   qaror?: string;
   izoh?: string | null;
+  hujjat_turi?: string;
+  talaba_id?: string;
 };
 export type Workbench = {
   vaqt: string;
   arizalarim: { jami: number; kechikkan: number; elementlar: WorkbenchItem[] };
-  egasiz_navbat: { jami: number; keyingi_qadam: string };
+  // Son TO'LIQ, ro'yxat esa navbat boshidagi 10 ta — ikkalasi bitta shartdan.
+  egasiz_navbat: { jami: number; elementlar: WorkbenchItem[] };
   kuzatuv: { jami: number; menikilar: number; elementlar: WorkbenchItem[] };
-  hujjatlar: { jami: number; keyingi_qadam: string };
+  hujjatlar: { jami: number; elementlar: WorkbenchItem[] };
   korxona_javobi_kutilmoqda: { kunlar: number; jami: number; elementlar: WorkbenchItem[] };
   // Korxona bilan kelishilgan, muddati kelgan qadamlar (migratsiya 0018).
   korxona_qadamlari: { jami: number; kechikkan: number; elementlar: WorkbenchItem[] };
   // 4-bosqich: ko'rilmagan korxona fikri va yaqin suhbatlar.
   korxona_fikri: { jami: number; elementlar: WorkbenchItem[] };
-  suhbatlar: { jami: number; elementlar: WorkbenchItem[] };
-  // Panelning YAGONA soni: nol bo'lmasa bugun ish bor.
-  e_tibor: number;
+  suhbatlar: { jami: number; kechikkan: number; elementlar: WorkbenchItem[] };
+  // Shu xodimning muddati o'tgan ishlari (butun bo'lim emas).
+  kechikkan: number;
 };
 export type StaffRequest = {
   id: string;

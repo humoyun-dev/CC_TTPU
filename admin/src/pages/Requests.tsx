@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   api,
@@ -36,13 +37,32 @@ import { Badge, Card, CardContent, Register, RegisterRow } from "@/components/ui
  */
 export function Requests() {
   const { t, i18n } = useTranslation();
+  // Ish joyidan kelgan havola: `?mine=1` — filtr saqlanadi, `?id=` — o'sha
+  // ariza darhol ochiladi. Ilgari "Ochish" filtrsiz ro'yxatga tashlardi va
+  // koordinator arizani ism bo'yicha qayta qidirardi.
+  const [params, setParams] = useSearchParams();
   const [status, setStatus] = useState("");
-  const [mine, setMine] = useState(false);
+  const [mine, setMine] = useState(params.get("mine") === "1");
   const { data, loading, reload } = useApi(
     () => api.requests({ status: status || undefined, mine }),
     [status, mine],
   );
   const [open, setOpen] = useState<StaffRequest | null>(null);
+  const focusId = params.get("id");
+  useEffect(() => {
+    const r = focusId ? data?.find((x) => x.id === focusId) : undefined;
+    if (!r) return;
+    setOpen(r);
+    // Bir marta: parametr olib tashlanmasa, oyna yopilib ro'yxat yangilanganda
+    // ariza qayta ochilaverardi.
+    setParams(
+      (p) => {
+        p.delete("id");
+        return p;
+      },
+      { replace: true },
+    );
+  }, [focusId, data, setParams]);
   const [err, setErr] = useState("");
 
   return (
