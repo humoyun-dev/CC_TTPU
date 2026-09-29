@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, ApiError, type StaffFollowUp } from "@/lib/api";
+import { api, type StaffFollowUp, errorText } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
@@ -69,7 +69,7 @@ function Row({ row, onChanged }: { row: StaffFollowUp; onChanged: () => void }) 
       await api.resolveFollowup(row.id, note);
       onChanged();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "error");
+      setErr(errorText(e));
     } finally {
       setBusy(false);
     }

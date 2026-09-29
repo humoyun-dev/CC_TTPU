@@ -30,6 +30,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core import audit
+from app.core.academic import TZ
+from app.core.i18n import t
 from app.services import survey_service
 from app.models.application import Application
 from app.models.company import Company
@@ -186,22 +188,28 @@ async def record_outcome(
             if value is None
         ]
         if missing:
+            # Maydon NOMI emas, odam tilidagi nomi (ilgari "started_company_id").
             raise HTTPException(
                 status_code=422,
-                detail="Ish boshlash qaydi uchun majburiy maydonlar: "
-                       + ", ".join(missing),
+                detail=t(
+                    "outcome.started_missing",
+                    fields=", ".join(t(f"outcome.field.{n}") for n in missing),
+                ),
             )
-        if started_on > date.today():
+        # "Bugun" — TOSHKENT sanasi. `date.today()` server (UTC) sanasi edi:
+        # Toshkentda 00:00–05:00 orasida bugun boshlagan ish "kelajak" deb
+        # rad etilardi.
+        if started_on > datetime.now(TZ).date():
             # Kelajakdagi sana "boshladi" degani emas. Reja §3: "yuborildi",
             # "o'qildi", "javob berdi" ni aralashtirma — bu ham shu qoida:
             # "boshlaydi" va "boshladi" boshqa narsalar.
             raise HTTPException(
                 status_code=422,
-                detail="Boshlash sanasi kelajakda — hali ish boshlanmagan",
+                detail=t("outcome.started_in_future"),
             )
         company = await db.get(Company, started_company_id)
         if company is None:
-            raise HTTPException(status_code=422, detail="Korxona topilmadi")
+            raise HTTPException(status_code=422, detail=t("outcome.company_not_found"))
         candidacy.started_on = started_on
         candidacy.started_company_id = started_company_id
         candidacy.started_position = started_position.strip()

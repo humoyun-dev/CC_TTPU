@@ -1,18 +1,32 @@
 import { useCallback, useEffect, useState } from "react";
-import { ApiError } from "./api";
+import { errorText } from "./api";
 
+/**
+ * So'rov natijasi — FAQAT joriy `deps` ga tegishli bo'lsa qaytadi.
+ *
+ * Ilgari `deps` o'zgargan birinchi renderda ESKI ma'lumot yangi parametrlar
+ * bilan birga qaytardi (yangi so'rov faqat effektda boshlanadi). Hisobotlarda
+ * tab almashganda pilot ma'lumoti "arizalar" ko'rinishiga tushib, React
+ * sahifani qulatdi (E2E sinovi, 2026-09-30). Endi natija o'z kaliti bilan
+ * saqlanadi; kalit mos kelmasa — `data = null`, `loading = true`.
+ * `reload()` (o'sha parametrlar) esa eski natijani yangisi kelguncha saqlaydi.
+ */
 export function useApi<T>(fn: () => Promise<T>, deps: unknown[] = []) {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState<string>("");
+  const key = JSON.stringify(deps);
+  const [state, setState] = useState<{ key: string; data: T | null; error: string }>({
+    key: "",
+    data: null,
+    error: "",
+  });
   const [loading, setLoading] = useState(true);
 
   const run = useCallback(async () => {
     setLoading(true);
-    setError("");
     try {
-      setData(await fn());
+      const data = await fn();
+      setState({ key, data, error: "" });
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "error");
+      setState((s) => ({ key, data: s.key === key ? s.data : null, error: errorText(e) }));
     } finally {
       setLoading(false);
     }
@@ -23,5 +37,11 @@ export function useApi<T>(fn: () => Promise<T>, deps: unknown[] = []) {
     void run();
   }, [run]);
 
-  return { data, error, loading, reload: run };
+  const current = state.key === key;
+  return {
+    data: current ? state.data : null,
+    error: current ? state.error : "",
+    loading: loading || !current,
+    reload: run,
+  };
 }

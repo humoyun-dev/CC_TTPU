@@ -1,3 +1,4 @@
+import i18n from "@/i18n";
 import { storage } from "./storage";
 const BASE =
   (import.meta.env.VITE_API_URL as string | undefined) ?? "http://localhost:8000/api/v1";
@@ -16,6 +17,15 @@ export class ApiError extends Error {
     super(detail);
     this.status = status;
   }
+}
+
+/**
+ * Foydalanuvchiga ko'rsatiladigan xato matni: server javobi (`ApiError`) yoki
+ * TARMOQ xatosi. Ilgari 31 joyda `errorText(e)`
+ * edi — server javob bermasa foydalanuvchi xom "error" so'zini ko'rardi.
+ */
+export function errorText(e: unknown): string {
+  return e instanceof ApiError ? e.message : i18n.t("common.networkError");
 }
 
 /**
@@ -1186,6 +1196,8 @@ export type ReviewRow = {
   student_name: string;
   student_id_number: string;
   doc_type: string;
+  // NEEDS_REVIEW (AI shubha qildi) | AI_VERIFIED (xodim tasdig'ini kutmoqda).
+  status: string;
   ai_confidence_score: number | null;
   ai_extracted_data: Record<string, unknown>;
   ai_anomaly_detected: boolean;

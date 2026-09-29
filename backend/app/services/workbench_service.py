@@ -40,7 +40,6 @@ from app.models.document import StudentDocument
 from app.models.enums import (
     AccessAction,
     CandidacyStatus,
-    DocStatus,
     RequestStatus,
 )
 from app.models.event import StatusEvent
@@ -203,10 +202,10 @@ async def _followups(db: AsyncSession, officer_id: uuid.UUID) -> dict:
 
 
 async def _documents(db: AsyncSession) -> dict:
-    """Qo'lda tekshiruv kutayotgan hujjatlar — eng eskisi birinchi."""
-    base: Select = select(StudentDocument).where(
-        StudentDocument.status == DocStatus.NEEDS_REVIEW
-    )
+    """Xodim tekshiruvini kutayotgan hujjatlar — Hujjat auditi navbati bilan BIR shart."""
+    from app.services.document_service import AWAITING_STAFF
+
+    base: Select = select(StudentDocument).where(AWAITING_STAFF)
     rows = list(
         (
             await db.execute(

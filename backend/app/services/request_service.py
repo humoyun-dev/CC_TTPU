@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core import audit
+from app.core.i18n import t
 from app.models.catalog import CatalogItem
 from app.models.enums import (
     CatalogItemType,
@@ -261,8 +262,7 @@ async def find_open_draft(
     if existing is not None and existing.status not in _EDITABLE:
         raise HTTPException(
             status_code=409,
-            detail="Bu turdagi arizangiz ko'rib chiqilmoqda — yangisini "
-                   "ochib bo'lmaydi",
+            detail=t("request.locked"),
         )
     return existing
 
@@ -340,7 +340,7 @@ async def save_draft(
     """
     if request.status not in _EDITABLE:
         raise HTTPException(
-            status_code=409, detail="Bu arizani endi tahrirlab bo'lmaydi"
+            status_code=409, detail=t("request.not_editable")
         )
     clean = {k: v for k, v in patch.items() if k in DRAFT_FIELDS}
     request.draft_data = {**(request.draft_data or {}), **clean}
@@ -416,7 +416,7 @@ async def _validate_region(db: AsyncSession, region_id: uuid.UUID | None) -> Non
     if ok is None:
         # FK o'zi ham to'xtatadi, lekin u TURNI tekshirmaydi: yo'nalish ID'si
         # viloyat maydoniga sig'ib ketardi.
-        raise HTTPException(status_code=422, detail="Bunday faol viloyat katalogda yo'q")
+        raise HTTPException(status_code=422, detail=t("catalog.region_inactive"))
 
 
 async def submit(
@@ -454,7 +454,7 @@ async def submit(
         # IN_REVIEW / ELIGIBLE_POOL — xodim ustida ishlayapti, qayta yuborib
         # bo'lmaydi va bu haqiqiy ziddiyat (takroriy urinish emas).
         raise HTTPException(
-            status_code=409, detail="Arizangiz ko'rib chiqilmoqda"
+            status_code=409, detail=t("request.in_review")
         )
 
     request = await get_or_create_draft(db, student, payload.type, created_by=actor.id)
@@ -484,7 +484,10 @@ async def submit(
     if lacking := missing_required(merged):
         raise HTTPException(
             status_code=422,
-            detail=f"Majburiy maydonlar to'ldirilmagan: {', '.join(lacking)}",
+            detail=t(
+                "request.required_missing",
+                fields=", ".join(t(f"request.field.{f}") for f in lacking),
+            ),
         )
 
     old = request.status.value
@@ -510,7 +513,7 @@ async def submit(
     except IntegrityError:
         await db.rollback()
         raise HTTPException(
-            status_code=409, detail="Bu turdagi arizangiz allaqachon yuborilgan"
+            status_code=409, detail=t("request.already_submitted")
         ) from None
     return await _return_fresh(db, request)
 
@@ -534,7 +537,7 @@ async def close(
     ariza kalitni band qilib turса talaba shu turda YANGI ariza yubora olmasdi.
     """
     if not (reason or "").strip():
-        raise HTTPException(status_code=422, detail="Yopish sababi majburiy")
+        raise HTTPException(status_code=422, detail=t("request.close_reason_required"))
     old = request.status.value
     request.status = RequestStatus.CLOSED
     request.closure_reason = reason.strip()
@@ -704,7 +707,7 @@ async def get_for_student(
     """
     request = await _load(db, request_id)
     if request is None or request.student_id != student.id:
-        raise HTTPException(status_code=404, detail="Ariza topilmadi")
+        raise HTTPException(status_code=404, detail=t("request.not_found"))
     return request
 
 
@@ -750,5 +753,5 @@ async def get_or_404(db: AsyncSession, request_id: uuid.UUID) -> EmploymentReque
         )
     ).scalar_one_or_none()
     if request is None:
-        raise HTTPException(status_code=404, detail="Ariza topilmadi")
+        raise HTTPException(status_code=404, detail=t("request.not_found"))
     return request

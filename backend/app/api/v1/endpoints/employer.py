@@ -27,6 +27,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import ratelimit, storage
+from app.core.academic import TZ
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.i18n import normalize_lang, t
@@ -67,6 +68,25 @@ async def _rate_limit(token: str, request: Request) -> None:
             )),
             headers={"Retry-After": str(settings.EMPLOYER_RATE_WINDOW_SECONDS)},
         )
+
+
+_EXT = {"application/pdf": "pdf", "image/png": "png", "image/jpeg": "jpg"}
+
+
+def _doc_label(doc_type: str, lang: UserLanguage) -> str:
+    """`RESUME_CV` -> "Resume (CV)" — ilgari korxona xom kodni ko'rardi."""
+    text = t(f"doctype.{doc_type}", lang)
+    return text[:1].upper() + text[1:]
+
+
+def _local_date(moment, lang: UserLanguage) -> str:
+    """Toshkent sanasi, admin panel bilan BIR XIL: uz/ru `14.10.2026`, en `14/10/2026`.
+
+    Ilgari UTC `.date()` edi — Toshkentda yarim tundan keyin tugaydigan havola
+    korxonaga bir kun OLDIN tugayotgandek ko'rinardi (admin 14.10, korxona 13.10).
+    """
+    d = moment.astimezone(TZ)
+    return d.strftime("%d/%m/%Y" if lang is UserLanguage.EN else "%d.%m.%Y")
 
 
 router = APIRouter(dependencies=[Depends(_rate_limit)])
@@ -166,13 +186,17 @@ async def employer_document(
     await db.commit()
 
     data = storage.get_document_bytes(storage.object_key(doc.file_path))
+    # Kengaytma HAQIQIY turdan (yuklashda magic-byte bo'yicha aniqlangan).
+    # Ilgari har fayl `RESUME_CV.bin` bo'lib yuklanardi — korxona xodimining
+    # kompyuteri uni PDF sifatida ochmasdi.
+    ext = _EXT.get(doc.content_type or "", "bin")
     return Response(
         content=data,
         media_type=doc.content_type or "application/octet-stream",
         headers={
             # `attachment`: brauzerda ochilmasin, yuklab olinsin. PDF ichidagi
             # JS yoki tashqi havolalar sahifa kontekstida ishlamasligi uchun.
-            "Content-Disposition": f'attachment; filename="{doc.doc_type.value}.bin"',
+            "Content-Disposition": f'attachment; filename="{doc.doc_type.value}.{ext}"',
             # Kesh YO'Q: rozilik bekor qilinsa keyingi so'rov to'xtashi kerak,
             # brauzer keshidan ochilib ketmasin.
             "Cache-Control": "no-store",
@@ -332,7 +356,7 @@ def _candidate_html(token: str, cand: dict, lang: UserLanguage) -> str:
     if docs:
         doc_html = "".join(
             f'<li><a href="/api/v1/employer/{_e(token)}/candidates/{_e(sid)}'
-            f'/documents/{_e(d["id"])}">{_e(d["doc_type"])}</a></li>'
+            f'/documents/{_e(d["id"])}">{_e(_doc_label(d["doc_type"], lang))}</a></li>'
             for d in docs
         )
         doc_block = (
@@ -441,7 +465,7 @@ td{{padding:3px 0}}
 .fb .btn{{margin-top:0}}
 </style></head><body><main>
 <h1>{_e(view.company_name)}</h1>
-<p class=sub>{_e(view.list_title)}{job} · {_e(t('employer.link_expires', lang))}: {_e(view.expires_at.date())}</p>
+<p class=sub>{_e(view.list_title)}{job} · {_e(t('employer.link_expires', lang))}: {_e(_local_date(view.expires_at, lang))}</p>
 <p class=warn>{_e(view.disclaimer)}</p>
 {cards}
 </main>

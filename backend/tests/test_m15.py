@@ -533,8 +533,13 @@ async def test_started_requires_company_position_and_date() -> None:
                 headers=h, json={"new_status": "STARTED"},
             )
             assert r.status_code == 422, r.text
+            # Xabar ODAM tilida (E2E, 2026-09-30): ilgari xom maydon nomlari
+            # ("started_company_id") ko'rinardi.
+            from app.core.i18n import t as tr
+
             for field in ("started_on", "started_company_id", "started_position"):
-                assert field in r.json()["detail"], r.json()["detail"]
+                assert tr(f"outcome.field.{field}") in r.json()["detail"], r.json()["detail"]
+                assert field not in r.json()["detail"], r.json()["detail"]
 
             # Kelajakdagi sana — "boshlaydi" va "boshladi" boshqa narsalar
             r = await c.post(

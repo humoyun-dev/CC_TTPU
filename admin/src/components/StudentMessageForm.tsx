@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Send } from "lucide-react";
-import { api, ApiError } from "@/lib/api";
+import { api, errorText } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/input";
 import { toast } from "@/components/ui/sonner";
@@ -26,7 +26,7 @@ export function StudentMessageForm({ to, onDone }: { to: Recipient[]; onDone: ()
       if (r.no_telegram.length) toast.warning(t("students.noTelegram", { ids: r.no_telegram.join(", ") }));
       onDone();
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "error");
+      toast.error(errorText(e));
     } finally {
       setBusy(false);
     }

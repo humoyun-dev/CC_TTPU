@@ -2,13 +2,13 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   api,
-  ApiError,
   catalogLabel,
   INTERACTION_KINDS,
   PARTNERSHIP_STATUSES,
   type Company,
   type CompanyBody,
   type CompanyInteractionBody,
+  errorText,
 } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
@@ -21,7 +21,7 @@ import { SelectField } from "@/components/ui/select";
 /* Radix `Select` bo'sh satrni qiymat deb qabul qilmaydi. */
 const NONE = "__none__";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { fmtDateTime } from "@/lib/utils";
+import { fmtDate, fmtDateTime } from "@/lib/utils";
 
 const empty: CompanyBody = {
   name: "",
@@ -58,7 +58,7 @@ export function Companies() {
       setForm(empty);
       reload();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "error");
+      setErr(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -184,7 +184,7 @@ function CompanyCard({ company, onChange }: { company: Company; onChange: () => 
       await fn();
       onChange();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "error");
+      setErr(errorText(e));
     }
   };
 
@@ -319,7 +319,7 @@ function InteractionHistory({ company }: { company: Company }) {
       if (reset) setForm(emptyInteraction);
       reload();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "error");
+      setErr(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -401,7 +401,7 @@ function InteractionHistory({ company }: { company: Company }) {
               <div className="flex items-center gap-2">
                 <span className={it.next_step_done_at ? "text-muted-foreground line-through" : "text-primary"}>
                   → {it.next_step}
-                  {it.next_step_due ? ` (${it.next_step_due})` : ""}
+                  {it.next_step_due ? ` (${fmtDate(it.next_step_due)})` : ""}
                 </span>
                 {!it.next_step_done_at && (
                   <Button

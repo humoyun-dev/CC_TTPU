@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { EMPLOYMENT_STATUSES, type CatalogOption, type OnboardingBody } from "@/lib/api";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select";
+import { localIsoDate } from "@/lib/utils";
 
 /**
  * Talaba profili maydonlari — IKKI joyda ishlatiladi.
@@ -34,6 +35,20 @@ export function ProfileForm({
           <Label>{t("onboarding.lastName")}</Label>
           <Input value={f.last_name} onChange={(e) => onChange("last_name", e.target.value)} />
         </div>
+      </div>
+      <div>
+        <Label>{t("onboarding.birthDate")}</Label>
+        {/* Reestr tasdig'i ID + ism + SANA bo'yicha (0022). Ilgari web
+            formada sana yo'q edi va web'dan kelgan talaba faqat ID + ism
+            bilan tasdiqlanardi — botdagidan zaifroq qoida. */}
+        <Input
+          type="date"
+          min="1950-01-01"
+          max={localIsoDate()}
+          value={f.birth_date ?? ""}
+          onChange={(e) => onChange("birth_date", e.target.value || null)}
+        />
+        <p className="mt-1 text-[11px] text-muted-foreground">{t("onboarding.birthDateHint")}</p>
       </div>
       <div>
         <Label>{t("onboarding.studentId")}</Label>
@@ -138,6 +153,7 @@ export function emptyProfile(): OnboardingBody {
     current_gpa: null,
     graduation_year: null,
     phone_number: "",
+    birth_date: null,
     bio: "",
     // Standart "ish izlayapti": platformaning maqsadi shu va talaba
     // boshqasini tanlashi mumkin. BO'SH QOLDIRILMAYDI — backend majburiy

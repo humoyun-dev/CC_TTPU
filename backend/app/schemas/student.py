@@ -74,6 +74,10 @@ class StudentOnboarding(BaseModel):
     graduation_year: int | None = Field(default=None, ge=2000, le=2100)
     course_year: int | None = Field(default=None, ge=1, le=5)
     phone_number: str | None = Field(default=None, max_length=20)
+    # Reestr bilan solishtirish uchun (0022: ID + ism + sana). Web formasi uni
+    # so'raydi; bot anketasida u alohida qadam. Ixtiyoriy — eski mijoz 422 olmasin,
+    # lekin sanasiz hisob reestrdagi sanali qator bilan TASDIQLANMAYDI.
+    birth_date: date | None = None
     bio: str | None = None
 
     # ── So'rovnoma javoblari (qaror K) ─────────────────────────────────────

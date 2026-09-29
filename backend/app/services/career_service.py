@@ -36,7 +36,7 @@ from app.ai_pipeline.pii_masker import mask_job_context, scrub_text
 from app.ai_pipeline.schemas import ChatMessage, CVReviewResult
 from app.core import tokens
 from app.core.config import settings
-from app.core.i18n import t
+from app.core.i18n import request_language_or, t
 from app.models.application import Application, Interview
 from app.models.document import StudentDocument
 from app.models.enums import CandidacyStatus, DocStatus, DocType, JobStatus
@@ -66,7 +66,7 @@ async def _student(db: AsyncSession, user: User) -> Student:
         )
     ).scalar_one_or_none()
     if student is None:
-        raise HTTPException(status_code=404, detail="Talaba profili to'ldirilmagan")
+        raise HTTPException(status_code=404, detail=t("student.no_profile"))
     return student
 
 
@@ -88,7 +88,7 @@ def _step(key: str, lang: str, action: str, **params) -> dict:
 
 async def next_steps(db: AsyncSession, user: User) -> dict:
     """Talabaning keyingi qadamlari — MUHIMLIK tartibida, har biri sababi bilan."""
-    lang = user.language.value
+    lang = request_language_or(user.language).value
     st = await _student(db, user)
     steps: list[dict] = []
 
@@ -228,7 +228,7 @@ def _known_skill_keys(student: Student, amap: dict, extra: list[str] = ()) -> se
 
 async def prepare(db: AsyncSession, user: User, job_id) -> dict:
     """Tanlangan vakansiyaga tayyorgarlik: izoh + vazifalar + AI maslahati."""
-    lang = user.language.value
+    lang = request_language_or(user.language).value
     st = await _student(db, user)
     job = await job_service.get_or_404(db, job_id, viewer=user, student=st)
     amap = await skill_catalog.alias_map(db)
@@ -292,7 +292,7 @@ def guard_highlight(result: CVReviewResult, known: set[str], amap: dict) -> CVRe
 
 async def cv_review(db: AsyncSession, user: User, job_id=None) -> dict:
     """CV bo'yicha uch ALOHIDA baho (reja AI talabi): nima o'qildi / sifat / moslik."""
-    lang = user.language.value
+    lang = request_language_or(user.language).value
     st = await _student(db, user)
     cv = _latest(st.documents, DocType.RESUME_CV)
     if cv is None:

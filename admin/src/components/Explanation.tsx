@@ -2,13 +2,13 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   api,
-  ApiError,
   MATCH_STATUSES,
   VERDICTS,
   type DecisionEvent,
   type Evidence,
   type Explanation as ExplanationData,
   type MatchItem,
+  errorText,
 } from "@/lib/api";
 import { Badge } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -98,7 +98,7 @@ function EvidenceChip({ ev, onChanged }: { ev: Evidence; onChanged: () => void }
                     setOpen(false);
                     onChanged();
                   } catch (e) {
-                    setErr(e instanceof ApiError ? e.message : "error");
+                    setErr(errorText(e));
                   }
                 }}
               >
@@ -208,7 +208,7 @@ export function ExplanationPanel({
       setHistory(null);
       onChanged();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "error");
+      setErr(errorText(e));
     } finally {
       setBusy(false);
     }

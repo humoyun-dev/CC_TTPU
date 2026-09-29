@@ -309,7 +309,7 @@ async def test_pilot_report_flags_a_download_without_consent() -> None:
     Bu o'lchovning butun maqsadi — "0" raqami HAQIQATAN tekshirilgan
     bo'lsin. Agar u har doim 0 qaytarsa, u hech narsa o'lchamaydi.
     """
-    from app.models.company import EmployerAccessLink, EmployerAccessLog
+    from app.models.company import EmployerAccessLink
     from app.models.enums import AccessAction, ListStatus
     from app.models.placement import CandidateList
     from app.services import report_service
@@ -334,13 +334,15 @@ async def test_pilot_report_flags_a_download_without_consent() -> None:
             )
             db.add(link)
             await db.flush()
-            # Muvaffaqiyatli yuklab olish (`outcome IS NULL`), lekin hech
-            # qanday rozilik bu hujjatni QOPLAMAYDI.
-            db.add(
-                EmployerAccessLog(
-                    access_link_id=link.id, action=AccessAction.DOWNLOAD,
-                    target_type="document", target_id=str(uuid.uuid4()),
-                )
+            # Muvaffaqiyatli yuklab olish, lekin hech qanday rozilik bu
+            # hujjatni QOPLAMAYDI. Qator ISHLAB CHIQARISH yo'li (`record`)
+            # bilan yoziladi: ilgari test `outcome=None` bilan qo'lda yaratardi,
+            # `record()` esa "ok" yozadi — test o'tardi, KPI esa doim 0 edi.
+            from app.services import employer_link_service
+
+            employer_link_service.record(
+                db, link, AccessAction.DOWNLOAD,
+                target_type="document", target_id=str(uuid.uuid4()),
             )
             await db.commit()
 

@@ -99,6 +99,22 @@ def _detect(rows: list[tuple]) -> dict[str, int | None]:
     if id_col is None or id_scores[id_col] < 0.6:
         return {"id": None}
 
+    # Qolgan ustunlar FAQAT ma'lumot qatorlarida (ID'si haqiqiy) o'lchanadi.
+    # Aks holda sarlavha ("Kurs", "Tug'ilgan sana") ham ulushga kirardi:
+    # olti qatorli varaqda kurs 6/7 = 0.86 < 0.9 bo'lib topilmasdi, uch
+    # qatorlida esa tug'ilgan sana (0.75 < 0.8) — o'sha talabalar sana
+    # bo'yicha tasdiqlanmay qolardi. Katta varaqda sarlavha sezilmaydi,
+    # kichigida esa hal qiluvchi.
+    rows = [
+        r for r in rows
+        if id_col < len(r) and _ID_RE.match(normalize_id(_cell(r[id_col])))
+    ]
+    cols = {}
+    for c in range(width):
+        vals = [v for v in (_cell(r[c]) for r in rows if c < len(r)) if v]
+        if vals:
+            cols[c] = vals
+
     names = sorted(
         (
             c for c, v in cols.items()

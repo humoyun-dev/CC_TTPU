@@ -89,6 +89,32 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+class _RequestLanguage:
+    """`Accept-Language` -> `core.i18n` (tilsiz `t()` shu tilni oladi).
+
+    Sof ASGI, `@app.middleware("http")` EMAS: u (BaseHTTPMiddleware) so'rovni
+    alohida task'da yuritadi — testlarda umumiy asyncpg ulanishi "boshqa event
+    loop" xatosini berdi.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        from app.core.i18n import reset_request_language, set_request_language
+
+        raw = dict(scope["headers"]).get(b"accept-language", b"").decode("latin-1")
+        token = set_request_language(raw or None)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            reset_request_language(token)
+
+
+app.add_middleware(_RequestLanguage)
+
 if settings.BACKEND_CORS_ORIGINS:
     app.add_middleware(
         CORSMiddleware,

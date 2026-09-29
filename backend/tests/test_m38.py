@@ -147,8 +147,16 @@ async def test_interview_scheduling_reminder_and_done_moves_candidacy() -> None:
             async with AsyncSessionLocal() as db:
                 assert (await db.get(Interview, uuid.UUID(iv["id"]))).reminded_at is None
 
+            # Hali kelmagan suhbat "bo'ldi" bo'la olmaydi (E2E, 2026-09-30).
             r = await c.patch(f"/admin/interviews/{iv['id']}", headers=w.headers,
                               json={"status": "DONE", "result_note": "Yaxshi taassurot"})
+            assert r.status_code == 422, "kelajakdagi suhbat 'bo'ldi' deb qabul qilindi"
+            assert (await _candidacy(w.job_id)).candidacy_status is not CandidacyStatus.INTERVIEW
+            # Erta o'tgan suhbat: haqiqiy vaqtga ko'chirish va natija — BITTA so'rovda.
+            held = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+            r = await c.patch(f"/admin/interviews/{iv['id']}", headers=w.headers,
+                              json={"scheduled_at": held, "status": "DONE",
+                                    "result_note": "Yaxshi taassurot"})
             assert r.status_code == 200, r.text
             # "Bo'ldi" -> nomzodlik SHARED dan INTERVIEW ga.
             assert (await _candidacy(w.job_id)).candidacy_status is CandidacyStatus.INTERVIEW

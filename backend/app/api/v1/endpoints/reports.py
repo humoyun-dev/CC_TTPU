@@ -268,16 +268,25 @@ async def export_csv(
     else:
         data = await report_service.funnel_report(db, date_from=date_from, date_to=date_to)
 
+    def _meta(v: object) -> str:
+        # `str()` EMAS: lug'at Python ko'rinishida (`{'requests': ...}`), bo'sh
+        # qiymat esa `None` bo'lib CSV'ga tushardi (E2E sinovi, 2026-09-30).
+        if v is None:
+            return "—"
+        if isinstance(v, dict):
+            return " · ".join(f"{k} → {_meta(x)}" for k, x in v.items())
+        return str(v)
+
     meta = [
         ("hisobot", name),
         ("oraliq", f"{date_from or '—'} .. {date_to or '—'}"),
-        ("sana maydoni", str(data.get("date_field"))),
-        ("denominator", str(data.get("denominator"))),
+        ("sana maydoni", _meta(data.get("date_field"))),
+        ("denominator", _meta(data.get("denominator"))),
     ]
     if data.get("caveat"):
-        meta.append(("diqqat", str(data["caveat"])))
+        meta.append(("diqqat", _meta(data["caveat"])))
     if data.get("stage_source"):
-        meta.append(("bosqich manbai", str(data["stage_source"])))
+        meta.append(("bosqich manbai", _meta(data["stage_source"])))
 
     audit.record(
         db, action="report.export", actor=officer, target_type="report",

@@ -9,6 +9,48 @@ import { Input } from "@/components/ui/input";
 import { Badge, Card, CardContent } from "@/components/ui/card";
 import { DocChecks } from "@/components/DocChecks";
 
+/** AI o'qigan maydonlar — o'qiladigan ko'rinishda (tartib = muhimlik). */
+const AI_FIELDS = [
+  "full_name", "extracted_name", "certificate_type", "language_code", "cefr_level",
+  "score_or_grade", "organization", "position", "skills", "languages", "education",
+  "projects", "summary",
+] as const;
+
+/**
+ * AI chiqargan ma'lumot. Ilgari xom JSON (`{"raw": {...}}`) edi — koordinator
+ * uni o'qimasdi, ma'lumot esa ikki marta (raw + yassi) takrorlanardi.
+ * Xom ko'rinish yo'qolmaydi: yopiq bo'limda turadi.
+ */
+function AiData({ data }: { data: Record<string, unknown> }) {
+  const { t } = useTranslation();
+  const rows = AI_FIELDS.flatMap((k) => {
+    const v = data[k];
+    const text = Array.isArray(v) ? v.filter(Boolean).join(", ") : v == null ? "" : String(v);
+    return text.trim() ? [[k, text] as const] : [];
+  });
+  if (!rows.length) {
+    return <p className="text-xs text-muted-foreground">{t("review.aiEmpty")}</p>;
+  }
+  return (
+    <div className="space-y-2">
+      <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1 text-xs">
+        {rows.map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="text-muted-foreground">{t(`review.field_${k}`)}</dt>
+            <dd className={k === "summary" ? "line-clamp-4" : undefined}>{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <details className="text-xs">
+        <summary className="cursor-pointer text-muted-foreground">{t("review.rawData")}</summary>
+        <pre className="mt-1 max-h-56 overflow-auto rounded-md bg-muted p-2">
+          {JSON.stringify(data, null, 2)}
+        </pre>
+      </details>
+    </div>
+  );
+}
+
 export function Review() {
   const { t } = useTranslation();
   const { data, loading, reload } = useApi(() => api.reviewQueue(), []);
@@ -42,26 +84,36 @@ export function Review() {
               <div className="text-sm font-medium">
                 {d.student_name} · {d.student_id_number}
               </div>
-              <div className="text-xs text-muted-foreground">{t(`doctype.${d.doc_type}`)}</div>
-              <a href={d.download_url} target="_blank" rel="noreferrer">
-                <Button size="sm" variant="outline">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                {t(`doctype.${d.doc_type}`)}
+                {/* Navbatda IKKI xil hujjat bor: AI shubha qilgani va AI tasdiqlab,
+                    xodim tasdig'ini kutayotgani — ular bir xil ko'rinmasin. */}
+                <Badge variant={d.status === "NEEDS_REVIEW" ? "warning" : "brand"}>
+                  {t(`students.docWhy.${d.status}`, { defaultValue: d.status })}
+                </Badge>
+              </div>
+              <Button size="sm" variant="outline" asChild>
+                <a href={d.download_url} target="_blank" rel="noreferrer">
                   {t("review.open")}
-                </Button>
-              </a>
+                </a>
+              </Button>
               <div className="overflow-hidden rounded-md border">
                 <img
                   src={d.download_url}
                   alt=""
                   className="max-h-72 w-full bg-muted object-contain"
-                  onError={(e) => (e.currentTarget.style.display = "none")}
+                  // PDF <img> bo'lib chizilmaydi — rasm yiqilsa chegarali QUTI ham
+                  // yashiriladi, aks holda bo'sh chiziq bo'lib qolardi.
+                  onError={(e) => {
+                    const box = e.currentTarget.parentElement;
+                    if (box) box.style.display = "none";
+                  }}
                 />
               </div>
             </div>
             <div className="space-y-2 text-sm">
               <div className="text-xs font-medium text-muted-foreground">{t("review.aiData")}</div>
-              <pre className="max-h-56 overflow-auto rounded-md bg-muted p-2 text-xs">
-                {JSON.stringify(d.ai_extracted_data, null, 2)}
-              </pre>
+              <AiData data={(d.ai_extracted_data ?? {}) as Record<string, unknown>} />
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 <span>
                   {t("review.confidence")}: {d.ai_confidence_score ?? "—"}

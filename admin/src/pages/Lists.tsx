@@ -2,7 +2,6 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   api,
-  ApiError,
   catalogLabel,
   LIST_STATUSES,
   type AccessLog,
@@ -10,6 +9,7 @@ import {
   type CandidateList,
   type EmployerLink,
   type StudentRow,
+  errorText,
 } from "@/lib/api";
 import { courseLabel } from "@/lib/course";
 import { useApi } from "@/lib/useApi";
@@ -64,7 +64,7 @@ export function Lists() {
       setForm({ company_id: "", title: "", job_id: "" });
       reload();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "error");
+      setErr(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -184,7 +184,7 @@ function ListCard({
       if (done) setMsg(done(r));
       onChanged();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "error");
+      setErr(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -224,7 +224,9 @@ function ListCard({
               <span className="text-muted-foreground">
                 {m.student_id_number} · {courseLabel(t, m.course_year)}
               </span>
-              {m.candidacy_status && <Badge>{m.candidacy_status}</Badge>}
+              {m.candidacy_status && (
+                <Badge>{t(`candidacy.${m.candidacy_status}`, { defaultValue: m.candidacy_status })}</Badge>
+              )}
               {m.has_active_consent ? (
                 <Badge variant="success">{t("lists.consentActive")}</Badge>
               ) : (
@@ -347,7 +349,7 @@ function LinkPanel({ listId }: { listId: string }) {
       if (r?.url ?? r?.url_path) setFresh(r.url ?? r.url_path ?? null);
       reload();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "error");
+      setErr(errorText(e));
     }
   };
 
@@ -357,7 +359,7 @@ function LinkPanel({ listId }: { listId: string }) {
     try {
       setLogs(await api.employerLinkLogs(id));
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "error");
+      setErr(errorText(e));
     }
   };
 
@@ -412,11 +414,12 @@ function LinkPanel({ listId }: { listId: string }) {
               <span className="text-muted-foreground/70">
                 {fmtDateTime(g.created_at)}
               </span>
-              <Badge>{g.action}</Badge>
+              {/* Amal va rad sababi — kodlar (`VIEW`, `link_revoked`), matn tarjimadan. */}
+              <Badge>{t(`link.action_${g.action}`, { defaultValue: g.action })}</Badge>
               {g.outcome && g.outcome !== "ok" ? (
-                <Badge>⛔ {g.outcome}</Badge>
+                <Badge>⛔ {t(`link.deny_${g.outcome}`, { defaultValue: g.outcome })}</Badge>
               ) : (
-                <span className="text-muted-foreground">ok</span>
+                <span className="text-muted-foreground">{t("link.outcomeOk")}</span>
               )}
               {g.ip && <span className="text-muted-foreground">{g.ip}</span>}
             </div>
@@ -498,7 +501,7 @@ function MemberSearch({ list, onAdded }: { list: CandidateList; onAdded: () => v
         }),
       );
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "error");
+      setErr(errorText(e));
     }
   };
 
@@ -508,7 +511,7 @@ function MemberSearch({ list, onAdded }: { list: CandidateList; onAdded: () => v
       await api.addListMember(list.id, studentId);
       onAdded();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "error");
+      setErr(errorText(e));
     }
   };
 

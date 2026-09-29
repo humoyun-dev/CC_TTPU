@@ -306,6 +306,12 @@ async def test_help_without_sharing_opens_a_request_but_keeps_student_off_lists(
 
             from app.services import candidate_list_service
 
+            # Test REESTRGA emas, ulashish rad etilganiga (409) tegishli. Busiz
+            # natija DB holatiga bog'liq edi: reestr bo'sh bo'lsa 409, reestrga
+            # biror qator import qilingan bo'lsa 403 (E2E sinovida ko'rindi).
+            from datetime import UTC, datetime
+
+            student.registry_matched_at = datetime.now(UTC)
             clist = type("L", (), {"status": None, "members": []})()
             with pytest.raises(HTTPException) as exc:
                 await candidate_list_service.add_member(db, None, clist, student.id)
@@ -751,7 +757,9 @@ def test_student_texts_are_polite_and_translated() -> None:
     import re
 
     root = Path(__file__).resolve().parent.parent
-    acronyms = {"TTPU", "IELTS", "TOPIK", "TORFL", "PDF", "GPA", "CEFR", "YYYY", "ГГГГ", "ММ", "ДД", "ИИ"}
+    # Fayl formatlari va o'lchov birligi ham qisqartma — baqirish emas.
+    acronyms = {"TTPU", "IELTS", "TOPIK", "TORFL", "PDF", "GPA", "CEFR", "YYYY", "ГГГГ", "ММ", "ДД", "ИИ",
+                "PNG", "JPEG", "МБ"}
     # lotin 3+ ("SIZ"), kirill 2+ ("ВЫ") — qisqaroq lotin so'zlar (AI, ID, CV) atama
     shout = re.compile(r"\b(?:[A-Z]{3,}|[А-ЯЁ]{2,})\b")
     loud = []

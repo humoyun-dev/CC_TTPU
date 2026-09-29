@@ -32,3 +32,14 @@ export function fmtDateTime(v: string | null | undefined, lang: string = i18n.la
     timeStyle: "short",
   });
 }
+
+/**
+ * MAHALLIY sana `YYYY-MM-DD`. `toISOString().slice(0, 10)` EMAS — u UTC sanasi:
+ * Toshkentda 00:00–05:00 orasida "bugun" hali UTC'da "kecha" bo'ladi va
+ * bugungi hodisalar (masalan, bugun ish boshlagan talaba) oynadan tushib
+ * qolardi (E2E sinovi, 2026-09-30).
+ */
+export function localIsoDate(d: Date = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}

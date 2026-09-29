@@ -2,10 +2,10 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   api,
-  ApiError,
   CATALOG_TYPES,
   type CatalogItem,
   type CatalogItemBody,
+  errorText,
 } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
@@ -68,7 +68,7 @@ export function Catalog() {
       setForm(empty(type));
       reload();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "error");
+      setErr(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -194,7 +194,7 @@ function Row({ item, onChanged }: { item: CatalogItem; onChanged: () => void }) 
       await fn();
       onChanged();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "error");
+      setErr(errorText(e));
     }
   };
 

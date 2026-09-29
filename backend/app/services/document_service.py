@@ -14,12 +14,13 @@ from datetime import UTC, datetime
 
 import filetype
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from starlette.concurrency import run_in_threadpool
 
 from app.core import notifications, storage
+from app.core.i18n import t
 from app.core.config import settings
 from app.models.document import StudentDocument
 from app.models.enums import DocStatus, DocType
@@ -49,11 +50,11 @@ async def upload(
     content_type: str | None,
 ) -> StudentDocument:
     if not data:
-        raise HTTPException(status_code=400, detail="Bo'sh fayl")
+        raise HTTPException(status_code=400, detail=t("document.empty"))
     max_bytes = settings.MAX_UPLOAD_MB * 1024 * 1024
     if len(data) > max_bytes:
         raise HTTPException(
-            status_code=413, detail=f"Fayl {settings.MAX_UPLOAD_MB} MB dan katta"
+            status_code=413, detail=t("document.too_large", mb=settings.MAX_UPLOAD_MB)
         )
 
     # #22: mijoz bergan content_type EMAS, haqiqiy magic-byte'ga qaraladi
@@ -61,7 +62,7 @@ async def upload(
     sniffed = kind.mime if kind else None
     if sniffed not in _ALLOWED_MIME:
         raise HTTPException(
-            status_code=415, detail="Faqat PDF, PNG yoki JPEG hujjatlar qabul qilinadi"
+            status_code=415, detail=t("document.bad_type")
         )
     content_type = sniffed
 
@@ -125,11 +126,25 @@ async def get_for_student(db: AsyncSession, student_id, document_id) -> StudentD
         )
     ).scalar_one_or_none()
     if doc is None or doc.student_id != student_id:
-        raise HTTPException(status_code=404, detail="Hujjat topilmadi")
+        raise HTTPException(status_code=404, detail=t("document.not_found"))
     return doc
 
 
 # ── Mas'ul xodim: Human-in-the-Loop ──────────────────────────────────────
+
+# Xodim oldiga tushishi kerak bo'lgan hujjat: AI shubha qilgani (`NEEDS_REVIEW`)
+# YOKI AI tasdiqlagan, lekin xodim hali ko'rmagani. Ikkinchisi ilgari navbatda
+# yo'q edi — `is_shareable` esa xodim tasdig'ini (`verified_by`) talab qiladi,
+# ya'ni AI ishonch bilan tasdiqlagan CV hech qachon korxonaga ochilmasdi
+# (E2E sinovi, 2026-09-30). Ish joyidagi hujjat soni ham SHU shartdan.
+AWAITING_STAFF = or_(
+    StudentDocument.status == DocStatus.NEEDS_REVIEW,
+    and_(
+        StudentDocument.status == DocStatus.AI_VERIFIED,
+        StudentDocument.verified_by.is_(None),
+    ),
+)
+
 
 async def review_queue(
     db: AsyncSession, *, limit: int = 50, offset: int = 0
@@ -138,8 +153,12 @@ async def review_queue(
         await db.execute(
             select(StudentDocument)
             .options(selectinload(StudentDocument.student))
-            .where(StudentDocument.status == DocStatus.NEEDS_REVIEW)
-            .order_by(StudentDocument.created_at)
+            .where(AWAITING_STAFF)
+            # AI shubha qilganlari birinchi, keyin eng eskisi.
+            .order_by(
+                (StudentDocument.status == DocStatus.NEEDS_REVIEW).desc(),
+                StudentDocument.created_at,
+            )
             .limit(limit)
             .offset(offset)
         )
@@ -227,7 +246,7 @@ async def apply_review(
         )
     ).scalar_one_or_none()
     if doc is None:
-        raise HTTPException(status_code=404, detail="Hujjat topilmadi")
+        raise HTTPException(status_code=404, detail=t("document.not_found"))
 
     doc.status = payload.status
     doc.review_notes = payload.review_notes
@@ -291,11 +310,11 @@ async def source_verify(
         await db.execute(select(StudentDocument).where(StudentDocument.id == document_id))
     ).scalar_one_or_none()
     if doc is None:
-        raise HTTPException(status_code=404, detail="Hujjat topilmadi")
+        raise HTTPException(status_code=404, detail=t("document.not_found"))
     if doc.doc_type not in _CERTIFICATES:
-        raise HTTPException(status_code=409, detail="Manbadan faqat sertifikat tasdiqlanadi")
+        raise HTTPException(status_code=409, detail=t("document.source_only_cert"))
     if doc.status != DocStatus.AI_VERIFIED:
-        raise HTTPException(status_code=409, detail="Avval hujjatni tasdiqlang")
+        raise HTTPException(status_code=409, detail=t("document.review_first"))
     doc.source_verified_at = datetime.now(UTC)
     doc.source_verified_by = officer.id
     doc.source_reference = reference.strip()

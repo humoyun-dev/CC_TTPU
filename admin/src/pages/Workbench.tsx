@@ -47,7 +47,7 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart";
-import { cn, fmtDateTime } from "@/lib/utils";
+import { cn, fmtDate, fmtDateTime, localIsoDate } from "@/lib/utils";
 
 /**
  * Bosh sahifa — koordinator va rahbar uchun YAGONA panel.
@@ -81,7 +81,7 @@ const PERIODS = [
 const FLOW = ["INVITED", "CONSENTED", "SHARED", "INTERVIEW", "OFFERED", "STARTED"] as const;
 
 function iso(d: Date) {
-  return d.toISOString().slice(0, 10);
+  return localIsoDate(d);
 }
 
 /** Joriy va OLDINGI teng davr oralig'i — delta shu ikkisidan hisoblanadi. */
@@ -314,8 +314,8 @@ function SectionError({ error, onRetry }: { error: string; onRetry: () => void }
       <TriangleAlert />
       <AlertTitle>{t("dash.loadFailed")}</AlertTitle>
       <AlertDescription>
-        {/* `useApi` tarmoq xatosini "error" deb yozadi — u matn emas. */}
-        <p>{error && error !== "error" ? error : t("dash.loadFailedHint")}</p>
+        {/* `useApi` endi har doim o'qiladigan matn beradi (`errorText`). */}
+        <p>{error || t("dash.loadFailedHint")}</p>
         <Button variant="outline" size="sm" className="mt-1" onClick={onRetry}>
           <RefreshCw />
           {t("dash.retry")}
@@ -693,7 +693,7 @@ function HealthStrip({
             <div className="flex flex-wrap gap-1.5">
               {Object.entries(data?.outbox.by_status ?? {}).map(([k, v]) => (
                 <Badge key={k}>
-                  {k}: {v}
+                  {t(`ops.outbox_${k}`, { defaultValue: k })}: {v}
                 </Badge>
               ))}
             </div>
@@ -880,7 +880,7 @@ function Queues({ wb }: { wb: WbApi }) {
       rowHref: () => "/companies",
       items: data.korxona_qadamlari.elementlar,
       hint: t("workbench.companyStepsHint"),
-      line: (it) => [it.korxona ?? "—", t("workbench.dueOn", { d: it.muddat })],
+      line: (it) => [it.korxona ?? "—", t("workbench.dueOn", { d: fmtDate(it.muddat) })],
     },
     {
       key: "employerFeedback",

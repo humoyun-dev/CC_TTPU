@@ -68,7 +68,7 @@ export function Ops() {
                 {t("ops.outbox")}
                 {Object.entries(data.outbox.by_status).map(([k, v]) => (
                   <Badge key={k}>
-                    {k}: {v}
+                    {t(`ops.outbox_${k}`, { defaultValue: k })}: {v}
                   </Badge>
                 ))}
               </CardTitle>

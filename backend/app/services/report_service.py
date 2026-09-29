@@ -43,6 +43,7 @@ from app.models.application import (
 )
 from app.models.catalog import CatalogItem
 from app.models.company import Company, EmployerAccessLog
+from app.services.employer_link_service import SUCCEEDED
 from app.models.enums import (
     AccessAction,
     CandidacyStatus,
@@ -790,7 +791,7 @@ async def _consent_integrity(db: AsyncSession, start, end) -> dict:
     """
     ok_downloads = select(func.count()).select_from(EmployerAccessLog).where(
         EmployerAccessLog.action == AccessAction.DOWNLOAD,
-        EmployerAccessLog.outcome.is_(None),
+        SUCCEEDED,
     )
     # `allowed_document_ids` — JSONB MASSIV (PG massiv emas), shuning uchun
     # tegishlilik `@>` bilan tekshiriladi: ro'yxat shu ID'ni o'z ichiga
@@ -811,7 +812,7 @@ async def _consent_integrity(db: AsyncSession, start, end) -> dict:
                 .select_from(EmployerAccessLog)
                 .where(
                     EmployerAccessLog.action == AccessAction.DOWNLOAD,
-                    EmployerAccessLog.outcome.is_(None),
+                    SUCCEEDED,
                     ~covered,
                 ),
                 EmployerAccessLog.created_at,
@@ -827,7 +828,7 @@ async def _consent_integrity(db: AsyncSession, start, end) -> dict:
                     select(EmployerAccessLog.outcome, func.count())
                     .where(
                         EmployerAccessLog.action == AccessAction.DOWNLOAD,
-                        EmployerAccessLog.outcome.is_not(None),
+                        ~SUCCEEDED,
                     )
                     .group_by(EmployerAccessLog.outcome),
                     EmployerAccessLog.created_at,

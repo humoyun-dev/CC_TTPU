@@ -33,7 +33,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -58,6 +58,14 @@ _VISIBLE = (
     CandidacyStatus.OFFERED,
     CandidacyStatus.STARTED,
 )
+
+# Muvaffaqiyatli urinish — `record()` shuni yozadi.
+OUTCOME_OK = "ok"
+# Hisobotlar uchun YAGONA shart. Ilgari hisobot muvaffaqiyatni `outcome IS NULL`
+# deb qidirardi, `record()` esa "ok" yozardi: yuklab olishlar "rad etilgan"
+# bo'lib sanalar, "roziliksiz ochilish" KPI'si esa HAR DOIM 0 edi (E2E, 2026-09-30).
+# NULL — eski qatorlar uchun.
+SUCCEEDED = or_(EmployerAccessLog.outcome.is_(None), EmployerAccessLog.outcome == OUTCOME_OK)
 
 # Rad etish sabablari — jurnalga yoziladi (`EmployerAccessLog.outcome`).
 # Bloklangan urinish ham hodisa: "kim nimaga urindi" savoliga javob kerak.
@@ -250,7 +258,7 @@ def record(
             target_id=target_id,
             ip=ip,
             user_agent=(user_agent or "")[:512] or None,
-            outcome=outcome or "ok",
+            outcome=outcome or OUTCOME_OK,
         )
     )
 
