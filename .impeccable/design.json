@@ -1,0 +1,555 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-09-29T13:36:07+00:00",
+  "title": "Design System: TTPU Talabalar bandligi",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Turin Institutional Blue",
+        "canonical": "#003576",
+        "tonalRamp": [
+          "#00152f",
+          "#001f45",
+          "#002a5e",
+          "#003576",
+          "#1a4a87",
+          "#3f6ba4",
+          "#7396c1",
+          "#a9bfdb",
+          "#d5e0ee",
+          "#eef2f8"
+        ]
+      },
+      "primary-foreground": {
+        "role": "neutral",
+        "displayName": "On Primary White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.000 89.9)",
+          "oklch(26% 0.000 89.9)",
+          "oklch(38% 0.000 89.9)",
+          "oklch(50% 0.000 89.9)",
+          "oklch(62% 0.000 89.9)",
+          "oklch(74% 0.000 89.9)",
+          "oklch(85% 0.000 89.9)",
+          "oklch(95% 0.000 89.9)"
+        ]
+      },
+      "brand-50": {
+        "role": "primary",
+        "displayName": "Brand 50",
+        "canonical": "#eef2f8",
+        "tonalRamp": [
+          "oklch(15% 0.009 258.3)",
+          "oklch(26% 0.009 258.3)",
+          "oklch(38% 0.009 258.3)",
+          "oklch(50% 0.009 258.3)",
+          "oklch(62% 0.009 258.3)",
+          "oklch(74% 0.009 258.3)",
+          "oklch(85% 0.009 258.3)",
+          "oklch(95% 0.009 258.3)"
+        ]
+      },
+      "brand-100": {
+        "role": "primary",
+        "displayName": "Brand 100",
+        "canonical": "#d5e0ee",
+        "tonalRamp": [
+          "oklch(15% 0.023 254.4)",
+          "oklch(26% 0.023 254.4)",
+          "oklch(38% 0.023 254.4)",
+          "oklch(50% 0.023 254.4)",
+          "oklch(62% 0.023 254.4)",
+          "oklch(74% 0.023 254.4)",
+          "oklch(85% 0.023 254.4)",
+          "oklch(95% 0.023 254.4)"
+        ]
+      },
+      "brand-200": {
+        "role": "primary",
+        "displayName": "Brand 200",
+        "canonical": "#a9bfdb",
+        "tonalRamp": [
+          "oklch(15% 0.047 254.5)",
+          "oklch(26% 0.047 254.5)",
+          "oklch(38% 0.047 254.5)",
+          "oklch(50% 0.047 254.5)",
+          "oklch(62% 0.047 254.5)",
+          "oklch(74% 0.047 254.5)",
+          "oklch(85% 0.047 254.5)",
+          "oklch(95% 0.047 254.5)"
+        ]
+      },
+      "brand-700": {
+        "role": "primary",
+        "displayName": "Brand 700",
+        "canonical": "#002a5e",
+        "tonalRamp": [
+          "oklch(15% 0.103 256.7)",
+          "oklch(26% 0.103 256.7)",
+          "oklch(38% 0.103 256.7)",
+          "oklch(50% 0.103 256.7)",
+          "oklch(62% 0.103 256.7)",
+          "oklch(74% 0.103 256.7)",
+          "oklch(85% 0.103 256.7)",
+          "oklch(95% 0.103 256.7)"
+        ]
+      },
+      "signal": {
+        "role": "secondary",
+        "displayName": "Polytechnic Amber",
+        "canonical": "#c2500a",
+        "tonalRamp": [
+          "oklch(15% 0.162 44.3)",
+          "oklch(26% 0.162 44.3)",
+          "oklch(38% 0.162 44.3)",
+          "oklch(50% 0.162 44.3)",
+          "oklch(62% 0.162 44.3)",
+          "oklch(74% 0.162 44.3)",
+          "oklch(85% 0.162 44.3)",
+          "oklch(95% 0.162 44.3)"
+        ]
+      },
+      "background": {
+        "role": "neutral",
+        "displayName": "Cool Drafting Grey",
+        "canonical": "#eef1f4",
+        "tonalRamp": [
+          "oklch(15% 0.005 247.9)",
+          "oklch(26% 0.005 247.9)",
+          "oklch(38% 0.005 247.9)",
+          "oklch(50% 0.005 247.9)",
+          "oklch(62% 0.005 247.9)",
+          "oklch(74% 0.005 247.9)",
+          "oklch(85% 0.005 247.9)",
+          "oklch(95% 0.005 247.9)"
+        ]
+      },
+      "foreground": {
+        "role": "neutral",
+        "displayName": "Blueprint Ink",
+        "canonical": "#10202f",
+        "tonalRamp": [
+          "oklch(15% 0.036 248.1)",
+          "oklch(26% 0.036 248.1)",
+          "oklch(38% 0.036 248.1)",
+          "oklch(50% 0.036 248.1)",
+          "oklch(62% 0.036 248.1)",
+          "oklch(74% 0.036 248.1)",
+          "oklch(85% 0.036 248.1)",
+          "oklch(95% 0.036 248.1)"
+        ]
+      },
+      "card": {
+        "role": "neutral",
+        "displayName": "Sheet White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.000 89.9)",
+          "oklch(26% 0.000 89.9)",
+          "oklch(38% 0.000 89.9)",
+          "oklch(50% 0.000 89.9)",
+          "oklch(62% 0.000 89.9)",
+          "oklch(74% 0.000 89.9)",
+          "oklch(85% 0.000 89.9)",
+          "oklch(95% 0.000 89.9)"
+        ]
+      },
+      "secondary": {
+        "role": "neutral",
+        "displayName": "Pale Steel",
+        "canonical": "#e7ecf3",
+        "tonalRamp": [
+          "oklch(15% 0.011 256.7)",
+          "oklch(26% 0.011 256.7)",
+          "oklch(38% 0.011 256.7)",
+          "oklch(50% 0.011 256.7)",
+          "oklch(62% 0.011 256.7)",
+          "oklch(74% 0.011 256.7)",
+          "oklch(85% 0.011 256.7)",
+          "oklch(95% 0.011 256.7)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Pale Steel (muted)",
+        "canonical": "#f1f4f7",
+        "tonalRamp": [
+          "oklch(15% 0.005 247.9)",
+          "oklch(26% 0.005 247.9)",
+          "oklch(38% 0.005 247.9)",
+          "oklch(50% 0.005 247.9)",
+          "oklch(62% 0.005 247.9)",
+          "oklch(74% 0.005 247.9)",
+          "oklch(85% 0.005 247.9)",
+          "oklch(95% 0.005 247.9)"
+        ]
+      },
+      "muted-foreground": {
+        "role": "neutral",
+        "displayName": "Graphite Slate",
+        "canonical": "#5a6b80",
+        "tonalRamp": [
+          "oklch(15% 0.039 253.9)",
+          "oklch(26% 0.039 253.9)",
+          "oklch(38% 0.039 253.9)",
+          "oklch(50% 0.039 253.9)",
+          "oklch(62% 0.039 253.9)",
+          "oklch(74% 0.039 253.9)",
+          "oklch(85% 0.039 253.9)",
+          "oklch(95% 0.039 253.9)"
+        ]
+      },
+      "border": {
+        "role": "neutral",
+        "displayName": "Rule Line",
+        "canonical": "#d5dbe3",
+        "tonalRamp": [
+          "oklch(15% 0.013 255.5)",
+          "oklch(26% 0.013 255.5)",
+          "oklch(38% 0.013 255.5)",
+          "oklch(50% 0.013 255.5)",
+          "oklch(62% 0.013 255.5)",
+          "oklch(74% 0.013 255.5)",
+          "oklch(85% 0.013 255.5)",
+          "oklch(95% 0.013 255.5)"
+        ]
+      },
+      "input": {
+        "role": "neutral",
+        "displayName": "Rule Line (input)",
+        "canonical": "#c9d1db",
+        "tonalRamp": [
+          "oklch(15% 0.016 253.9)",
+          "oklch(26% 0.016 253.9)",
+          "oklch(38% 0.016 253.9)",
+          "oklch(50% 0.016 253.9)",
+          "oklch(62% 0.016 253.9)",
+          "oklch(74% 0.016 253.9)",
+          "oklch(85% 0.016 253.9)",
+          "oklch(95% 0.016 253.9)"
+        ]
+      },
+      "destructive": {
+        "role": "status",
+        "displayName": "Destructive",
+        "canonical": "#ab2318",
+        "tonalRamp": [
+          "oklch(15% 0.173 29.6)",
+          "oklch(26% 0.173 29.6)",
+          "oklch(38% 0.173 29.6)",
+          "oklch(50% 0.173 29.6)",
+          "oklch(62% 0.173 29.6)",
+          "oklch(74% 0.173 29.6)",
+          "oklch(85% 0.173 29.6)",
+          "oklch(95% 0.173 29.6)"
+        ]
+      },
+      "warning": {
+        "role": "status",
+        "displayName": "Warning",
+        "canonical": "#8a4b06",
+        "tonalRamp": [
+          "oklch(15% 0.111 58.9)",
+          "oklch(26% 0.111 58.9)",
+          "oklch(38% 0.111 58.9)",
+          "oklch(50% 0.111 58.9)",
+          "oklch(62% 0.111 58.9)",
+          "oklch(74% 0.111 58.9)",
+          "oklch(85% 0.111 58.9)",
+          "oklch(95% 0.111 58.9)"
+        ]
+      },
+      "success": {
+        "role": "status",
+        "displayName": "Success",
+        "canonical": "#0f6b4f",
+        "tonalRamp": [
+          "oklch(15% 0.093 166.3)",
+          "oklch(26% 0.093 166.3)",
+          "oklch(38% 0.093 166.3)",
+          "oklch(50% 0.093 166.3)",
+          "oklch(62% 0.093 166.3)",
+          "oklch(74% 0.093 166.3)",
+          "oklch(85% 0.093 166.3)",
+          "oklch(95% 0.093 166.3)"
+        ]
+      },
+      "sidebar": {
+        "role": "neutral",
+        "displayName": "Console Night",
+        "canonical": "#00152f",
+        "tonalRamp": [
+          "oklch(15% 0.060 252.9)",
+          "oklch(26% 0.060 252.9)",
+          "oklch(38% 0.060 252.9)",
+          "oklch(50% 0.060 252.9)",
+          "oklch(62% 0.060 252.9)",
+          "oklch(74% 0.060 252.9)",
+          "oklch(85% 0.060 252.9)",
+          "oklch(95% 0.060 252.9)"
+        ]
+      },
+      "sidebar-accent": {
+        "role": "neutral",
+        "displayName": "Console Night (accent)",
+        "canonical": "#001f45",
+        "tonalRamp": [
+          "oklch(15% 0.081 255.2)",
+          "oklch(26% 0.081 255.2)",
+          "oklch(38% 0.081 255.2)",
+          "oklch(50% 0.081 255.2)",
+          "oklch(62% 0.081 255.2)",
+          "oklch(74% 0.081 255.2)",
+          "oklch(85% 0.081 255.2)",
+          "oklch(95% 0.081 255.2)"
+        ]
+      },
+      "sidebar-foreground": {
+        "role": "neutral",
+        "displayName": "Console Night (text)",
+        "canonical": "#c8d4e6",
+        "tonalRamp": [
+          "oklch(15% 0.028 258.4)",
+          "oklch(26% 0.028 258.4)",
+          "oklch(38% 0.028 258.4)",
+          "oklch(50% 0.028 258.4)",
+          "oklch(62% 0.028 258.4)",
+          "oklch(74% 0.028 258.4)",
+          "oklch(85% 0.028 258.4)",
+          "oklch(95% 0.028 258.4)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Faqat kirish sahifasidagi muhr panelidagi platforma nomi; 26px, lg dan 34px."
+      },
+      "numeral": {
+        "displayName": "Numeral",
+        "purpose": "Koordinator ish joyidagi ko'rsatkich raqamlari."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Sahifa sarlavhasi (PageHeader)."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Asosiy matn, jadval va input matni; tabular raqamlar."
+      },
+      "body-compact": {
+        "displayName": "Body compact",
+        "purpose": "Navigatsiya, tab, karta va bo'sh holat tavsifi."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Forma yorliqlari va jadval sarlavhalari."
+      },
+      "micro": {
+        "displayName": "Micro",
+        "purpose": "Teg, izoh, akkaunt nomi."
+      }
+    },
+    "shadows": [
+      {
+        "name": "sheet",
+        "value": "0 1px 2px 0 rgb(0 0 0 / 0.05)",
+        "purpose": "Doimiy yuzalar: karta, Register, input, tugma, faol tab."
+      },
+      {
+        "name": "float",
+        "value": "0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)",
+        "purpose": "Diagramma tooltip'i va select ro'yxati."
+      },
+      {
+        "name": "overlay",
+        "value": "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)",
+        "purpose": "Dropdown, dialog, toast."
+      },
+      {
+        "name": "focus-ring",
+        "value": "0 0 0 3px color-mix(in srgb, var(--ring) 25%, transparent)",
+        "purpose": "Input fokus halqasi (chegara ring rangiga o'tadi)."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out-expo",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Barcha kirish animatsiyalarining egri chizig'i."
+      },
+      {
+        "name": "page-in",
+        "value": "240ms, translateY(6px) + opacity",
+        "purpose": "Marshrut almashganda sahifa kirishi."
+      },
+      {
+        "name": "row-in",
+        "value": "280ms, translateY(4px) + opacity, 22ms stagger (8 qatorgacha)",
+        "purpose": "Register qatorlarining ketma-ket chizilishi."
+      },
+      {
+        "name": "bar-grow",
+        "value": "500ms, scaleX(0→1), origin-left",
+        "purpose": "Hisobotdagi bosqich shkalasi son bilan birga o'sadi."
+      },
+      {
+        "name": "press",
+        "value": "scale(0.98)",
+        "purpose": "Tugma bosilganda."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "0.01ms",
+        "purpose": "prefers-reduced-motion: barcha animatsiya va o'tishlar o'chadi."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Asosiy amal: saqlash, yuborish, tasdiqlash.",
+      "html": "<button class=\"ds-btn-primary\">Arizani yuborish</button>",
+      "css": ".ds-btn-primary { font-family: \"IBM Plex Sans\", system-ui, sans-serif; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 16px; border-radius: 6px; font-size: 14px; font-weight: 500; white-space: nowrap; cursor: pointer; box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05); transition: background-color .15s, color .15s, transform .1s; border: none; background: var(--primary, #003576); color: var(--primary-foreground, #fff); } .ds-btn-primary:hover { background: var(--brand-700, #002a5e); } .ds-btn-primary:active { transform: scale(0.98); } .ds-btn-primary:focus-visible { outline: 2px solid var(--ring, #003576); outline-offset: 2px; }"
+    },
+    {
+      "name": "Signal Button",
+      "kind": "button",
+      "refersTo": "button-signal",
+      "description": "Yagona baland ovoz: faqat \"hozir amal qiling\".",
+      "html": "<button class=\"ds-btn-signal\">Rozilik bering</button>",
+      "css": ".ds-btn-signal { font-family: \"IBM Plex Sans\", system-ui, sans-serif; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 16px; border-radius: 6px; font-size: 14px; font-weight: 500; white-space: nowrap; cursor: pointer; box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05); transition: background-color .15s, color .15s, transform .1s; border: none; background: var(--signal, #c2500a); color: var(--signal-foreground, #fff); } .ds-btn-signal:hover { background: color-mix(in srgb, var(--signal, #c2500a) 90%, transparent); } .ds-btn-signal:active { transform: scale(0.98); } .ds-btn-signal:focus-visible { outline: 2px solid var(--ring, #003576); outline-offset: 2px; }"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Ikkinchi darajali amal: bekor qilish, filtr, eksport.",
+      "html": "<button class=\"ds-btn-outline\">Bekor qilish</button>",
+      "css": ".ds-btn-outline { font-family: \"IBM Plex Sans\", system-ui, sans-serif; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 36px; padding: 0 16px; border-radius: 6px; font-size: 14px; font-weight: 500; white-space: nowrap; cursor: pointer; box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05); transition: background-color .15s, color .15s, transform .1s; border: 1px solid var(--border, #d5dbe3); background: var(--card, #fff); color: var(--foreground, #10202f); } .ds-btn-outline:hover { background: var(--accent, #e7ecf3); color: var(--accent-foreground, #002a5e); } .ds-btn-outline:active { transform: scale(0.98); } .ds-btn-outline:focus-visible { outline: 2px solid var(--ring, #003576); outline-offset: 2px; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Yorliq ustida, 36px maydon, fokusda ko'k halqa.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-field-label\">Talaba ID raqami</span><input class=\"ds-input\" /></label>",
+      "css": ".ds-field { font-family: \"IBM Plex Sans\", system-ui, sans-serif; display: flex; flex-direction: column; gap: 6px; width: 280px; } .ds-field-label { font-size: 12px; font-weight: 500; line-height: 1; color: var(--muted-foreground, #5a6b80); } .ds-input { font-family: \"IBM Plex Sans\", system-ui, sans-serif; height: 36px; padding: 4px 12px; border: 1px solid var(--input, #c9d1db); border-radius: 6px; background: var(--card, #fff); color: var(--foreground, #10202f); font-size: 14px; box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05); outline: none; transition: border-color .15s, box-shadow .15s; } .ds-input::placeholder { color: var(--muted-foreground, #5a6b80); } .ds-input:focus-visible { border-color: var(--ring, #003576); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring, #003576) 25%, transparent); }"
+    },
+    {
+      "name": "Status Badges",
+      "kind": "chip",
+      "refersTo": "badge-default",
+      "description": "Teg holat bildiradi; standart teg rangsiz, signal faqat amal kutilganda.",
+      "html": "<div class=\"ds-badges\"><span class=\"ds-badge\">Qoralama</span><span class=\"ds-badge ds-badge-brand\">Ko'rib chiqilmoqda</span><span class=\"ds-badge ds-badge-success\">Tasdiqlandi</span><span class=\"ds-badge ds-badge-warning\">Yetkazilmadi</span><span class=\"ds-badge ds-badge-signal\">Amal kutilmoqda</span></div>",
+      "css": ".ds-badges { display: flex; flex-wrap: wrap; gap: 6px; } .ds-badge { font-family: \"IBM Plex Sans\", system-ui, sans-serif; display: inline-flex; align-items: center; padding: 2px 6px; border: 1px solid var(--border, #d5dbe3); border-radius: 6px; background: var(--muted, #f1f4f7); color: var(--muted-foreground, #5a6b80); font-size: 11px; font-weight: 500; line-height: 16px; white-space: nowrap; } .ds-badge-brand { border-color: var(--brand-200, #a9bfdb); background: var(--brand-50, #eef2f8); color: var(--brand-700, #002a5e); } .ds-badge-success { border-color: color-mix(in srgb, var(--success, #0f6b4f) 30%, transparent); background: color-mix(in srgb, var(--success, #0f6b4f) 10%, transparent); color: var(--success, #0f6b4f); } .ds-badge-warning { border-color: color-mix(in srgb, var(--warning, #8a4b06) 30%, transparent); background: color-mix(in srgb, var(--warning, #8a4b06) 10%, transparent); color: var(--warning, #8a4b06); } .ds-badge-signal { border-color: transparent; background: var(--signal, #c2500a); color: var(--signal-foreground, #fff); }"
+    },
+    {
+      "name": "Register",
+      "kind": "card",
+      "refersTo": "register-row",
+      "description": "Signature: ro'yxat bitta yuza ichidagi chiziqli qatorlar, solishtirish uchun.",
+      "html": "<div class=\"ds-register\"><div class=\"ds-register-row\"><div><div class=\"ds-reg-title\">Junior backend dasturchi</div><div class=\"ds-reg-meta\">Korxona A · 12.10.2026</div></div><span class=\"ds-reg-num\">3.62</span></div><div class=\"ds-register-row\"><div><div class=\"ds-reg-title\">Mexanika muhandisi (amaliyot)</div><div class=\"ds-reg-meta\">Korxona B · 05.10.2026</div></div><span class=\"ds-reg-num\">3.18</span></div><div class=\"ds-register-row\"><div><div class=\"ds-reg-title\">Ma'lumotlar tahlilchisi</div><div class=\"ds-reg-meta\">Korxona C · 28.09.2026</div></div><span class=\"ds-reg-num\">3.90</span></div></div>",
+      "css": ".ds-register { font-family: \"IBM Plex Sans\", system-ui, sans-serif; width: 420px; overflow: hidden; border: 1px solid var(--border, #d5dbe3); border-radius: 8px; background: var(--card, #fff); box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05); font-variant-numeric: tabular-nums; } .ds-register-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border, #d5dbe3); transition: background-color .15s; } .ds-register-row:last-child { border-bottom: 0; } .ds-register-row:hover { background: color-mix(in srgb, var(--muted, #f1f4f7) 60%, transparent); } .ds-reg-title { font-size: 14px; font-weight: 500; color: var(--foreground, #10202f); } .ds-reg-meta { font-size: 12px; color: var(--muted-foreground, #5a6b80); margin-top: 2px; } .ds-reg-num { font-size: 14px; font-weight: 600; color: var(--foreground, #10202f); }"
+    },
+    {
+      "name": "Student Navigation",
+      "kind": "nav",
+      "refersTo": "nav-item-active",
+      "description": "Talaba portalining oq yon ustuni: faol band ko'k, o'qilmaganlar signal tegida.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-nav-item ds-nav-active\" href=\"#\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect width=\"20\" height=\"14\" x=\"2\" y=\"6\" rx=\"2\"/><path d=\"M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16\"/></svg><span>Vakansiyalar</span></a><a class=\"ds-nav-item\" href=\"#\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10.268 21a2 2 0 0 0 3.464 0\"/><path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\"/></svg><span>Bildirishnomalar</span><span class=\"ds-nav-count\">3</span></a><a class=\"ds-nav-item\" href=\"#\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2\"/><circle cx=\"12\" cy=\"7\" r=\"4\"/></svg><span>Profil</span></a></nav>",
+      "css": ".ds-nav { font-family: \"IBM Plex Sans\", system-ui, sans-serif; display: flex; flex-direction: column; gap: 2px; width: 236px; padding: 10px; background: var(--card, #fff); border: 1px solid var(--border, #d5dbe3); border-radius: 8px; } .ds-nav-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--muted-foreground, #5a6b80); text-decoration: none; transition: background-color .15s, color .15s; } .ds-nav-item svg { flex-shrink: 0; transition: transform .2s; } .ds-nav-item:hover { background: var(--accent, #e7ecf3); color: var(--accent-foreground, #002a5e); } .ds-nav-item:hover svg { transform: scale(1.1); } .ds-nav-item:focus-visible { outline: 2px solid var(--ring, #003576); outline-offset: 2px; } .ds-nav-active, .ds-nav-active:hover { background: var(--primary, #003576); color: var(--primary-foreground, #fff); } .ds-nav-active:hover svg { transform: none; } .ds-nav-count { margin-left: auto; padding: 0 6px; border-radius: 6px; background: var(--signal, #c2500a); color: #fff; font-size: 11px; line-height: 18px; font-variant-numeric: tabular-nums; }"
+    },
+    {
+      "name": "Console Navigation",
+      "kind": "nav",
+      "refersTo": "console-sidebar",
+      "description": "Xodim konsolining to'q ustuni: xodim qaysi ilovada turganini bir qarashda biladi.",
+      "html": "<nav class=\"ds-console\"><div class=\"ds-console-brand\"><span class=\"ds-console-seal\"></span><span><b>TTPU</b><small>Boshqaruv paneli</small></span></div><a class=\"ds-console-item ds-console-active\" href=\"#\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect width=\"7\" height=\"9\" x=\"3\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"5\" x=\"14\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"9\" x=\"14\" y=\"12\" rx=\"1\"/><rect width=\"7\" height=\"5\" x=\"3\" y=\"16\" rx=\"1\"/></svg><span>Bosh sahifa</span></a><a class=\"ds-console-item\" href=\"#\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\"/><path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\"/></svg><span>Arizalar</span><span class=\"ds-console-count\">7</span></a><a class=\"ds-console-item\" href=\"#\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect width=\"20\" height=\"14\" x=\"2\" y=\"6\" rx=\"2\"/><path d=\"M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16\"/></svg><span>Vakansiyalar</span></a></nav>",
+      "css": ".ds-console { font-family: \"IBM Plex Sans\", system-ui, sans-serif; display: flex; flex-direction: column; gap: 2px; width: 236px; padding: 12px 10px; background: var(--sidebar, #00152f); border-radius: 8px; } .ds-console-brand { display: flex; align-items: center; gap: 10px; padding: 0 4px 12px; margin-bottom: 8px; border-bottom: 1px solid var(--sidebar-border, #002a5e); color: #fff; } .ds-console-brand span:last-child { display: flex; flex-direction: column; padding-left: 10px; border-left: 1px solid var(--sidebar-border, #002a5e); line-height: 1.25; } .ds-console-brand b { font-size: 13px; font-weight: 600; } .ds-console-brand small { font-size: 11px; color: var(--sidebar-foreground, #c8d4e6); } .ds-console-seal { width: 32px; height: 32px; border-radius: 9999px; background: #fff; box-shadow: inset 0 0 0 6px #fff, inset 0 0 0 16px var(--primary, #003576); } .ds-console-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--sidebar-foreground, #c8d4e6); text-decoration: none; transition: background-color .15s, color .15s; } .ds-console-item:hover { background: var(--sidebar-accent, #001f45); color: #fff; } .ds-console-item:focus-visible { outline: 2px solid var(--sidebar-ring, #3f6ba4); outline-offset: 2px; } .ds-console-active, .ds-console-active:hover { background: var(--sidebar-primary, #003576); color: #fff; } .ds-console-count { margin-left: auto; padding: 0 6px; border-radius: 6px; background: var(--signal, #c2500a); color: #fff; font-size: 11px; line-height: 18px; font-variant-numeric: tabular-nums; }"
+    },
+    {
+      "name": "Stat Tile",
+      "kind": "custom",
+      "refersTo": "card",
+      "description": "Koordinator ish joyi ko'rsatkichi: ikonka, yorliq, tabular raqam, o'zgarish.",
+      "html": "<div class=\"ds-stat\"><div class=\"ds-stat-head\"><span class=\"ds-stat-icon\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.75\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\"/><path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\"/></svg></span><span>Ko'rib chiqilmagan arizalar</span></div><div class=\"ds-stat-value\"><span>24</span><em>+5</em></div><p>Eng eskisi 3 kun kutmoqda</p></div>",
+      "css": ".ds-stat { font-family: \"IBM Plex Sans\", system-ui, sans-serif; width: 240px; padding: 14px 16px; border: 1px solid var(--border, #d5dbe3); border-radius: 8px; background: var(--card, #fff); box-shadow: 0 1px 2px 0 rgb(0 0 0 / 0.05); font-variant-numeric: tabular-nums; } .ds-stat-head { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 500; color: var(--muted-foreground, #5a6b80); } .ds-stat-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; background: color-mix(in srgb, var(--signal, #c2500a) 10%, transparent); color: var(--signal, #c2500a); } .ds-stat-value { display: flex; align-items: baseline; gap: 8px; margin-top: 6px; } .ds-stat-value span { font-size: 30px; font-weight: 600; line-height: 1; color: var(--foreground, #10202f); } .ds-stat-value em { font-style: normal; font-size: 12px; font-weight: 500; color: var(--success, #0f6b4f); } .ds-stat p { margin: 6px 0 0; font-size: 11px; color: var(--muted-foreground, #5a6b80); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Engineering Register",
+    "overview": "Bu tizim — muhandislik registri: o'lchovli, ustunlarga tizilgan, har qator boshqasi bilan solishtirish uchun yozilgan daftar. Foydalanuvchi bu yerda tomosha qilmaydi, taqqoslaydi: qaysi ariza, qaysi vakansiya, qaysi nomzod keyingi qadamni kutmoqda. Shuning uchun ma'lumot kartalarga sochilmaydi, bitta yuza ichidagi chiziqli qatorlarga yoziladi. Raqamlar (GPA, sana, son) doim tabular — ustun bo'lib tiziladi.\n\nKayfiyat — institutsional, sokin va aniq. Turin ko'ki hokimiyat va tanlangan holatni bildiradi. Politexnika to'q sarig'i esa faqat \"hozir amal qiling\" deganda ovoz chiqaradi. Yuzalar deyarli tekis: chegara va eng mayin soya birgalikda qog'oz varag'i hissini beradi, lekin hech narsa suzmaydi. Harakat qisqa va ma'noli: sahifa 6px ko'tarilib kiradi, qatorlar ketma-ket chiziladi.\n\nIkki ilova bitta token qatlamini baham ko'radi (`student/src/index.css` va `admin/src/index.css` bir xil). Farq joylashuvda: talaba portali oq yon ustun bilan yorug', xodim konsoli esa to'q ko'k ustun bilan. Xodim ikkala ilovani ochadi va qaysi birida turganini bir qarashda bilishi kerak. Rad etilgan: Inter shrifti (har Tailwind shablonining standarti) va bezak uchun ishlatilgan rang.",
+    "keyCharacteristics": [
+      "Bitta shrift oilasi — IBM Plex Sans, to'rt og'irlik (400/500/600/700), kirill yozuvi to'liq.",
+      "Zich, kichik o'lchamli matn: asosiy ish 12–14px oralig'ida.",
+      "Ro'yxatlar alohida kartalarda emas, bitta Register ichidagi qatorlarda.",
+      "Bitta signal rangi, faqat amal talab qilinganda.",
+      "Deyarli tekis yuzalar: 1px chegara + `shadow-xs`.",
+      "Faqat yorug' tema; qorong'i rejim yo'q."
+    ],
+    "rules": [
+      {
+        "name": "The One Loud Voice Rule",
+        "body": "Polytechnic Amber — tizimdagi yagona baland ovoz. U faqat \"hozir amal qiling\" degani; bezak sifatida ishlatilsa ma'nosini yo'qotadi.",
+        "section": "colors"
+      },
+      {
+        "name": "The Warning Is Not Error Rule",
+        "body": "Ogohlantirish (`warning`) va xato (`destructive`) alohida ranglar. Yetkazilmagan xabar yoki kutilayotgan tasdiq qizil bilan ko'rsatilmaydi.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Everything Rule",
+        "body": "`body` darajasida `font-variant-numeric: tabular-nums` yoqilgan: bu ilovaning asosiy mazmuni jadval ma'lumoti. Raqamlar sakramasligi kerak.",
+        "section": "typography"
+      },
+      {
+        "name": "The One Family Rule",
+        "body": "Faqat IBM Plex Sans. Inter va boshqa \"shablon standarti\" shriftlar rad etilgan.",
+        "section": "typography"
+      },
+      {
+        "name": "The Paper Not Glass Rule",
+        "body": "Bu ish tizimi: kartalar suzmaydi. Doimiy yuza = chegara + `shadow-xs`, boshqa hech narsa. Kattaroq soya faqat ustiga ochilib, keyin yopiladigan yuzaga tegishli.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do har yangi rangni semantik token (`--primary`, `--border`) orqali ishlating; komponent kodida hex yozmang — palitra bitta joydan o'zgaradi.",
+      "Do ro'yxatlarni Register ichidagi qatorlar sifatida chizing, har elementni alohida kartaga emas.",
+      "Do raqamli ma'lumotni tabular raqam bilan bering (GPA, sana, son).",
+      "Do doimiy yuzada faqat 1px chegara + `shadow-xs` ishlating.",
+      "Do har sahifani `PageHeader` bilan boshlang: sarlavha, 68ch gacha tavsif, amallar, ostidan chiziq.",
+      "Do `prefers-reduced-motion` ni hurmat qiling — animatsiya o'chadi, interfeys ishlashda davom etadi.",
+      "Do kirill (rus) va lotin matnni bir xil sifatda sinang; uchala tilda matn uzunligi farq qiladi."
+    ],
+    "donts": [
+      "Don't Polytechnic Amber'ni bezak, sarlavha yoki umumiy urg'u uchun ishlatmang — u faqat \"hozir amal qiling\".",
+      "Don't ogohlantirishni qizil bilan ko'rsatmang; `warning` va `destructive` alohida.",
+      "Don't Inter yoki ikkinchi shrift oilasini qo'shmang.",
+      "Don't kartalarni suzuvchi qilmang: doimiy yuzada `shadow-md`/`shadow-lg` yo'q.",
+      "Don't standart tegni rangli qiling; rang faqat holat bildirganda.",
+      "Don't yorug' fonda muhrni (logotip) qo'shimcha doira, soya yoki halqa ichiga solmang — u allaqachon oq fondagi doira. To'q fonda ikki usul bor: konsol ustunida oq doira ichida, kirish panelida esa oq bosma (`brightness(0) invert(1)`).",
+      "Don't qorong'i tema uchun token qo'shmang, avval u qaror sifatida qabul qilinmaguncha."
+    ]
+  }
+}
