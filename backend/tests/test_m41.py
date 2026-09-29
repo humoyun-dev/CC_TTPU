@@ -756,10 +756,10 @@ def test_student_texts_are_polite_and_translated() -> None:
     shout = re.compile(r"\b(?:[A-Z]{3,}|[А-ЯЁ]{2,})\b")
     loud = []
     for lang in ("uz", "ru", "en"):
-        for key, text in json.loads((root / "app" / "locales" / f"{lang}.json").read_text()).items():
+        for key, value in json.loads((root / "app" / "locales" / f"{lang}.json").read_text()).items():
             if key.startswith(("employer.", "channel.")):   # talabaga emas
                 continue
-            loud += [f"{lang}:{key}:{w}" for w in shout.findall(text) if w not in acronyms]
+            loud += [f"{lang}:{key}:{w}" for w in shout.findall(value) if w not in acronyms]
     assert not loud, loud
 
     literal = re.compile(r"""\.answer\(\s*f?["'][A-Za-zА-Яа-яЁё]""")
