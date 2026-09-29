@@ -410,6 +410,7 @@ export type Student = {
   program?: CatalogRef | null;
   current_gpa: number | null;
   graduation_year: number | null;
+  course_year?: number | null;
   birth_date?: string | null;
   gender?: "MALE" | "FEMALE" | null;
   language_level: string | null;

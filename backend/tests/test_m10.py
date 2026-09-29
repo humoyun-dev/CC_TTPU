@@ -715,7 +715,7 @@ def test_registration_router_is_first() -> None:
     from _helpers import dispatcher
 
     assert [r.name for r in dispatcher().sub_routers] == [
-        "registration", "auth", "requests", "actions",
+        "registration", "auth", "requests", "actions", "stale_buttons",
     ]
 
 
@@ -896,4 +896,6 @@ def test_onboarding_schema_carries_non_column_fields() -> None:
     non_columns = schema_fields - columns
     assert non_columns == {
         "employment_status", "employment_company", "employment_position", "seeking_goal",
+        # 0023: ustun emas, hisoblanadigan xossa — setter uni cohort_year'ga aylantiradi.
+        "course_year",
     }, non_columns

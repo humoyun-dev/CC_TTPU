@@ -79,7 +79,7 @@ async def _purge(tg: int) -> None:
         await db.commit()
 
 
-async def _profile(c, tg: int, sid: str, *, first="Aziz", last="Karimov", born="15.03.2004") -> dict:
+async def _profile(c, tg: int, sid: str, *, first="Aziz", last="Karimov", born="15.03.2004", course="2") -> dict:
     """Profil qismini bot kabi qadamma-qadam to'ldiradi."""
     r = await c.post("/auth/bot/register", headers=_h(tg), json={"telegram_id": tg, "language": "UZ"})
     assert r.status_code in (200, 201), r.text
@@ -89,7 +89,7 @@ async def _profile(c, tg: int, sid: str, *, first="Aziz", last="Karimov", born="
     for step, value in (
         ("first_name", first), ("last_name", last), ("birth_date", born),
         ("student_id_number", sid), ("phone", "90 123 45 67"), ("gender", "MALE"),
-        ("region_id", None), ("program_id", pid),
+        ("region_id", None), ("program_id", pid), ("course", course),
     ):
         r = await c.patch("/registration/me", headers=_h(tg), json={"step": step, "value": value})
         assert r.status_code == 200, (step, r.text)
@@ -123,6 +123,15 @@ def test_next_step_follows_the_owner_flow() -> None:
         seen.append(s)
         help_[s] = True
     assert seen == ["share_with_employers", "cv", "certificates", "suggestion", "confirm"]
+
+    # O'zi uchun ishlaydigan — ish joyi tarmog'i; "boshqa" — avval izoh.
+    self_emp = {**a, "employment": "SELF_EMPLOYED"}
+    assert rs.next_step(self_emp) == "company"
+    other = {**a, "employment": "OTHER"}
+    assert rs.next_step(other) == "other_note"
+    other["other_note"] = "Harbiy xizmat"
+    assert rs.next_step(other) == "wants_help"
+    assert rs.next_step({**a, "employment": "STUDYING"}) == "wants_help"
 
     # Yordam istamaydi — taklif va TAMOM (tasdiq so'ralmaydi).
     no = {**a, "employment": "UNEMPLOYED", "wants_help": False}
@@ -433,3 +442,370 @@ async def test_menu_gate_blocks_unfinished_and_unverified_students() -> None:
             gate.api.registration_status = orig
         assert bool(calls) is expect_call, st
     assert any("/start" in a for a in answers) and any(settings.REGISTRY_VERIFY_OFFICE in a for a in answers)
+
+
+def test_every_button_handler_removes_its_buttons() -> None:
+    """Egasi qoidasi: "har bir tugma kerakli o'rinda paydo bo'lsin va yo'q bo'lsin —
+    qolib ketishi bu xatolik". Jonli sinovda telefon tugmasi, eski «O'tkazib
+    yuborish», «Ha/Yo'q» va til tugmalari qolib ketgan edi.
+
+    Manba darajasida: har `callback_query` handleri o'z tugmalarini yopadi.
+    Ruxsat etilgan istisnolar — ATAYLAB qoladiganlar: vakansiyadagi
+    «Tayyorgarlik» (qayta bosiladi) va rozilikdagi hujjat belgilash (tanlov).
+    """
+    import re
+
+    keep = ("prep:", "cdoc:")
+    closes = re.compile(r"close_buttons|edit_reply_markup|_callback_step|_finish_consent")
+    handlers = Path(__file__).resolve().parent.parent / "app" / "bot" / "handlers"
+    offenders = []
+    for path in handlers.glob("*.py"):
+        for block in re.split(r"\n(?=@router\.)", path.read_text()):
+            if not block.startswith("@router.callback_query"):
+                continue
+            head = block.splitlines()[0]
+            if not any(k in head for k in keep) and not closes.search(block):
+                offenders.append(f"{path.name}: {head}")
+    assert not offenders, f"tugmasi qolib ketadigan handlerlar: {offenders}"
+
+
+async def test_admin_students_list_and_profile() -> None:
+    """Admin «Talabalar» bo'limi: ro'yxatda yangi maydonlar, profilda reestr
+    qatori (xodim solishtiradi), anketa taklifi va bandlik; talabaga yopiq."""
+    from app.core.security import create_access_token
+
+    tg, sid = _ids()
+    try:
+        async with AsyncSessionLocal() as db:
+            db.add(StudentRegistryEntry(
+                student_id_number=sid, full_name="BOSHQA ODAM", birth_date=date(2001, 1, 1),
+                source_sheet=_SHEET, source_file="m41.xlsx", import_batch=uuid.uuid4(),
+            ))
+            officer = (await db.execute(select(User).where(User.username == "admin"))).scalar_one()
+            await db.commit()
+        oh = {"Authorization": f"Bearer {create_access_token(str(officer.id), officer.role.value)}"}
+        async with await _client() as c:
+            await _profile(c, tg, sid)
+            for step, value in (("employment", "UNEMPLOYED"), ("wants_help", False),
+                                ("suggestion", "Kutubxona kechgacha")):
+                await c.patch("/registration/me", headers=_h(tg), json={"step": step, "value": value})
+            rows = (await c.get("/admin/students?newest_first=true&registry_verified=false", headers=oh)).json()
+            row = next(r for r in rows if r["student_id_number"] == sid)
+            assert row["phone_number"] == "+998901234567" and row["employment_status"] == "NOT_SEEKING"
+            assert row["created_at"] and not row["registry_verified"]
+
+            prof = (await c.get(f"/admin/students/{row['student_id']}", headers=oh)).json()
+            assert prof["registry"]["check"] == "name_mismatch"
+            assert prof["registry"]["entries"][0]["full_name"] == "BOSHQA ODAM", "xodim solishtira olmaydi"
+            assert prof["registration"]["suggestion"] == "Kutubxona kechgacha"
+            assert prof["surveys"][0]["status"] == "NOT_SEEKING"
+            assert prof["gender"] == "MALE" and prof["telegram_linked"] is True
+
+            student_tok = {"Authorization": f"Bearer {create_access_token(str(prof['user_id']), 'STUDENT')}"}
+            assert (await c.get(f"/admin/students/{row['student_id']}", headers=student_tok)).status_code == 403
+    finally:
+        await _purge(tg)
+
+
+async def test_admin_student_bulk_actions() -> None:
+    """Tanlanganlar ustida amallar: tasdiqlash, botga xabar, CSV eksport.
+    Xabar faqat markaz xodimiga (rahbar — 403); Telegramsiz talaba sanaladi."""
+    from app.core.security import create_access_token
+    from app.models.enums import UserRole
+
+    tg, sid = _ids()
+    try:
+        async with AsyncSessionLocal() as db:
+            db.add(StudentRegistryEntry(   # reestr BO'SH bo'lmasin — aks holda hamma "tasdiqlangan"
+                student_id_number="ZZ00000", full_name="X Y", source_sheet=_SHEET,
+                source_file="m41.xlsx", import_batch=uuid.uuid4(),
+            ))
+            officer = (await db.execute(select(User).where(User.username == "admin"))).scalar_one()
+            head = (await db.execute(select(User).where(User.role == UserRole.DEPARTMENT_HEAD).limit(1))).scalar_one()
+            await db.commit()
+        oh = {"Authorization": f"Bearer {create_access_token(str(officer.id), officer.role.value)}"}
+        hh = {"Authorization": f"Bearer {create_access_token(str(head.id), head.role.value)}"}
+        async with await _client() as c:
+            await _profile(c, tg, sid)
+            async with AsyncSessionLocal() as db:
+                st = (await db.execute(select(Student).where(Student.student_id_number == sid))).scalar_one()
+                seed = (await db.execute(select(Student.id).where(Student.student_id_number == "AUT2100101"))).scalar_one()
+            ids = [str(st.id), str(seed)]
+
+            r = await c.post("/admin/students/message", headers=oh, json={"student_ids": ids, "text": "Ertaga 10:00 da"})
+            assert r.status_code == 200, r.text
+            assert r.json()["queued"] == 1 and r.json()["no_telegram"] == ["AUT2100101"]
+            assert (await c.post("/admin/students/message", headers=hh,
+                                 json={"student_ids": ids, "text": "x"})).status_code == 403
+
+            csv_r = await c.post("/admin/students/export.csv", headers=oh, json={"student_ids": [str(st.id)]})
+            assert csv_r.status_code == 200 and csv_r.content.startswith(b"\xef\xbb\xbf")
+            body = csv_r.content.decode("utf-8-sig")
+            assert "student_id_number" in body and sid in body and "+998901234567" in body
+
+            v = (await c.post("/admin/students/bulk-verify", headers=oh, json={"student_ids": [str(st.id)]})).json()
+            assert v == {"verified": 1, "already": 0}
+            assert (await c.get("/registration/me", headers=_h(tg))).json()["verified"]
+        async with AsyncSessionLocal() as db:
+            keys = (await db.execute(text(
+                "SELECT template_key FROM notification_outbox WHERE recipient_user_id = :u"
+            ), {"u": st.user_id})).scalars().all()
+            assert {"notify.staff_message", "notify.registry_verified"} <= set(keys)
+    finally:
+        async with AsyncSessionLocal() as db:
+            await db.execute(text("DELETE FROM notification_outbox WHERE dedup_key LIKE 'staffmsg:%'"))
+            await db.commit()
+        await _purge(tg)
+
+
+
+def test_academic_year_rolls_over_on_september_first() -> None:
+    """Egasi misoli: 2025-yil bahorida 1-kurs -> 2026-yil bahorida 2-kurs.
+    O'quv yili 1-sentabrda boshlanadi; 4-kursdan keyin — bitirgan (5)."""
+    from app.core import academic as ac
+
+    assert ac.academic_year(date(2025, 8, 31)) == 2024
+    assert ac.academic_year(date(2025, 9, 1)) == 2025
+    cohort = ac.cohort_from_course(1, date(2025, 4, 10))
+    assert cohort == 2024
+    assert ac.course_of(cohort, date(2025, 8, 31)) == 1
+    assert ac.course_of(cohort, date(2025, 9, 1)) == 2
+    assert ac.course_of(cohort, date(2026, 4, 10)) == 2
+    assert ac.course_of(cohort, date(2028, 9, 1)) == ac.GRADUATED
+    assert ac.graduation_year(cohort) == 2028
+
+
+async def test_course_answer_is_stored_as_cohort_and_filters_by_current_course() -> None:
+    from app.core import academic as ac
+    from app.services import student_service
+
+    tg, sid = _ids()
+    tg2, sid2 = _ids()
+    try:
+        async with await _client() as c:
+            st = await _profile(c, tg, sid, course="2")
+            assert st["step"] == "employment"
+            await _profile(c, tg2, sid2, course="GRADUATED")
+        async with AsyncSessionLocal() as db:
+            s1 = (await db.execute(select(Student).where(Student.student_id_number == sid))).scalar_one()
+            s2 = (await db.execute(select(Student).where(Student.student_id_number == sid2))).scalar_one()
+            assert s1.cohort_year == ac.academic_year() - 1 and s1.course_year == 2
+            assert s1.graduation_year == s1.cohort_year + ac.PROGRAM_YEARS, "bitiruv yili kursdan"
+            assert s2.course_year == ac.GRADUATED and s2.graduation_year is None
+            # Keyingi o'quv yilida kurs O'ZI oshadi — hech kim yangilamaydi.
+            next_year = date(ac.academic_year() + 1, 10, 1)
+            assert ac.course_of(s1.cohort_year, next_year) == 3
+            # SQL filtri ham joriy kursni ko'radi (hybrid expression).
+            found = await student_service.staff_search(db, q=sid, course_year=2)
+            assert [x.student_id_number for x in found] == [sid]
+            assert not await student_service.staff_search(db, q=sid, course_year=3)
+    finally:
+        await _purge(tg)
+        await _purge(tg2)
+
+
+
+@pytest.mark.parametrize(
+    ("steps", "status", "request_opened"),
+    [
+        ([("employment", "SELF_EMPLOYED"), ("company", "Frilanser"), ("position", "Veb-dasturlash"),
+          ("employment_proof", "done"), ("suggestion", None), ("confirm", True)], "SELF_EMPLOYED", False),
+        ([("employment", "STUDYING"), ("wants_help", True), ("share_with_employers", True), ("cv", "done"),
+          ("certificates", "done"), ("suggestion", None), ("confirm", True)], "STUDYING", True),
+        ([("employment", "OTHER"), ("other_note", "Harbiy xizmatda"), ("wants_help", False),
+          ("suggestion", None)], "OTHER", False),
+    ],
+)
+async def test_new_employment_answers_map_to_survey_status(steps, status, request_opened) -> None:
+    """Egasi (2026-09-25): bandlik 5 javob — admin filtridagi har holat botdan keladi."""
+    tg, sid = _ids()
+    try:
+        async with await _client() as c:
+            await _profile(c, tg, sid)
+            for step, value in steps:
+                r = await c.patch("/registration/me", headers=_h(tg), json={"step": step, "value": value})
+                assert r.status_code == 200, (step, r.text)
+            assert r.json()["completed"]
+        async with AsyncSessionLocal() as db:
+            st = (await db.execute(select(Student).where(Student.student_id_number == sid))).scalar_one()
+            survey = (await db.execute(
+                select(EmploymentSurvey).where(EmploymentSurvey.student_id == st.id)
+            )).scalar_one()
+            assert survey.status.value == status
+            reqs = (await db.execute(
+                select(EmploymentRequest).where(EmploymentRequest.student_id == st.id)
+            )).scalars().all()
+            assert bool(reqs) is request_opened
+            if status == "SELF_EMPLOYED":
+                assert (survey.company_name, survey.position) == ("Frilanser", "Veb-dasturlash")
+            if status == "OTHER":
+                assert survey.answers["other_note"] == "Harbiy xizmatda"
+    finally:
+        await _purge(tg)
+
+
+async def test_bot_waits_out_telegram_flood_limit(monkeypatch) -> None:
+    """Yuk testi (1000 talaba bir vaqtda): Telegram 429 `retry after N` deydi.
+    Bot shuncha kutib QAYTA yuboradi — aks holda keyingi savol yo'qolardi."""
+    from aiogram.exceptions import TelegramRetryAfter
+
+    from app.bot import bot_instance
+
+    slept: list[float] = []
+
+    async def fake_sleep(s: float) -> None:
+        slept.append(s)
+
+    monkeypatch.setattr(bot_instance.asyncio, "sleep", fake_sleep)
+    calls = 0
+
+    async def make_request(bot, method):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise TelegramRetryAfter(method, "Too Many Requests", retry_after=7)
+        return "sent"
+
+    assert await bot_instance.RetryTransient()(make_request, None, None) == "sent"
+    assert (calls, slept) == (2, [7])
+
+    async def always_flooded(bot, method):
+        raise TelegramRetryAfter(method, "Too Many Requests", retry_after=1)
+
+    with pytest.raises(TelegramRetryAfter):  # cheksiz kutmaydi — 3 urinish
+        await bot_instance.RetryTransient()(always_flooded, None, None)
+
+
+async def test_stale_button_is_answered_and_removed() -> None:
+    """Jonli sinov: kechagi «O'zbekcha» bosilsa hech kim javob bermasdi — soat
+    aylanib, tugma qolib ketardi. Oxirgi router har qanday egasiz tugmani yopadi."""
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+    from _helpers import dispatcher
+    from app.bot import bot_instance
+
+    assert dispatcher().sub_routers[-1] is bot_instance.stale   # oxirida bo'lmasa hammani yutadi
+    calls: list = []
+
+    class _Msg:
+        text = "Tilni tanlang"
+        reply_markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="O'zbekcha", callback_data="reg:lang:UZ")]])
+
+        async def edit_reply_markup(self, reply_markup=None):
+            calls.append(("markup", reply_markup))
+
+    class _Cb:
+        data = "reg:lang:UZ"
+        message = _Msg()
+
+        async def answer(self, text=None, show_alert=False):
+            calls.append(("answer", show_alert))
+
+    class _State:
+        async def get_data(self):
+            return {}
+
+    await bot_instance.stale_button(_Cb(), _State())
+    assert calls == [("answer", True), ("markup", None)]
+
+
+def test_confirm_summary_shows_every_answer() -> None:
+    """Jonli sinov: ariza ko'rinishida hudud, yo'nalish, kurs, jins va "yordam
+    kerakmi" yo'q edi — talaba nima yuborayotganini to'liq ko'rmasdi."""
+    from app.bot.handlers.registration import _summary
+
+    a = {
+        "first_name": "Sinov", "last_name": "Talaba", "birth_date": "2004-03-15", "student_id_number": "DEMO1",
+        "phone": "+998901112233", "gender": "MALE", "region_id": "r1", "program_id": "p1", "course": "3",
+        "employment": "UNEMPLOYED", "wants_help": False, "suggestion": None,
+    }
+    text = _summary(a, "UZ", {"r1": "Samarqand viloyati", "p1": "Kompyuter injiniringi"})
+    for part in ("Erkak", "Samarqand viloyati", "Kompyuter injiniringi", "3-kurs", "yordam kerak emas"):
+        assert part in text, part
+
+
+async def test_student_profile_carries_computed_course() -> None:
+    """Jonli sinov: talaba saytidagi profilda kurs yo'q, bitiruv yili esa
+    izohsiz "· 2028" edi. Kurs hisoblanadi (0023) va profilda qaytadi."""
+    from app.core import academic
+
+    tg, sid = _ids()
+    try:
+        async with await _client() as c:
+            await _profile(c, tg, sid, course="3")
+            me = (await c.get("/students/me", headers=_h(tg))).json()
+        assert me["course_year"] == 3
+        assert me["graduation_year"] == academic.graduation_year(academic.cohort_from_course(3))
+    finally:
+        await _purge(tg)
+
+
+def test_student_texts_are_polite_and_translated() -> None:
+    """Egasi (2026-09-25): talabaga murojaat samimiy va rasmiy bo'lsin.
+
+    Ikki qo'riqchi: (1) talaba ko'radigan matnlarda KATTA HARF bilan
+    "baqirish" yo'q ("BERA OLMAYSIZ", "SIZ boshladingizmi"); (2) bot
+    handlerlarida qotirilgan matn yo'q — hammasi `tr()` orqali, aks holda
+    ruscha tanlagan talaba ham o'zbekcha quruq buyruq olardi."""
+    import json
+    import re
+
+    root = Path(__file__).resolve().parent.parent
+    acronyms = {"TTPU", "IELTS", "TOPIK", "TORFL", "PDF", "GPA", "CEFR", "YYYY", "ГГГГ", "ММ", "ДД", "ИИ"}
+    # lotin 3+ ("SIZ"), kirill 2+ ("ВЫ") — qisqaroq lotin so'zlar (AI, ID, CV) atama
+    shout = re.compile(r"\b(?:[A-Z]{3,}|[А-ЯЁ]{2,})\b")
+    loud = []
+    for lang in ("uz", "ru", "en"):
+        for key, value in json.loads((root / "app" / "locales" / f"{lang}.json").read_text()).items():
+            if key.startswith(("employer.", "channel.")):   # talabaga emas
+                continue
+            loud += [f"{lang}:{key}:{w}" for w in shout.findall(value) if w not in acronyms]
+    assert not loud, loud
+
+    literal = re.compile(r"""\.answer\(\s*f?["'][A-Za-zА-Яа-яЁё]""")
+    allowed = ("Til / Язык / Language:",)   # til tanlovi — uch tilda ataylab
+    hard = [
+        f"{p.name}:{n}"
+        for p in (root / "app" / "bot" / "handlers").glob("*.py")
+        for n, line in enumerate(p.read_text().splitlines(), 1)
+        if literal.search(line) and not any(a in line for a in allowed)
+    ]
+    assert not hard, hard
+
+
+async def test_document_result_is_queued_and_shown_in_student_language() -> None:
+    """Jonli sinov (2026-09-26): hujjat natijasi to'g'ridan-to'g'ri Telegramga
+    ketardi — Telegram javob bermasa yo'qolardi va saytdagi bildirishnomalarda
+    ko'rinmasdi. Endi navbatga, hujjat bilan bir tranzaksiyada yoziladi."""
+    from app.core import notifications
+    from app.models.document import StudentDocument
+    from app.models.enums import DocStatus, DocType, UserLanguage
+    from app.models.event import NotificationOutbox
+    from app.services import outbox_service
+
+    tg, sid = _ids()
+    try:
+        async with await _client() as c:
+            await _profile(c, tg, sid)
+        async with AsyncSessionLocal() as db:
+            user = (await db.execute(select(User).where(User.telegram_id == tg))).scalar_one()
+            st = (await db.execute(select(Student).where(Student.user_id == user.id))).scalar_one()
+            doc = StudentDocument(
+                student_id=st.id, doc_type=DocType.LANGUAGE_CERTIFICATE, file_path="t/x.pdf",
+                file_hash=uuid.uuid4().hex, status=DocStatus.REJECTED, review_notes="Soxta belgilari bor",
+            )
+            db.add(doc)
+            await db.flush()
+            await notifications.notify_document_result(db, user, doc)
+            await notifications.notify_document_result(db, user, doc)   # takror — bitta xabar
+            await db.commit()
+            rows = (await db.execute(
+                select(NotificationOutbox).where(NotificationOutbox.recipient_user_id == user.id)
+            )).scalars().all()
+        assert [r.template_key for r in rows] == ["notify.doc_rejected"]
+        text_uz = outbox_service.render(rows[0].template_key, UserLanguage.UZ, rows[0].payload)
+        text_ru = outbox_service.render(rows[0].template_key, UserLanguage.RU, rows[0].payload)
+        assert "til sertifikati" in text_uz and "Soxta belgilari bor" in text_uz
+        assert "языковой сертификат" in text_ru
+    finally:
+        await _purge(tg)

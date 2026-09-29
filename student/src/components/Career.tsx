@@ -7,6 +7,7 @@ import {
   type CareerTask,
   type CvReview as CvReviewData,
   type MatchItem,
+  type NextSteps as NextStepsData,
   type Preparation,
   type StudentExplanation,
 } from "@/lib/api";
@@ -20,9 +21,17 @@ import { SkeletonRows } from "@/components/ui/skeleton";
  * Keyingi qadamlar (reja 5-bosqich) — har biri SABABI bilan. Matnlar serverda
  * talaba tilida tayyorlanadi (bot ham aynan shuni ko'rsatadi).
  */
-export function NextSteps({ limit }: { limit?: number }) {
+/** Reestrda tasdiqlanmagan talaba ariza bera olmaydi (server 403). Egasi qoidasi:
+ *  ishlamaydigan tugma/forma ko'rinmasin — sabab «Keyingi qadamlar»da. */
+export function useNextSteps() {
+  const { data } = useApi(() => api.nextSteps(), []);
+  return { next: data, locked: !!data?.steps.some((s) => s.key === "verify_identity") };
+}
+
+export function NextSteps({ limit, data: given }: { limit?: number; data?: NextStepsData }) {
   const { t } = useTranslation();
-  const { data, loading } = useApi(() => api.nextSteps(), []);
+  // `given` — ota sahifa allaqachon olgan bo'lsa ikkinchi so'rov ketmaydi.
+  const { data, loading } = useApi(() => (given ? Promise.resolve(given) : api.nextSteps()), []);
   if (loading) return <SkeletonRows rows={2} />;
   if (!data || data.steps.length === 0) return null;
   const steps = limit ? data.steps.slice(0, limit) : data.steps;

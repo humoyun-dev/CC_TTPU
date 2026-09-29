@@ -20,6 +20,7 @@ import {
 import { Empty } from "@/components/ui/empty";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/sonner";
+import { fmtDateTime } from "@/lib/utils";
 
 /**
  * Talabaning roziliklari (reja §8).
@@ -124,7 +125,7 @@ function Row({
         {consent.allowed_fields.map((f) => t(`consent.field_${f}`)).join(", ")}
       </p>
       <p className="flex flex-wrap gap-x-4 text-xs text-muted-foreground/70">
-        <span>{new Date(consent.granted_at).toLocaleString()}</span>
+        <span>{fmtDateTime(consent.granted_at)}</span>
         {consent.channel && <span>{consent.channel}</span>}
       </p>
 

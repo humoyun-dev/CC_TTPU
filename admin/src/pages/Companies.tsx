@@ -21,6 +21,7 @@ import { SelectField } from "@/components/ui/select";
 /* Radix `Select` bo'sh satrni qiymat deb qabul qilmaydi. */
 const NONE = "__none__";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { fmtDateTime } from "@/lib/utils";
 
 const empty: CompanyBody = {
   name: "",
@@ -303,7 +304,7 @@ const emptyInteraction: CompanyInteractionBody = { kind: "CALL", summary: "" };
  * xodimning ish joyida chiqadi va shu yerda "bajarildi" deb yopiladi.
  */
 function InteractionHistory({ company }: { company: Company }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { data, loading, reload } = useApi(() => api.interactions(company.id), [company.id]);
   const [form, setForm] = useState<CompanyInteractionBody>(emptyInteraction);
   const [err, setErr] = useState("");
@@ -324,8 +325,7 @@ function InteractionHistory({ company }: { company: Company }) {
     }
   };
 
-  const fmt = (iso: string) =>
-    new Date(iso).toLocaleString(i18n.language, { dateStyle: "medium", timeStyle: "short" });
+  const fmt = (iso: string) => fmtDateTime(iso);
 
   return (
     <div className="space-y-3 rounded-md border p-3">

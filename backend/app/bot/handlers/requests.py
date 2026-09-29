@@ -24,7 +24,7 @@ from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.bot import api_client as api
-from app.bot.texts import MENU, lang_of, menu_btn, tr
+from app.bot.texts import MENU, clear_prompt, close_buttons, lang_of, menu_btn, remember_prompt, tr
 
 logger = logging.getLogger("ttpu.bot.requests")
 
@@ -63,6 +63,7 @@ async def _ask_next(
     target: Message, tg: int, state: FSMContext, draft: dict, lang: str
 ) -> None:
     """Serverning `next_field` ini so'raydi yoki yuborishni taklif qiladi."""
+    await clear_prompt(target, state)   # chatda bir vaqtda BITTA faol savol
     await state.update_data(request_id=draft["request_id"], next_field=draft.get("next_field"))
     field = draft.get("next_field")
 
@@ -87,7 +88,7 @@ async def _ask_next(
             kb.button(text=opt["label"][:60], callback_data=f"req:region:{opt['id']}")
         kb.button(text=tr("req.skip", lang), callback_data="req:skip")
         kb.adjust(1)
-        await target.answer(tr("req.ask_region", lang), reply_markup=kb.as_markup())
+        await remember_prompt(state, await target.answer(tr("req.ask_region", lang), reply_markup=kb.as_markup()))
         return
 
     if field == "work_mode":
@@ -96,7 +97,7 @@ async def _ask_next(
             kb.button(text=tr(key, lang), callback_data=f"req:mode:{value}")
         kb.button(text=tr("req.skip", lang), callback_data="req:skip")
         kb.adjust(2)
-        await target.answer(tr("req.ask_mode", lang), reply_markup=kb.as_markup())
+        await remember_prompt(state, await target.answer(tr("req.ask_mode", lang), reply_markup=kb.as_markup()))
         return
 
     prompt = {
@@ -105,7 +106,7 @@ async def _ask_next(
         "note": "req.ask_note",
     }.get(field, "req.ask_generic")
     markup = _skip_kb(lang).as_markup() if field in _SKIPPABLE else None
-    await target.answer(tr(prompt, lang), reply_markup=markup)
+    await remember_prompt(state, await target.answer(tr(prompt, lang), reply_markup=markup))
 
 
 async def _offer_submit(target: Message, state: FSMContext, draft: dict, lang: str) -> None:
@@ -116,7 +117,7 @@ async def _offer_submit(target: Message, state: FSMContext, draft: dict, lang: s
         return
     kb = InlineKeyboardBuilder()
     kb.button(text=tr("req.submit", lang), callback_data="req:submit")
-    await target.answer(tr("req.ready", lang), reply_markup=kb.as_markup())
+    await remember_prompt(state, await target.answer(tr("req.ready", lang), reply_markup=kb.as_markup()))
 
 
 async def _save_and_continue(
@@ -147,7 +148,7 @@ async def start_request(msg: Message, state: FSMContext) -> None:
         kb.button(text=tr(key, lang), callback_data=f"req:type:{value}")
     kb.adjust(1)
     await state.set_state(ReqFlow.picking_type)
-    await msg.answer(tr("req.ask_type", lang), reply_markup=kb.as_markup())
+    await remember_prompt(state, await msg.answer(tr("req.ask_type", lang), reply_markup=kb.as_markup()))
 
 
 @router.callback_query(ReqFlow.picking_type, F.data.startswith("req:type:"))
@@ -155,6 +156,7 @@ async def pick_type(cb: CallbackQuery, state: FSMContext) -> None:
     lang = await lang_of(state, cb.from_user.id)
     req_type = cb.data.rsplit(":", 1)[1]
     await cb.answer()
+    await close_buttons(cb)
     try:
         draft = await api.open_draft(cb.from_user.id, req_type)
     except api.BackendError as exc:
@@ -182,6 +184,7 @@ async def take_text(msg: Message, state: FSMContext) -> None:
     value = (msg.text or "").strip()
     if not value:
         return
+    await clear_prompt(msg, state)
     await _save_and_continue(msg, msg.from_user.id, state, {field: value}, lang)
 
 
@@ -192,6 +195,7 @@ async def skip_field(cb: CallbackQuery, state: FSMContext) -> None:
     await cb.answer()
     field = data.get("next_field")
     if field in _SKIPPABLE:
+        await close_buttons(cb)
         # Bo'sh satr yoziladi: server uni "to'ldirilgan" deb sanaydi va keyingi
         # savolga o'tadi, lekin majburiy ro'yxatga kirmagani uchun zarari yo'q.
         await _save_and_continue(cb.message, cb.from_user.id, state, {field: ""}, lang)
@@ -203,6 +207,7 @@ async def skip_field(cb: CallbackQuery, state: FSMContext) -> None:
 async def take_region(cb: CallbackQuery, state: FSMContext) -> None:
     lang = await lang_of(state, cb.from_user.id)
     await cb.answer()
+    await close_buttons(cb)
     await _save_and_continue(
         cb.message, cb.from_user.id, state,
         {"preferred_region_id": cb.data.rsplit(":", 1)[1]}, lang
@@ -213,6 +218,7 @@ async def take_region(cb: CallbackQuery, state: FSMContext) -> None:
 async def take_mode(cb: CallbackQuery, state: FSMContext) -> None:
     lang = await lang_of(state, cb.from_user.id)
     await cb.answer()
+    await close_buttons(cb)
     await _save_and_continue(
         cb.message, cb.from_user.id, state,
         {"work_mode": cb.data.rsplit(":", 1)[1]}, lang
@@ -233,6 +239,7 @@ async def do_submit(cb: CallbackQuery, state: FSMContext) -> None:
         # FSM SAQLANADI — talaba tugmani qayta bosib urinib ko'radi.
         await cb.message.answer(exc.detail)
         return
+    await close_buttons(cb)
     await state.clear()
     await cb.message.answer(tr("req.submitted", lang), reply_markup=MENU(lang))
 

@@ -11,6 +11,7 @@ import {
   REASON_REQUIRED,
   type Candidate,
 } from "@/lib/api";
+import { courseLabel } from "@/lib/course";
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,7 @@ const NONE = "__none__";
 import { Badge, Card, CardContent } from "@/components/ui/card";
 import { ExplanationPanel, ExplanationSummary } from "@/components/Explanation";
 import { HiringPanel } from "@/components/Hiring";
+import { fmtDate } from "@/lib/utils";
 
 export function Candidates() {
   const { t } = useTranslation();
@@ -154,7 +156,8 @@ function Row({
           )}
         </div>
         <div className="text-xs text-muted-foreground">
-          {catalogLabel(row.program, i18n.language)} · GPA {row.current_gpa ?? "—"} ·{" "}
+          {catalogLabel(row.program, i18n.language)} · {courseLabel(t, row.course_year)} · GPA{" "}
+          {row.current_gpa ?? "—"} ·{" "}
           {row.language_level ?? "—"}
         </div>
         <div className="text-xs text-muted-foreground">
@@ -168,7 +171,7 @@ function Row({
             {row.ai_shortlisted_at && (
               <span className="text-muted-foreground">
                 {" "}
-                ({new Date(row.ai_shortlisted_at).toLocaleDateString()})
+                ({fmtDate(row.ai_shortlisted_at)})
               </span>
             )}
           </div>

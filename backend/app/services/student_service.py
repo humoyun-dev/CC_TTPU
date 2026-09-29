@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.ai_pipeline.factory import get_ai_provider
+from app.core import academic
 from app.core.config import settings
 from app.models.catalog import CatalogItem
 from app.models.enums import (
@@ -139,8 +140,12 @@ def apply_registry_match(student: Student, match: registry_service.RegistryMatch
     if match.verified and match.entry is not None:
         student.registry_entry_id = match.entry.id
         student.registry_matched_at = datetime.now(UTC)
-        if student.course_year is None and match.entry.course_year:
-            student.course_year = match.entry.course_year
+        if student.cohort_year is None and match.entry.course_year:
+            # Reestrdagi kurs IMPORT paytidagi holat — cohort shu sanaga
+            # nisbatan hisoblanadi, aks holda keyingi o'quv yilida eskirardi.
+            student.cohort_year = academic.cohort_from_course(
+                match.entry.course_year, at=match.entry.created_at
+            )
 
 
 async def assign_login(db: AsyncSession, user: User, student_id_number: str) -> None:
@@ -411,7 +416,9 @@ async def staff_search(
     skill: str | None = None,
     verified_skills_only: bool = False,
     registry_verified: bool | None = None,
+    region_id=None,
     include_archived: bool = False,
+    newest_first: bool = False,
     limit: int = 50,
     offset: int = 0,
 ) -> list[Student]:
@@ -429,7 +436,7 @@ async def staff_search(
     from app.models.placement import EmploymentSurvey
 
     stmt = select(Student).options(
-        selectinload(Student.skills), selectinload(Student.program)
+        selectinload(Student.skills), selectinload(Student.program), selectinload(Student.region)
     )
     if not include_archived:
         stmt = stmt.where(Student.archived_at.is_(None))
@@ -452,6 +459,8 @@ async def staff_search(
         )
     if program_id is not None:
         stmt = stmt.where(Student.program_id == program_id)
+    if region_id is not None:
+        stmt = stmt.where(Student.region_id == region_id)
     if graduation_year is not None:
         stmt = stmt.where(Student.graduation_year == graduation_year)
     if course_year is not None:
@@ -493,9 +502,221 @@ async def staff_search(
                 .where(EmploymentSurvey.status == employment_status)
             )
         )
-    stmt = (
-        stmt.order_by(Student.current_gpa.desc().nulls_last(), Student.last_name)
-        .limit(limit)
-        .offset(offset)
+    # Talabalar bo'limi — yangi ro'yxatdan o'tganlar tepada; nomzod qidiruvi — GPA.
+    order = (
+        (Student.created_at.desc(),) if newest_first
+        else (Student.current_gpa.desc().nulls_last(), Student.last_name)
     )
+    stmt = stmt.order_by(*order).limit(limit).offset(offset)
     return list((await db.execute(stmt)).scalars())
+
+
+async def latest_statuses(db: AsyncSession, student_ids: list) -> dict:
+    """Talabalar ro'yxati uchun: har talabaning OXIRGI so'rovnoma holati (bitta so'rov)."""
+    from app.models.placement import EmploymentSurvey
+
+    if not student_ids:
+        return {}
+    rows = await db.execute(
+        select(EmploymentSurvey.student_id, EmploymentSurvey.status)
+        .where(EmploymentSurvey.student_id.in_(student_ids))
+        .distinct(EmploymentSurvey.student_id)
+        .order_by(EmploymentSurvey.student_id, EmploymentSurvey.created_at.desc())
+    )
+    return {sid: status.value for sid, status in rows.all()}
+
+
+async def staff_profile(db: AsyncSession, student_id) -> dict:
+    """Admin panelidagi talaba profili — bitta sahifada hamma narsa.
+
+    Reestr qatorlari (ism, sana) ham qaytariladi: reestrda topilmagan yoki
+    ismi mos kelmagan talabani xodim shu yerda solishtirib, qo'lda tasdiqlaydi.
+    """
+    from app.models.application import Application
+    from app.models.placement import EmploymentRequest
+    from app.models.registration import RegistrationDraft
+    from app.models.registry import StudentRegistryEntry
+    from app.services import document_service, survey_service
+
+    student = (
+        await db.execute(
+            select(Student)
+            .options(
+                selectinload(Student.user), selectinload(Student.program), selectinload(Student.region),
+                selectinload(Student.skills), selectinload(Student.languages),
+            )
+            .where(Student.id == student_id)
+        )
+    ).scalar_one_or_none()
+    if student is None:
+        raise HTTPException(status_code=404, detail="Talaba topilmadi")
+    user = student.user
+    verifier = await db.get(User, student.registry_verified_by) if student.registry_verified_by else None
+    draft = await db.get(RegistrationDraft, student.user_id)
+    entries = (
+        await db.execute(
+            select(StudentRegistryEntry).where(
+                StudentRegistryEntry.student_id_number
+                == registry_service.normalize_id(student.student_id_number),
+                StudentRegistryEntry.is_active.is_(True),
+            ).limit(3)
+        )
+    ).scalars().all()
+    requests = (
+        await db.execute(
+            select(EmploymentRequest)
+            .where(EmploymentRequest.student_id == student.id)
+            .order_by(EmploymentRequest.created_at.desc())
+        )
+    ).scalars().all()
+    apps = (
+        await db.execute(
+            select(Application)
+            .options(selectinload(Application.job))
+            .where(Application.student_id == student.id)
+            .order_by(Application.created_at.desc())
+        )
+    ).scalars().all()
+    return {
+        "id": student.id,
+        "user_id": student.user_id,
+        "first_name": student.first_name,
+        "last_name": student.last_name,
+        "student_id_number": student.student_id_number,
+        "birth_date": student.birth_date,
+        "gender": student.gender.value if student.gender else None,
+        "phone_number": student.phone_number,
+        "email": user.corporate_email,
+        "telegram_linked": user.telegram_id is not None,
+        "login": user.username,
+        "language": user.language.value,
+        "program": student.program,
+        "region": student.region,
+        "course_year": student.course_year,
+        "cohort_year": student.cohort_year,
+        "graduation_year": student.graduation_year,
+        "current_gpa": float(student.current_gpa) if student.current_gpa is not None else None,
+        "language_level": student.language_level.value if student.language_level else None,
+        "data_source": student.data_source.value,
+        "share_with_employers": student.share_with_employers,
+        "created_at": student.created_at,
+        "registry": {
+            "verified": student.registry_matched_at is not None,
+            "verified_at": student.registry_matched_at,
+            "verified_by": (verifier.username or verifier.corporate_email) if verifier else None,
+            "check": (draft.answers or {}).get("registry_check") if draft else None,
+            "entries": [
+                {"full_name": e.full_name, "birth_date": e.birth_date, "group_name": e.group_name,
+                 "course_year": e.course_year, "program_hint": e.program_hint}
+                for e in entries
+            ],
+        },
+        "registration": (
+            {"step": draft.step, "completed_at": draft.completed_at,
+             "suggestion": (draft.answers or {}).get("suggestion"),
+             # Botdagi har javob — admin profili savol-javob ko'rinishida chizadi.
+             "answers": dict(draft.answers or {})}
+            if draft else None
+        ),
+        "surveys": await survey_service.history(db, student.id, limit=20),
+        "requests": [
+            {"id": r.id, "type": r.type.value, "status": r.status.value,
+             "submitted_at": r.submitted_at, "staff_reply": r.staff_reply,
+             "source": (r.draft_data or {}).get("source")}
+            for r in requests
+        ],
+        "documents": await document_service.for_staff_view(db, student.id),
+        "applications": [
+            {"id": a.id, "job_id": a.job_id, "job_title": a.job.title, "company_name": a.job.company_name,
+             "candidacy_status": a.candidacy_status.value, "match_score": a.match_score,
+             "created_at": a.created_at}
+            for a in apps
+        ],
+        "skills": [
+            {"name": s.skill_name, "verified": s.is_verified, "source": s.source} for s in student.skills
+        ],
+        "languages": [
+            {"code": x.language_code, "level": x.level.value, "verified": x.is_verified}
+            for x in student.languages
+        ],
+    }
+
+
+
+async def _students_with_users(db: AsyncSession, student_ids: list) -> list[Student]:
+    return list(
+        (
+            await db.execute(
+                select(Student)
+                .options(selectinload(Student.user), selectinload(Student.program), selectinload(Student.region))
+                .where(Student.id.in_(student_ids))
+            )
+        ).scalars()
+    )
+
+
+async def message_students(db: AsyncSession, student_ids: list, text: str, *, actor: User) -> dict:
+    """Tanlangan talabalarga botda xabar (admin «Talabalar» amali, 0022).
+
+    Outbox orqali — so'rov ichida Telegram'ga chiqilmaydi, qayta urinish va
+    holat (yuborildi / xato) bildirishnomalar tizimida ko'rinadi. Telegramsiz
+    talaba SANALADI, jimgina tashlanmaydi: xodim kimga yetmaganini bilsin.
+    Matn oddiy matn bo'lib ketadi (parse_mode yo'q) — ekranlash kerak emas.
+    """
+    import uuid as _uuid
+
+    from app.models.enums import NotificationChannel
+
+    batch = _uuid.uuid4().hex[:12]
+    queued, no_telegram = 0, []
+    for st in await _students_with_users(db, student_ids):
+        if not st.user.telegram_id:
+            no_telegram.append(st.student_id_number)
+            continue
+        await outbox_service.enqueue(
+            db, channel=NotificationChannel.TELEGRAM, recipient_user_id=st.user_id,
+            template_key="notify.staff_message", dedup_key=f"staffmsg:{batch}:{st.id}",
+            payload={"text": text}, language=st.user.language,
+        )
+        queued += 1
+    from app.core import audit
+
+    audit.record(
+        db, action="student.message", actor=actor, target_type="student_batch", target_id=batch,
+        meta={"queued": queued, "no_telegram": len(no_telegram), "text": text[:200]},
+    )
+    await db.flush()
+    return {"queued": queued, "no_telegram": no_telegram}
+
+
+EXPORT_COLUMNS = (
+    "student_id_number", "first_name", "last_name", "birth_date", "gender", "phone_number",
+    "email", "program", "region", "course_year", "current_gpa", "employment_status",
+    "registry_verified", "registered_at",
+)
+
+
+async def export_rows(db: AsyncSession, student_ids: list, *, actor: User) -> list[dict]:
+    """CSV eksport qatorlari. PII — kim yuklab olgani auditda qoladi."""
+    from app.core import audit
+
+    students = await _students_with_users(db, student_ids)
+    statuses = await latest_statuses(db, [s.id for s in students])
+    audit.record(
+        db, action="student.export", actor=actor, target_type="student_batch",
+        target_id=None, meta={"count": len(students)},
+    )
+    return [
+        {
+            "student_id_number": s.student_id_number, "first_name": s.first_name, "last_name": s.last_name,
+            "birth_date": s.birth_date.isoformat() if s.birth_date else None,
+            "gender": s.gender.value if s.gender else None, "phone_number": s.phone_number,
+            "email": s.user.corporate_email, "program": s.program.name_uz if s.program else None,
+            "region": s.region.name_uz if s.region else None, "course_year": s.course_year,
+            "current_gpa": float(s.current_gpa) if s.current_gpa is not None else None,
+            "employment_status": statuses.get(s.id),
+            "registry_verified": "ha" if s.registry_matched_at else "yo'q",
+            "registered_at": s.created_at.date().isoformat(),
+        }
+        for s in sorted(students, key=lambda x: (x.last_name, x.first_name))
+    ]

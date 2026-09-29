@@ -7,6 +7,9 @@ from typing import TYPE_CHECKING
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     CheckConstraint,
+    case,
+    func,
+    literal,
     Date,
     DateTime,
     Enum,
@@ -21,8 +24,10 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core import academic
 from app.core.config import settings
 from app.models.base import Base, CreatedAtMixin, TimestampMixin, UUIDMixin, pg_enum
 from app.models.enums import CEFRLevel, DataSource, DepartmentType, Gender, WorkMode
@@ -78,9 +83,9 @@ class Student(UUIDMixin, TimestampMixin, Base):
     # bekor qilindi: ilgari NULL talabani har ro'yxatdan jimgina chiqarardi).
     current_gpa: Mapped[float | None] = mapped_column(Numeric(4, 2))
     graduation_year: Mapped[int | None] = mapped_column(Integer)
-    # 1-4 = o'qiyotgan kurs, 5 = bitirgan. `graduation_year` dan aniq hisoblanmaydi
-    # (akademik ta'til, ko'chirish), shuning uchun alohida so'raladi.
-    course_year: Mapped[int | None] = mapped_column(SmallInteger)
+    # 1-kursni boshlagan O'QUV YILI (0023). Kurs SAQLANMAYDI — `course_year`
+    # undan hisoblanadi va har 1-sentabrda o'zi oshadi (`app/core/academic.py`).
+    cohort_year: Mapped[int | None] = mapped_column(SmallInteger)
     # ESKI: yagona (eng YUQORI) tasdiqlangan til darajasi. Saralash SQL'i shuni
     # o'qiydi, shuning uchun saqlanadi; batafsil ro'yxat `StudentLanguage` da.
     # `services/lang_level.py` bu maydonni maksimum sifatida yuritadi.
@@ -155,6 +160,7 @@ class Student(UUIDMixin, TimestampMixin, Base):
     # o'zi JOIN yozadi — yoki async sessiyada lazy load'ga tushib MissingGreenlet
     # oladi. `selectinload(Student.program)` bilan yuklanadi.
     program: Mapped["CatalogItem"] = relationship(foreign_keys=[program_id])
+    region: Mapped["CatalogItem | None"] = relationship(foreign_keys=[region_id])
     skills: Mapped[list["StudentSkill"]] = relationship(
         back_populates="student", cascade="all, delete-orphan"
     )
@@ -177,16 +183,34 @@ class Student(UUIDMixin, TimestampMixin, Base):
 
     __table_args__ = (
         CheckConstraint("current_gpa >= 0.00", name="ck_students_gpa_non_negative"),
-        CheckConstraint(
-            "course_year IS NULL OR (course_year >= 1 AND course_year <= 5)",
-            name="ck_students_course_year_range",
-        ),
         # 0006 da `idx_students_department_gpa` o'rnini oldi. ORM'da ATAYLAB
         # e'lon qilingan: 0001 dagi indekslar faqat xom SQL'da bo'lgani uchun
         # `alembic revision --autogenerate` ularni "ortiqcha" deb o'chirishni
         # taklif qilardi.
         Index("idx_students_program_gpa", "program_id", "current_gpa"),
     )
+
+    # ── Joriy kurs: 1..4, 5 = bitirgan — `cohort_year` dan HISOBLANADI ──
+    # Python'da ham, SQL'da ham (filtr, hisobot guruhlash) bir xil qoida.
+    @hybrid_property
+    def course_year(self) -> int | None:
+        return academic.course_of(self.cohort_year)
+
+    @course_year.inplace.setter
+    def _course_year_set(self, course: int | None) -> None:
+        """Kurs AYTILGAN paytga nisbatan cohort'ga aylanadi (web onboarding, reestr)."""
+        self.cohort_year = None if course is None else academic.cohort_from_course(course)
+
+    @course_year.inplace.expression
+    @classmethod
+    def _course_year_expr(cls):
+        # Joriy o'quv yili so'rov QURILAYOTGANDA Python'da hisoblanadi (Toshkent
+        # vaqti) — SQL'dagi now() server vaqt zonasiga bog'liq bo'lib qolardi.
+        diff = literal(academic.academic_year()) - cls.cohort_year + 1
+        return case(
+            (cls.cohort_year.is_(None), None),
+            else_=func.greatest(1, func.least(diff, academic.GRADUATED)),
+        )
 
 
 class StudentSkill(UUIDMixin, CreatedAtMixin, Base):

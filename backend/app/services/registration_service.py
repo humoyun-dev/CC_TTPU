@@ -1,10 +1,11 @@
 """Ro'yxatdan o'tish anketasi (migratsiya 0022) — loyiha egasining oqimi.
 
     ism -> familiya -> tug'ilgan sana -> talaba ID (reestr tekshiruvi) ->
-    telefon -> jins -> hudud -> yo'nalish  [PROFIL shu yerda yaratiladi]
-    -> bandlik: ishlaydi | ishlamaydi
-       ishlaydi:   qayerda -> lavozim -> tasdiqlovchi hujjat? -> taklif? -> tasdiq
-       ishlamaydi: yordam kerakmi?
+    telefon -> jins -> hudud -> yo'nalish -> kurs  [PROFIL shu yerda yaratiladi]
+    -> bandlik: ishlayman | o'zim uchun ishlayman | faqat o'qiyman | ishlamayman | boshqa
+       ishlaydi (o'zi uchun ham): qayerda -> lavozim -> hujjat? -> taklif? -> tasdiq
+       boshqa: izoh -> (quyidagi tarmoq)
+       o'qiyman / ishlamayman / boshqa: yordam kerakmi?
                      yo'q -> taklif? -> TUGADI ("yordam istamaydi" guruhi)
                      ha   -> korxonaga ulashish? -> CV? -> til sertifikatlari?
                              -> taklif? -> tasdiq
@@ -18,7 +19,7 @@ Har javob DARHOL bazaga yoziladi (egasi: "qaysidir qismda qolib ketgan bo'lsa
 ham davom etishi va biz aloqaga chiqib to'ldirib qo'ya olishimiz uchun").
 Kalit BOR = savol javoblangan, qiymat `None` = o'tkazib yuborilgan.
 
-Profil (Student qatori) yo'nalishdan keyin yaratiladi: CV va sertifikat
+Profil (Student qatori) kursdan keyin yaratiladi: CV va sertifikat
 yuklash talaba qatoriga bog'lanadi, u esa yo'nalishsiz yaratilmaydi.
 """
 from __future__ import annotations
@@ -33,7 +34,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import audit
+from app.core import academic, audit
 from app.core.i18n import t
 from app.models.catalog import CatalogItem
 from app.models.document import StudentDocument
@@ -58,13 +59,23 @@ logger = logging.getLogger("ttpu.registration")
 
 PROFILE_STEPS = (
     "first_name", "last_name", "birth_date", "student_id_number",
-    "phone", "gender", "region_id", "program_id",
+    "phone", "gender", "region_id", "program_id", "course",
 )
+# Kurs javobi: 1..4 yoki bitirgan. Saqlanadi cohort (0023) — keyingi o'quv
+# yilida kurs o'zi oshadi, talaba qayta so'ralmaydi.
+COURSES = ("1", "2", "3", "4", "GRADUATED")
+# Profil yaratilgandan keyin ham tuzatib bo'ladigan qadamlar (qolgani qulflanadi).
+_EDITABLE_AFTER_PROFILE = frozenset({"program_id", "course"})
 _EMPLOYED_STEPS = ("company", "position", "employment_proof", "suggestion", "confirm")
 _HELP_STEPS = ("share_with_employers", "cv", "certificates", "suggestion", "confirm")
 _NO_HELP_STEPS = ("suggestion",)
+# Bandlik javoblari (egasi, 2026-09-25 — ilgari faqat ishlayman/ishlamayman edi).
+# Ishlaydiganlar (o'zi uchun ham) — ish joyi tarmog'i; qolganlar — "yordam
+# kerakmi?" tarmog'i. "Boshqa" avval qisqa izoh so'raydi (harbiy xizmat, dekret...).
+WORKING = frozenset({"EMPLOYED", "SELF_EMPLOYED"})
+EMPLOYMENT_CHOICES = ("EMPLOYED", "SELF_EMPLOYED", "STUDYING", "UNEMPLOYED", "OTHER")
 APPLICATION_KEYS = frozenset(
-    {"employment", "wants_help", *_EMPLOYED_STEPS, *_HELP_STEPS}
+    {"employment", "other_note", "wants_help", *_EMPLOYED_STEPS, *_HELP_STEPS}
 )
 # O'tkazib yuborish mumkin bo'lgan qadamlar. Hudud — faqat katalog bo'sh
 # bo'lganda (bot tanlov ko'rsata olmaydi); boshqa holda bot so'raydi.
@@ -75,7 +86,10 @@ _FILE_STEPS = {
     "certificates": DocType.LANGUAGE_CERTIFICATE,
 }
 _BOOL_STEPS = frozenset({"wants_help", "share_with_employers", "confirm"})
-ALL_STEPS = (*PROFILE_STEPS, "employment", "wants_help", *dict.fromkeys(_EMPLOYED_STEPS + _HELP_STEPS))
+ALL_STEPS = (
+    *PROFILE_STEPS, "employment", "other_note", "wants_help",
+    *dict.fromkeys(_EMPLOYED_STEPS + _HELP_STEPS),
+)
 
 
 def next_step(answers: dict[str, Any]) -> str | None:
@@ -85,9 +99,11 @@ def next_step(answers: dict[str, Any]) -> str | None:
             return key
     if "employment" not in answers:
         return "employment"
-    if answers["employment"] == "EMPLOYED":
+    if answers["employment"] in WORKING:
         seq = _EMPLOYED_STEPS
     else:
+        if answers["employment"] == "OTHER" and "other_note" not in answers:
+            return "other_note"
         if "wants_help" not in answers:
             return "wants_help"
         seq = _HELP_STEPS if answers["wants_help"] else _NO_HELP_STEPS
@@ -194,6 +210,10 @@ async def _validate(
         if value not in {g.value for g in Gender}:
             raise _bad(lang, step)
         return value
+    if step == "course":
+        if str(value) not in COURSES:
+            raise _bad(lang, step)
+        return str(value)
     if step in ("region_id", "program_id"):
         kind = CatalogItemType.REGION if step == "region_id" else CatalogItemType.PROGRAM
         item_id = await _catalog_ok(db, value, kind)
@@ -201,9 +221,14 @@ async def _validate(
             raise _bad(lang, step)
         return str(item_id)
     if step == "employment":
-        if value not in ("EMPLOYED", "UNEMPLOYED"):
+        if value not in EMPLOYMENT_CHOICES:
             raise _bad(lang, step)
         return value
+    if step == "other_note":
+        text = re.sub(r"\s+", " ", str(value or "")).strip()
+        if not 2 <= len(text) <= 500:
+            raise _bad(lang, step)
+        return text
     if step in _BOOL_STEPS:
         if not isinstance(value, bool):
             raise _bad(lang, "yes_no")
@@ -304,7 +329,7 @@ async def save_answer(
         # qolardi. Javoblangan qadamni QAYTA javoblash mumkin (tuzatish).
         raise HTTPException(status_code=409, detail=t("regflow.wrong_step", lang))
     student = await student_service.get_by_user(db, user.id, required=False)
-    if step in PROFILE_STEPS and student is not None and step != "program_id":
+    if step in PROFILE_STEPS and student is not None and step not in _EDITABLE_AFTER_PROFILE:
         # Profil yaratilgan — ism/ID o'zgartirish profil orqali (xodim), anketa emas.
         raise HTTPException(status_code=409, detail=t("regflow.profile_locked", lang))
     if step in APPLICATION_KEYS and student is None:
@@ -319,7 +344,10 @@ async def save_answer(
         if step == "employment" and answers.get("employment") != stored:
             answers = {k: v for k, v in answers.items() if k not in APPLICATION_KEYS}
         if step == "wants_help" and answers.get("wants_help") != stored:
-            answers = {k: v for k, v in answers.items() if k in PROFILE_STEPS or k in ("employment", "registry_check")}
+            answers = {
+                k: v for k, v in answers.items()
+                if k in PROFILE_STEPS or k in ("employment", "other_note", "registry_check")
+            }
         answers[step] = stored
 
     registry = None
@@ -328,10 +356,12 @@ async def save_answer(
         registry = "empty" if not await registry_service.has_data(db) else match.reason
         answers["registry_check"] = registry
 
-    if step == "program_id" and student is None:
+    if step == PROFILE_STEPS[-1] and student is None:
         student = await _create_student(db, user, answers)
-    elif step == "program_id":
+    elif step == "program_id" and student is not None:
         student.program_id = uuid.UUID(stored)
+    elif step == "course" and student is not None:
+        _apply_course(student, stored)
 
     draft.answers = answers
     draft.step = next_step(answers)
@@ -374,6 +404,7 @@ async def _create_student(db: AsyncSession, user: User, a: dict[str, Any]) -> St
         program_id=uuid.UUID(a["program_id"]),
     )
     student.skills = []
+    _apply_course(student, a["course"])
     student_service.apply_registry_match(student, await _registry_check(db, a))
     db.add(student)
     await student_service.assign_login(db, user, student.student_id_number)
@@ -382,31 +413,46 @@ async def _create_student(db: AsyncSession, user: User, a: dict[str, Any]) -> St
     return await student_service.get_by_user(db, user.id)
 
 
+def _apply_course(student: Student, answer: str) -> None:
+    """Kurs javobi -> cohort (0023). Bitiruv yili ham shundan — bot uni
+    so'ramaydi, hisobotdagi "bitiruv yili" kesimi esa bo'sh qolardi.
+    ponytail: bitirganning aniq yili noma'lum — bitiruv yili yozilmaydi."""
+    course = academic.GRADUATED if answer == "GRADUATED" else int(answer)
+    student.cohort_year = academic.cohort_from_course(course)
+    if course != academic.GRADUATED:
+        student.graduation_year = academic.graduation_year(student.cohort_year)
+
+
 async def _complete(
     db: AsyncSession, user: User, student: Student, draft: RegistrationDraft
 ) -> None:
     """Ariza yuborildi: so'rovnoma qatori + (yordam so'raganga) bandlik arizasi."""
     a = draft.answers
     extra = {"suggestion": a.get("suggestion")}
-    if a["employment"] == "EMPLOYED":
+    emp = a["employment"]
+    if emp in WORKING:
+        # O'zi uchun ishlaydigan: company = faoliyat nomi, position = nima bilan shug'ullanadi.
         survey = SurveyIn(
-            status=EmploymentStatus.EMPLOYED, company_name=a["company"], position=a["position"],
+            status=EmploymentStatus(emp), company_name=a["company"], position=a["position"],
             answers={**extra, "proof_document_id": a.get("employment_proof")},
         )
-    elif not a["wants_help"]:
-        # "Yordam istamaydi" — alohida guruh (egasi: "ular alohida ajratiladi").
-        survey = SurveyIn(status=EmploymentStatus.NOT_SEEKING, answers={**extra, "wants_help": False})
     else:
-        survey = SurveyIn(
-            status=EmploymentStatus.SEEKING,
-            answers={
-                **extra, "wants_help": True,
+        # Holat — TALABA NIMA EKANI: o'qiyapti / boshqa yordam so'rasa ham shu
+        # bo'lib qoladi; faqat ishlamaydigan yordam so'rasa "ish izlayapti",
+        # so'ramasa "yordam istamaydi" (egasi: "ular alohida ajratiladi").
+        status = {
+            "STUDYING": EmploymentStatus.STUDYING,
+            "OTHER": EmploymentStatus.OTHER,
+        }.get(emp, EmploymentStatus.SEEKING if a["wants_help"] else EmploymentStatus.NOT_SEEKING)
+        answers = {**extra, "wants_help": a["wants_help"], "other_note": a.get("other_note")}
+        if a["wants_help"]:
+            answers |= {
                 "share_with_employers": a["share_with_employers"],
                 "cv_document_id": a.get("cv"), "certificate_ids": a.get("certificates") or [],
-            },
-        )
-        student.share_with_employers = a["share_with_employers"]
-        await _open_help_request(db, user, student)
+            }
+            student.share_with_employers = a["share_with_employers"]
+            await _open_help_request(db, user, student)
+        survey = SurveyIn(status=status, answers=answers)
     survey.idempotency_key = f"{student.id}:reg"
     await survey_service.record(db, student.id, survey, source=SurveySource.REGISTRATION)
     draft.completed_at = datetime.now(UTC)

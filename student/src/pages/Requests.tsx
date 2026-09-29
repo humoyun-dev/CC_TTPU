@@ -15,6 +15,7 @@ import { Input, Label, Textarea } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { toast } from "@/components/ui/sonner";
+import { NextSteps, useNextSteps } from "@/components/Career";
 
 /* Radix `Select` bo'sh satrni qiymat deb qabul qilmaydi ("tanlanmagan"
    holati shu bilan belgilanadi), shuning uchun "yo'q" uchun alohida
@@ -34,6 +35,8 @@ export function Requests() {
   const { t, i18n } = useTranslation();
   const { data: rows, loading, reload } = useApi(() => api.myRequests(), []);
   const { data: regions } = useApi(() => api.regions(), []);
+  // Tasdiqlanmagan talaba — forma o'rniga sabab (botda ham menyu yopiq).
+  const { next, locked } = useNextSteps();
 
   const [type, setType] = useState<RequestType>("JOB");
   const [form, setForm] = useState({
@@ -230,109 +233,112 @@ export function Requests() {
   return (
     <div className="space-y-4">
       <PageHeader title={t("requests.newTitle")} />
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("requests.formTitle")}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div>
-            <Label>{t("requests.type")}</Label>
-            <SelectField
-              value={type}
-              onValueChange={(v) => setType(v as RequestType)}
-              options={REQUEST_TYPES.map((v) => ({
-                value: v,
-                label: t(`requests.type_${v}`),
-              }))}
-            />
-          </div>
-
-          {/* Botda boshlangan qoralama topilsa — talabaga aytamiz, aks holda
-              u javoblari qayerdan kelganini tushunmasdi. */}
-          {fromDraft && <p className="text-xs text-muted-foreground">{t("requests.continued")}</p>}
-
-          <div>
-            <Label>{t("requests.interests")}</Label>
-            <Textarea
-              value={form.interests}
-              onChange={(e) => set({ interests: e.target.value })}
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
+      {locked && next && <NextSteps limit={1} data={next} />}
+      {!locked && next && (
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("requests.formTitle")}</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
             <div>
-              <Label>{t("requests.region")}</Label>
-              {/* Bo'sh qiymat Radix'da "" bo'la olmaydi (u "tanlanmagan"
-                  degani), shuning uchun ALOHIDA `NONE` belgisi. */}
+              <Label>{t("requests.type")}</Label>
               <SelectField
-                value={form.preferred_region_id || NONE}
-                onValueChange={(v) => set({ preferred_region_id: v === NONE ? "" : v })}
-                options={[
-                  { value: NONE, label: "—" },
-                  ...(regions ?? []).map((r) => ({ value: r.id, label: r.label })),
-                ]}
+                value={type}
+                onValueChange={(v) => setType(v as RequestType)}
+                options={REQUEST_TYPES.map((v) => ({
+                  value: v,
+                  label: t(`requests.type_${v}`),
+                }))}
               />
             </div>
+
+            {/* Botda boshlangan qoralama topilsa — talabaga aytamiz, aks holda
+                u javoblari qayerdan kelganini tushunmasdi. */}
+            {fromDraft && <p className="text-xs text-muted-foreground">{t("requests.continued")}</p>}
+
             <div>
-              <Label>{t("requests.mode")}</Label>
-              <SelectField
-                value={form.work_mode || NONE}
-                onValueChange={(v) => set({ work_mode: v === NONE ? "" : v })}
-                options={[
-                  { value: NONE, label: "—" },
-                  ...WORK_MODES.map((m) => ({ value: m, label: t(`requests.mode_${m}`) })),
-                ]}
+              <Label>{t("requests.interests")}</Label>
+              <Textarea
+                value={form.interests}
+                onChange={(e) => set({ interests: e.target.value })}
               />
             </div>
-          </div>
 
-          <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>{t("requests.region")}</Label>
+                {/* Bo'sh qiymat Radix'da "" bo'la olmaydi (u "tanlanmagan"
+                    degani), shuning uchun ALOHIDA `NONE` belgisi. */}
+                <SelectField
+                  value={form.preferred_region_id || NONE}
+                  onValueChange={(v) => set({ preferred_region_id: v === NONE ? "" : v })}
+                  options={[
+                    { value: NONE, label: "—" },
+                    ...(regions ?? []).map((r) => ({ value: r.id, label: r.label })),
+                  ]}
+                />
+              </div>
+              <div>
+                <Label>{t("requests.mode")}</Label>
+                <SelectField
+                  value={form.work_mode || NONE}
+                  onValueChange={(v) => set({ work_mode: v === NONE ? "" : v })}
+                  options={[
+                    { value: NONE, label: "—" },
+                    ...WORK_MODES.map((m) => ({ value: m, label: t(`requests.mode_${m}`) })),
+                  ]}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>{t("requests.availableFrom")}</Label>
+                <Input
+                  type="date"
+                  value={form.available_from}
+                  onChange={(e) => set({ available_from: e.target.value })}
+                />
+              </div>
+            </div>
+
             <div>
-              <Label>{t("requests.availableFrom")}</Label>
-              <Input
-                type="date"
-                value={form.available_from}
-                onChange={(e) => set({ available_from: e.target.value })}
-              />
+              <Label>{t("requests.note")}</Label>
+              <Textarea value={form.note} onChange={(e) => set({ note: e.target.value })} />
             </div>
-          </div>
 
-          <div>
-            <Label>{t("requests.note")}</Label>
-            <Textarea value={form.note} onChange={(e) => set({ note: e.target.value })} />
-          </div>
-
-          {err && (
-            <Alert variant="destructive">
-              <AlertDescription>{err}</AlertDescription>
-            </Alert>
-          )}
-          {/* Qoralama saqlangani — sahifada ham, TOAST bilan ham: forma
-              uzun, tugma esa pastda; tasdiq ko'rinmay qolmasin. */}
-          {saved && (
-            <Alert variant="success">
-              <AlertDescription>{t("requests.draftSaved")}</AlertDescription>
-            </Alert>
-          )}
-          <div className="flex gap-2">
-            <Button
-              className="flex-1"
-              variant="secondary"
-              onClick={saveDraft}
-              disabled={busy || !hasChanges}
-            >
-              {t("requests.saveDraft")}
-            </Button>
-            <Button
-              className="flex-1"
-              onClick={submit}
-              disabled={busy || !form.interests.trim()}
-            >
-              {t("requests.submit")}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+            {err && (
+              <Alert variant="destructive">
+                <AlertDescription>{err}</AlertDescription>
+              </Alert>
+            )}
+            {/* Qoralama saqlangani — sahifada ham, TOAST bilan ham: forma
+                uzun, tugma esa pastda; tasdiq ko'rinmay qolmasin. */}
+            {saved && (
+              <Alert variant="success">
+                <AlertDescription>{t("requests.draftSaved")}</AlertDescription>
+              </Alert>
+            )}
+            <div className="flex gap-2">
+              <Button
+                className="flex-1"
+                variant="secondary"
+                onClick={saveDraft}
+                disabled={busy || !hasChanges}
+              >
+                {t("requests.saveDraft")}
+              </Button>
+              <Button
+                className="flex-1"
+                onClick={submit}
+                disabled={busy || !form.interests.trim()}
+              >
+                {t("requests.submit")}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>

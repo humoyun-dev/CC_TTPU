@@ -13,15 +13,19 @@ import asyncio
 import logging
 from datetime import timedelta
 
-from aiogram import Bot, Dispatcher, F
+from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
+from aiogram.client.session.middlewares.base import BaseRequestMiddleware
 from aiogram.enums import ParseMode
+from aiogram.exceptions import TelegramNetworkError, TelegramRetryAfter
+from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.storage.redis import RedisStorage
 
 from app.bot.handlers import actions, auth, registration
 from app.bot.handlers import requests as bot_requests
 from app.bot.middlewares.gate import VerifiedOnly
+from app.bot.texts import close_buttons, tr
 from app.core.config import settings
 
 logging.basicConfig(level=logging.INFO)
@@ -30,6 +34,46 @@ logger = logging.getLogger("ttpu.bot")
 # FSM holati shuncha yashaydi. Ro'yxatdan o'tish va anketa bir necha kunga
 # cho'zilishi mumkin (talaba yarim yo'lda tashlab ketadi va qaytadi).
 _FSM_TTL = timedelta(days=7)
+
+
+class RetryTransient(BaseRequestMiddleware):
+    """Telegram API'ga so'rov o'tkinchi xatoda 2 marta qayta yuboriladi.
+
+    - Tarmoq xatosi. Jonli sinovda: talaba «O'tkazib yuborish» ni bosdi, javob
+      saqlandi, lekin keyingi savol `ServerDisconnectedError` bilan yo'qoldi.
+      ponytail: `sendMessage` idempotent emas — javob yo'lda uzilsa xabar ikki
+      marta kelishi mumkin; yo'qolgan savoldan ko'ra takror yaxshi.
+    - 429 (flood limit, ~30 xabar/s bitta botga). Yuk testi: 1000 talaba bir
+      vaqtda anketa to'ldirsa bot soniyasiga yuzlab javob yuboradi — Telegram
+      `retry after N` deydi. Ushlanmasa talaba keyingi savolni OLMASDI (javob
+      bazada, lekin chat jim). Telegram aytgan vaqtcha kutib qayta yuboriladi.
+    """
+
+    async def __call__(self, make_request, bot, method):
+        for attempt in range(3):
+            try:
+                return await make_request(bot, method)
+            except TelegramRetryAfter as exc:
+                if attempt == 2:
+                    raise
+                await asyncio.sleep(exc.retry_after)
+            except TelegramNetworkError:
+                if attempt == 2:
+                    raise
+                await asyncio.sleep(0.5 * (attempt + 1))
+
+
+# OXIRGI router: hech bir handler olmagan tugma — eski xabardagi (holat
+# o'zgargan, `/start` bosilgan yoki bot yangilangan). Jonli sinovda kechagi
+# «O'zbekcha» bosilsa soat aylanib turaverardi va tugma qolib ketardi.
+stale = Router(name="stale_buttons")
+
+
+@stale.callback_query()
+async def stale_button(cb, state: FSMContext) -> None:
+    lang = (await state.get_data()).get("language", "UZ")
+    await cb.answer(tr("rf.stale_button", lang), show_alert=True)
+    await close_buttons(cb, keep_label=False)
 
 
 def build_storage():
@@ -79,6 +123,7 @@ def build_dispatcher() -> Dispatcher:
     dp.include_router(auth.router)
     dp.include_router(bot_requests.router)
     dp.include_router(actions.router)
+    dp.include_router(stale)   # oxirida — boshqa hech kim olmagan tugma
     # Menyu faqat tasdiqlangan talabaga (0022). `auth.router` ATAYLAB
     # to'silmaydi: web ro'yxatdan o'tish va kirishni tasdiqlash shu yerda.
     for r in (bot_requests.router, actions.router):
@@ -94,6 +139,7 @@ async def main() -> None:
         token=settings.TELEGRAM_BOT_TOKEN,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
+    bot.session.middleware(RetryTransient())
     dp = build_dispatcher()
     await dp.start_polling(bot)
 

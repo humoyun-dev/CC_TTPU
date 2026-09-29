@@ -152,7 +152,13 @@ export function ChartLegendContent({
   return (
     <div className={cn("flex flex-wrap items-center justify-center gap-x-4 gap-y-1 pt-3", className)}>
       {payload.map((item) => {
-        const key = String(item.dataKey ?? item.value);
+        // Halqa (Pie) diagrammada `dataKey` HAR bo'lak uchun bir xil
+        // ("value") — kalit takrorlanardi va yorliq o'rniga xom kod
+        // (`IN_REVIEW`) chiqardi. Bo'lak nomi konfiguratsiyada bo'lsa, o'sha.
+        const key =
+          item.value !== undefined && item.value in config
+            ? item.value
+            : String(item.dataKey ?? item.value);
         return (
           <div key={key} className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <span

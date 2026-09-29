@@ -11,6 +11,7 @@ import {
   type EmployerLink,
   type StudentRow,
 } from "@/lib/api";
+import { courseLabel } from "@/lib/course";
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
@@ -24,6 +25,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 /* Radix `Select` bo'sh satrni qiymat deb qabul qilmaydi. */
 const NONE = "__none__";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { fmtDate, fmtDateTime } from "@/lib/utils";
 
 /**
  * Nomzodlar ro'yxatlari (reja §8).
@@ -206,7 +208,7 @@ function ListCard({
       <CardContent className="space-y-3 text-sm">
         {list.shared_at && (
           <p className="text-xs text-muted-foreground">
-            {t("lists.sharedAt")}: {new Date(list.shared_at).toLocaleString()}
+            {t("lists.sharedAt")}: {fmtDateTime(list.shared_at)}
           </p>
         )}
         {list.closure_reason && (
@@ -219,7 +221,9 @@ function ListCard({
           {active.map((m) => (
             <div key={m.id} className="flex flex-wrap items-center gap-2 text-xs">
               <span className="font-medium text-foreground">{m.full_name}</span>
-              <span className="text-muted-foreground">{m.student_id_number}</span>
+              <span className="text-muted-foreground">
+                {m.student_id_number} · {courseLabel(t, m.course_year)}
+              </span>
               {m.candidacy_status && <Badge>{m.candidacy_status}</Badge>}
               {m.has_active_consent ? (
                 <Badge variant="success">{t("lists.consentActive")}</Badge>
@@ -406,7 +410,7 @@ function LinkPanel({ listId }: { listId: string }) {
           {logs.map((g) => (
             <div key={g.id} className="flex flex-wrap items-center gap-2 text-xs">
               <span className="text-muted-foreground/70">
-                {new Date(g.created_at).toLocaleString()}
+                {fmtDateTime(g.created_at)}
               </span>
               <Badge>{g.action}</Badge>
               {g.outcome && g.outcome !== "ok" ? (
@@ -442,7 +446,7 @@ function LinkRow({
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <code className="rounded bg-card px-1.5 py-0.5">{link.token_prefix}…</code>
       <span className="text-muted-foreground">
-        {t("link.until")} {new Date(link.expires_at).toLocaleDateString()}
+        {t("link.until")} {fmtDate(link.expires_at)}
       </span>
       {link.revoked_at && <Badge>{t("link.revoked")}</Badge>}
       {!link.revoked_at && expired && <Badge>{t("link.expired")}</Badge>}
@@ -568,7 +572,8 @@ function MemberSearch({ list, onAdded }: { list: CandidateList; onAdded: () => v
             <Badge variant="warning">{t("lists.notInRegistry")}</Badge>
           )}
           <span className="text-muted-foreground">
-            {s.student_id_number} · {catalogLabel(s.program, i18n.language)} · GPA {s.current_gpa ?? "—"}
+            {s.student_id_number} · {catalogLabel(s.program, i18n.language)} · {courseLabel(t, s.course_year)} · GPA{" "}
+            {s.current_gpa ?? "—"}
             {s.language_level ? ` · ${s.language_level}` : ""}
           </span>
           {s.verified_skills.length > 0 && <Badge variant="success">{s.verified_skills.join(", ")}</Badge>}

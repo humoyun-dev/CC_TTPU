@@ -37,11 +37,11 @@ async def workbench(officer: Coordinator, db: DB) -> dict:
     (arizalar, kuzatuv, hujjat tekshiruvi, nomzodlar) va "bugun nima
     qilishim kerak?" degan savolga hech biri javob bermasdi.
 
-    Har blok bitta savolga javob beradi va har elementda `keyingi_qadam`
+    Har blok bitta savolga javob beradi va har elementda `qadam` (kod)
     bor — reja qabul mezoni "har nomzod va vakansiyaning keyingi qadami
     aniq" deb talab qiladi.
 
-    `e_tibor` — panelning YAGONA soni: nol bo'lmasa bugun ish bor.
+    `kechikkan` — shu xodimning muddati o'tgan ishlari (butun bo'lim emas).
     """
     return await workbench_service.workbench(db, officer.id)
 

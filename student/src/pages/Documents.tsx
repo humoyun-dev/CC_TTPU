@@ -39,6 +39,7 @@ export function Documents() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
+  const [fileName, setFileName] = useState("");
 
   const upload = async () => {
     const file = fileRef.current?.files?.[0];
@@ -48,6 +49,7 @@ export function Documents() {
     try {
       await api.uploadDocument(type, file);
       if (fileRef.current) fileRef.current.value = "";
+      setFileName("");
       await reload();
       toast.success(t("documents.uploaded"));
     } catch (e) {
@@ -76,13 +78,22 @@ export function Documents() {
               options={TYPES.map((v) => ({ value: v, label: t(`doctype.${v}`) }))}
             />
           </div>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/*,application/pdf"
-            capture="environment"
-            className="block w-full cursor-pointer rounded-md border border-dashed bg-muted/50 p-4 text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:bg-muted file:mr-3 file:rounded-md file:border-0 file:bg-primary file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-primary-foreground"
-          />
+          {/* Brauzerning o'z tugmasi ("Choose File / No file chosen") BRAUZER tilida
+              chiqardi — o'zbekcha sahifada inglizcha. Input yashirin, tugma bizniki. */}
+          <label className="flex w-full cursor-pointer items-center gap-3 rounded-md border border-dashed bg-muted/50 p-4 text-sm text-muted-foreground transition-colors hover:border-primary/50 hover:bg-muted">
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*,application/pdf"
+              capture="environment"
+              className="sr-only"
+              onChange={(e) => setFileName(e.target.files?.[0]?.name ?? "")}
+            />
+            <span className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground">
+              {t("documents.choose")}
+            </span>
+            <span className="truncate">{fileName || t("documents.noFile")}</span>
+          </label>
           {err && (
             <Alert variant="destructive">
               <AlertDescription>{err}</AlertDescription>

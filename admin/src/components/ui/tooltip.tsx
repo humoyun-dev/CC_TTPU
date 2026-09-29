@@ -1,5 +1,6 @@
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import type { ComponentProps } from "react";
+import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 
 /**
@@ -41,10 +42,13 @@ export function TooltipContent({
 
 /** Bitta belgidan iborat izoh — matn yonidagi "?" tugmasi. */
 export function InfoTip({ children }: { children: React.ReactNode }) {
+  const { t } = useTranslation();
   return (
     <Tooltip>
+      {/* Ekran o'quvchi "?" ni emas, tugma vazifasini eshitsin. */}
       <TooltipTrigger
         type="button"
+        aria-label={t("common.moreInfo")}
         className="inline-grid size-4 place-items-center rounded-full border border-border text-[10px] font-semibold text-muted-foreground transition-colors hover:border-primary hover:text-primary"
       >
         ?

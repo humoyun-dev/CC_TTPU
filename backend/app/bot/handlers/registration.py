@@ -2,7 +2,7 @@
 
 Oqim (loyiha egasi, 2026-09-24):
     /start -> til -> «Ro'yxatdan o'tish» -> ism -> familiya -> tug'ilgan sana
-    -> talaba ID (reestr tekshiruvi) -> telefon -> jins -> hudud -> yo'nalish
+    -> talaba ID (reestr tekshiruvi) -> telefon -> jins -> hudud -> yo'nalish -> kurs
     -> ishlaysizmi? -> ... -> ariza yuborildi -> menyu (faqat tasdiqlanganga)
 
 Bot QADAM TARTIBINI BILMAYDI: keyingi savolni server aytadi (`step`), bot
@@ -36,7 +36,7 @@ from aiogram.types import (
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.bot import api_client as api
-from app.bot.texts import MENU, tr
+from app.bot.texts import MENU, clear_prompt, close_buttons, remember_prompt, tr
 from app.core.config import settings
 
 logger = logging.getLogger("ttpu.bot.registration")
@@ -48,12 +48,14 @@ _LANGS = (("UZ", "O'zbekcha"), ("RU", "Русский"), ("EN", "English"))
 
 _TEXT_STEPS = frozenset({
     "first_name", "last_name", "birth_date", "student_id_number", "phone",
-    "company", "position", "suggestion",
+    "company", "position", "other_note", "suggestion",
 })
 _CHOICES = {
     "gender": ("MALE", "FEMALE"),
-    "employment": ("EMPLOYED", "UNEMPLOYED"),
+    "course": ("1", "2", "3", "4", "GRADUATED"),
+    "employment": ("EMPLOYED", "SELF_EMPLOYED", "STUDYING", "UNEMPLOYED", "OTHER"),
 }
+_CHOICE_LABELS = {"gender": "rf.gender.", "course": "rf.course.", "employment": "rf.emp."}
 _YES_NO = frozenset({"wants_help", "share_with_employers", "confirm"})
 _FILE_STEPS = {
     "employment_proof": "EMPLOYMENT_PROOF",
@@ -82,6 +84,7 @@ def _lang(data: dict) -> str:
 @router.message(CommandStart(deep_link=False))
 async def start(msg: Message, state: FSMContext) -> None:
     """Bare `/start`: hisob yo'q -> til; anketa chala -> davom; tugagan -> menyu."""
+    await clear_prompt(msg, state)
     await state.clear()
     try:
         me = await api.get_me(msg.from_user.id)
@@ -93,7 +96,7 @@ async def start(msg: Message, state: FSMContext) -> None:
                 kb.button(text=label, callback_data=f"reg:lang:{code}")
             kb.adjust(3)
             await state.set_state(Reg.language)
-            await msg.answer(tr("reg.welcome", "UZ"), reply_markup=kb.as_markup())
+            await remember_prompt(state, await msg.answer(tr("reg.welcome", "UZ"), reply_markup=kb.as_markup()))
             return
         await msg.answer(tr("common.temporary_error", "UZ"))
         return
@@ -102,7 +105,7 @@ async def start(msg: Message, state: FSMContext) -> None:
     await state.update_data(language=lang)
     if not st["completed"]:
         if st["answers"]:
-            await msg.answer(tr("rf.continue", lang))
+            await msg.answer(tr("rf.continue", lang), reply_markup=_NO_KB)
         await _ask(msg, state, st, lang)
         return
     await _show_home(msg, st, lang)
@@ -124,9 +127,10 @@ async def pick_language(cb: CallbackQuery, state: FSMContext) -> None:
     await state.update_data(language=lang)
     await state.set_state(Reg.start)
     await cb.answer()
+    await close_buttons(cb)
     kb = InlineKeyboardBuilder()
     kb.button(text=tr("rf.register_btn", lang), callback_data="rf:go")
-    await cb.message.answer(tr("rf.start_register", lang), reply_markup=kb.as_markup())
+    await remember_prompt(state, await cb.message.answer(tr("rf.start_register", lang), reply_markup=kb.as_markup()))
 
 
 @router.callback_query(Reg.start, F.data == "rf:go")
@@ -140,7 +144,7 @@ async def begin(cb: CallbackQuery, state: FSMContext) -> None:
     except api.BackendError as exc:
         await cb.message.answer(exc.detail)
         return
-    await cb.message.edit_reply_markup(reply_markup=None)
+    await close_buttons(cb, keep_label=False)
     await _ask(cb.message, state, st, lang)
 
 
@@ -161,21 +165,36 @@ def _skip_kb(step: str, lang: str):
     return kb.as_markup()
 
 
-def _summary(a: dict, lang: str) -> str:
-    """Tasdiq oldidan ariza ko'rinishi — talaba nima yuborayotganini ko'rsin."""
+def _dmy(iso: str | None) -> str:
+    """`2004-03-15` -> `15.03.2004` — talaba sanani shu shaklda kiritgan."""
+    return ".".join(reversed(iso.split("-"))) if iso else ""
+
+
+def _summary(a: dict, lang: str, names: dict[str, str]) -> str:
+    """Tasdiq oldidan ariza ko'rinishi — talaba nima yuborayotganini ko'rsin.
+    `names` — katalog id -> nom (hudud, yo'nalish); anketada faqat id saqlanadi."""
     rows = [
         f"👤 {a.get('first_name', '')} {a.get('last_name', '')}",
-        f"🎂 {a.get('birth_date', '')}",
+        f"🎂 {_dmy(a.get('birth_date'))} · {tr('rf.gender.' + a['gender'], lang) if a.get('gender') else ''}",
         f"🆔 {a.get('student_id_number', '')}",
         f"📱 {a.get('phone', '')}",
     ]
-    if a.get("employment") == "EMPLOYED":
-        rows.append(f"💼 {a.get('company', '')} — {a.get('position', '')}")
+    if a.get("region_id") in names:
+        rows.append(f"📍 {names[a['region_id']]}")
+    course = tr(f"rf.course.{a['course']}", lang) if a.get("course") else ""
+    rows.append(f"🏫 {names.get(a.get('program_id'), '')} · {course}")
+    emp = a.get("employment")
+    rows.append("💼 " + tr(f"rf.emp.{emp}", lang))
+    if emp in ("EMPLOYED", "SELF_EMPLOYED"):
+        rows.append(f"🏢 {a.get('company', '')} — {a.get('position', '')}")
         if a.get("employment_proof"):
             rows.append("📎 " + tr("rf.sum.proof", lang))
     else:
-        rows.append("💼 " + tr("rf.emp.UNEMPLOYED", lang))
-        rows.append("🤝 " + tr("rf.sum.share_yes" if a.get("share_with_employers") else "rf.sum.share_no", lang))
+        if a.get("other_note"):
+            rows.append(f"📝 {a['other_note']}")
+        rows.append("🙋 " + tr("rf.sum.help_yes" if a.get("wants_help") else "rf.sum.help_no", lang))
+        if a.get("wants_help"):
+            rows.append("🤝 " + tr("rf.sum.share_yes" if a.get("share_with_employers") else "rf.sum.share_no", lang))
         if a.get("cv"):
             rows.append("📄 CV")
         if a.get("certificates"):
@@ -188,23 +207,28 @@ def _summary(a: dict, lang: str) -> str:
 async def _ask(target: Message, state: FSMContext, st: dict, lang: str) -> None:
     """Server aytgan `step` ni so'raydi."""
     step = st["step"]
+    await clear_prompt(target, state)   # chatda bir vaqtda BITTA faol savol
     await state.set_state(Reg.flow)
     await state.update_data(step=step, certs=0)
-    text = tr(f"rf.ask.{step}", lang)
+    # O'zi uchun ishlaydiganga ish joyi savollari boshqacha so'raladi
+    # ("faoliyatingiz nomi", "nima bilan shug'ullanasiz").
+    self_emp = st["answers"].get("employment") == "SELF_EMPLOYED" and step in ("company", "position", "employment_proof")
+    text = tr(f"rf.ask.{step}{'.self' if self_emp else ''}", lang)
 
     if step == "phone":
         kb = ReplyKeyboardMarkup(
             keyboard=[[KeyboardButton(text=tr("rf.phone_btn", lang), request_contact=True)]],
             resize_keyboard=True, one_time_keyboard=True,
         )
-        await target.answer(text, reply_markup=kb)
+        sent = await target.answer(text, reply_markup=kb)
     elif step in _CHOICES:
         kb = InlineKeyboardBuilder()
-        prefix = "rf.gender." if step == "gender" else "rf.emp."
         for value in _CHOICES[step]:
-            kb.button(text=tr(prefix + value, lang), callback_data=f"rf:v:{step}:{value}")
-        kb.adjust(2)
-        await target.answer(text, reply_markup=kb.as_markup())
+            kb.button(text=tr(_CHOICE_LABELS[step] + value, lang), callback_data=f"rf:v:{step}:{value}")
+        # Kurs: 1–4 bir qatorda, "Bitirganman" alohida; bandlik — har javob
+        # alohida qatorda (matnlari uzun); jins — ikkitasi yonma-yon.
+        kb.adjust(*{"course": (4, 1), "employment": (1,)}.get(step, (2,)))
+        sent = await target.answer(text, reply_markup=kb.as_markup())
     elif step in ("region_id", "program_id"):
         try:
             options = await (api.regions if step == "region_id" else api.programs)(target.chat.id)
@@ -222,16 +246,23 @@ async def _ask(target: Message, state: FSMContext, st: dict, lang: str) -> None:
         for opt in options:
             kb.button(text=opt["label"][:60], callback_data=f"rf:v:{step}:{opt['id']}")
         kb.adjust(1)
-        await target.answer(text, reply_markup=kb.as_markup())
+        sent = await target.answer(text, reply_markup=kb.as_markup())
     elif step == "confirm":
-        body = tr("rf.ask.confirm", lang, summary=_summary(st["answers"], lang))
-        await target.answer(body, reply_markup=_yes_no_kb(step, lang))
+        names: dict[str, str] = {}
+        for fetch in (api.regions, api.programs):
+            try:
+                names |= {o["id"]: o["label"] for o in await fetch(target.chat.id)}
+            except api.BackendError:
+                pass   # nomsiz ko'rinish ham tasdiqlashga yaraydi
+        body = tr("rf.ask.confirm", lang, summary=_summary(st["answers"], lang, names))
+        sent = await target.answer(body, reply_markup=_yes_no_kb(step, lang))
     elif step in _YES_NO:
-        await target.answer(text, reply_markup=_yes_no_kb(step, lang))
+        sent = await target.answer(text, reply_markup=_yes_no_kb(step, lang))
     elif step in _SKIPPABLE:
-        await target.answer(text, reply_markup=_skip_kb(step, lang))
+        sent = await target.answer(text, reply_markup=_skip_kb(step, lang))
     else:
-        await target.answer(text, reply_markup=_NO_KB)
+        sent = await target.answer(text, reply_markup=_NO_KB)
+    await remember_prompt(state, sent)
 
 
 async def _save(target: Message, state: FSMContext, step: str, value, lang: str) -> None:
@@ -248,6 +279,10 @@ async def _save(target: Message, state: FSMContext, step: str, value, lang: str)
             except api.BackendError:
                 pass
         return
+    if step == "phone":
+        # Raqam QO'LDA yozilsa «📱 Raqamni yuborish» klaviaturasi o'z-o'zidan
+        # yopilmaydi va keyingi savollar ustida osilib turardi (jonli sinov).
+        await target.answer(f"📱 {st['answers'].get('phone', '')} ✅", reply_markup=_NO_KB)
     if step == "student_id_number" and st.get("registry") in _REGISTRY_NOTES:
         await target.answer(tr(f"rf.registry.{st['registry']}", lang))
     if st["completed"]:
@@ -292,6 +327,7 @@ async def take_text(msg: Message, state: FSMContext) -> None:
         key = "rf.need_file" if step in _FILE_STEPS else "rf.use_buttons"
         await msg.answer(tr(key, lang))
         return
+    await clear_prompt(msg, state)
     await _save(msg, state, step, (msg.text or "").strip(), lang)
 
 
@@ -317,8 +353,11 @@ async def take_file(msg: Message, state: FSMContext, bot: Bot) -> None:
         # Bir nechta sertifikat — qadam «Tayyor» bosilguncha davom etadi.
         n = (await state.get_data()).get("certs", 0) + 1
         await state.update_data(certs=n)
-        await msg.answer(tr("rf.cert_received", lang, n=n), reply_markup=_skip_kb(step, lang))
+        await clear_prompt(msg, state)   # oldingi «Tayyor» qolib ketmasin
+        sent = await msg.answer(tr("rf.cert_received", lang, n=n), reply_markup=_skip_kb(step, lang))
+        await remember_prompt(state, sent)
         return
+    await clear_prompt(msg, state)
     await msg.answer(tr("rf.file_received", lang))
     await _save(msg, state, step, "uploaded", lang)
 
@@ -330,9 +369,11 @@ async def _callback_step(cb: CallbackQuery, state: FSMContext) -> tuple[str | No
     parts = cb.data.split(":", 3)
     if len(parts) < 3 or parts[2] != step:
         await cb.answer(tr("rf.stale_button", lang), show_alert=True)
+        await close_buttons(cb, keep_label=False)   # eskirgan tugma ham qolmasin
         return None, lang, parts
     await cb.answer()
-    await cb.message.edit_reply_markup(reply_markup=None)
+    await close_buttons(cb)   # tanlangan javob savol ostida qoladi
+    await state.update_data(prompt_id=None)
     return step, lang, parts
 
 

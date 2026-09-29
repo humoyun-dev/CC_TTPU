@@ -208,6 +208,7 @@ class CandidateRow(BaseModel):
     program: CatalogRef | None = None
     current_gpa: float | None = None
     graduation_year: int | None = None
+    course_year: int | None = None      # hisoblangan (0023): 1..4, 5 = bitirgan
     language_level: CEFRLevel | None = None
     verified_skills: list[str] = []
     match_score: float | None = None
@@ -293,6 +294,11 @@ class StudentSearchRow(BaseModel):
     language_level: CEFRLevel | None = None
     verified_skills: list[str] = []
     unverified_skills: list[str] = []
+    # Admin «Talabalar» bo'limi uchun (0022).
+    phone_number: str | None = None
+    region: CatalogRef | None = None
+    employment_status: str | None = None
+    created_at: datetime | None = None
     # Universitet ro'yxatida topildimi (0016). Xodim uchun MUHIM: korxonaga
     # taqdim etiladigan ro'yxatga tasdiqlanmagan talabani qo'shish oldidan
     # buni ko'rishi kerak.

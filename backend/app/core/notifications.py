@@ -9,11 +9,12 @@ from __future__ import annotations
 import logging
 
 import httpx
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.delivery import SendResult, clip
-from app.core.i18n import t
-from app.models.enums import DocStatus, DocType, UserLanguage
+from app.models.document import StudentDocument
+from app.models.enums import DocStatus, NotificationChannel
 from app.models.user import User
 
 logger = logging.getLogger("ttpu.notify")
@@ -82,24 +83,33 @@ async def send_message(
     return SendResult.sent(message_id)
 
 
-def _doc_label(doc_type: DocType, lang: UserLanguage) -> str:
-    return t(f"doctype.{doc_type.value}", lang)
+_RESULT_KEYS = {
+    DocStatus.AI_VERIFIED: "notify.doc_verified",
+    DocStatus.NEEDS_REVIEW: "notify.doc_review",
+    DocStatus.REJECTED: "notify.doc_rejected",
+}
 
 
-async def notify_document_result(
-    user: User, doc_type: DocType, status: DocStatus, reason: str | None = None
-) -> None:
-    """Verifikatsiya natijasini talabaga yuboradi (agar Telegram bog'langan bo'lsa)."""
-    if not user.telegram_id:
-        return
-    lang = user.language
-    label = _doc_label(doc_type, lang)
-    key = {
-        DocStatus.AI_VERIFIED: "notify.doc_verified",
-        DocStatus.NEEDS_REVIEW: "notify.doc_review",
-        DocStatus.REJECTED: "notify.doc_rejected",
-    }.get(status)
+async def notify_document_result(db: AsyncSession, user: User, doc: StudentDocument) -> None:
+    """Tekshiruv natijasini talabaga NAVBATGA qo'yadi — hujjat bilan BIR tranzaksiyada.
+
+    Ilgari to'g'ridan-to'g'ri Telegramga yuborilardi: Telegram o'sha payt javob
+    bermasa xabar YO'QOLARDI (qayta urinish yo'q) va saytdagi «Bildirishnomalar»da
+    umuman ko'rinmasdi (jonli sinov, 2026-09-26). Navbat ikkalasini hal qiladi.
+    """
+    from app.services import outbox_service  # lokal: core -> services aylanmasin
+
+    key = _RESULT_KEYS.get(doc.status)
     if key is None:
         return
-    text = t(key, lang, doc_type=label, reason=reason or "—")
-    await send_message(user.telegram_id, text)
+    await outbox_service.enqueue(
+        db,
+        channel=NotificationChannel.TELEGRAM if user.telegram_id else NotificationChannel.EMAIL,
+        recipient_user_id=user.id,
+        template_key=key,
+        # Bitta hujjat, bitta natija -> bitta xabar (worker qayta urinsa ham).
+        dedup_key=f"document:{doc.id}:{doc.status.value}",
+        # Hujjat turi tarjima KALITI bilan — talaba o'z tilida ko'radi.
+        payload={"doc_type": f"@doctype.{doc.doc_type.value}", "reason": doc.review_notes or "—"},
+        language=user.language,
+    )

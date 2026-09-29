@@ -280,30 +280,36 @@ async def remind_upcoming(db: AsyncSession, now: datetime, *, limit: int = 20) -
 
 async def workbench_feedback(db: AsyncSession, officer_id, limit: int) -> dict:
     """Ko'rilmagan korxona fikrlari — mas'ul xodimniki."""
+    from app.services.workbench_service import count_all
+
     responsible = func.coalesce(Job.owner_id, Job.created_by)
+    base = (
+        select(EmployerFeedback, Application, Job)
+        .join(Application, Application.id == EmployerFeedback.application_id)
+        .join(Job, Job.id == Application.job_id)
+        .where(EmployerFeedback.handled_at.is_(None), responsible == officer_id)
+    )
     rows = (
         await db.execute(
-            select(EmployerFeedback, Application, Job)
-            .join(Application, Application.id == EmployerFeedback.application_id)
-            .join(Job, Job.id == Application.job_id)
-            .options(selectinload(Application.student))
-            .where(EmployerFeedback.handled_at.is_(None), responsible == officer_id)
+            base.options(selectinload(Application.student))
             .order_by(EmployerFeedback.created_at.asc())
             .limit(limit)
         )
     ).all()
     return {
-        "jami": len(rows),
+        # To'liq son — ro'yxat `limit` bilan kesiladi, son esa kesilmaydi.
+        "jami": await count_all(db, base.with_only_columns(EmployerFeedback.id)),
         "elementlar": [
             {
                 "id": str(fb.id),
                 "nomzodlik_id": str(app.id),
+                "talaba_id": str(app.student_id),
                 "talaba": f"{app.student.first_name} {app.student.last_name}",
                 "vakansiya": job.title,
                 "korxona": job.company_name,
                 "qaror": fb.decision,
                 "izoh": fb.comment,
-                "keyingi_qadam": "korxona fikrini ko'rib chiqing va natijani qayd eting",
+                "qadam": "HANDLE_FEEDBACK",
             }
             for fb, app, job in rows
         ],
@@ -312,29 +318,37 @@ async def workbench_feedback(db: AsyncSession, officer_id, limit: int) -> dict:
 
 async def workbench_interviews(db: AsyncSession, officer_id, now: datetime, limit: int) -> dict:
     """Kelgusi 7 kundagi suhbatlar — mas'ul xodimniki."""
+    from app.services.workbench_service import count_all
+
     responsible = func.coalesce(Job.owner_id, Job.created_by)
+    base = (
+        select(Interview, Application, Job)
+        .join(Application, Application.id == Interview.application_id)
+        .join(Job, Job.id == Application.job_id)
+        .where(
+            Interview.status == "SCHEDULED",
+            Interview.scheduled_at >= now - timedelta(hours=12),
+            Interview.scheduled_at <= now + timedelta(days=7),
+            responsible == officer_id,
+        )
+    )
     rows = (
         await db.execute(
-            select(Interview, Application, Job)
-            .join(Application, Application.id == Interview.application_id)
-            .join(Job, Job.id == Application.job_id)
-            .options(selectinload(Application.student))
-            .where(
-                Interview.status == "SCHEDULED",
-                Interview.scheduled_at >= now - timedelta(hours=12),
-                Interview.scheduled_at <= now + timedelta(days=7),
-                responsible == officer_id,
-            )
+            base.options(selectinload(Application.student))
             .order_by(Interview.scheduled_at.asc())
             .limit(limit)
         )
     ).all()
+    ids = base.with_only_columns(Interview.id)
     return {
-        "jami": len(rows),
+        "jami": await count_all(db, ids),
+        # Natijasi yozilmagan O'TGAN suhbatlar — ish joyi sonida ular "ish".
+        "kechikkan": await count_all(db, ids.where(Interview.scheduled_at < now)),
         "elementlar": [
             {
                 "id": str(iv.id),
                 "nomzodlik_id": str(app.id),
+                "talaba_id": str(app.student_id),
                 "talaba": f"{app.student.first_name} {app.student.last_name}",
                 "vakansiya": job.title,
                 "korxona": job.company_name,
@@ -342,10 +356,7 @@ async def workbench_interviews(db: AsyncSession, officer_id, now: datetime, limi
                 # O'tib ketgan, lekin natijasi yozilmagan suhbat — koordinator
                 # uni "bo'ldi" yoki "kelmadi" deb yopishi kerak.
                 "kechikkan": iv.scheduled_at < now,
-                "keyingi_qadam": (
-                    "suhbat natijasini qayd eting" if iv.scheduled_at < now
-                    else "suhbatga tayyorlang"
-                ),
+                "qadam": "RECORD_INTERVIEW" if iv.scheduled_at < now else "PREPARE_INTERVIEW",
             }
             for iv, app, job in rows
         ],

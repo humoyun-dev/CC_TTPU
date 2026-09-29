@@ -407,10 +407,10 @@ async def test_workbench_shows_todays_work_with_next_step() -> None:
         assert mine["jami"] >= 1, "biriktirilgan ariza ko'rinmadi"
         assert mine["kechikkan"] >= 1, "muddati o'tgani belgilanmadi"
         first = mine["elementlar"][0]
-        assert first["keyingi_qadam"], "keyingi qadam yo'q"
+        assert first["qadam"], "keyingi qadam yo'q"
         assert first["kechikkan"] is True
-        # Panelning yagona soni ish borligini ko'rsatadi.
-        assert wb["e_tibor"] >= 1
+        # Muddati o'tgan ish panelning umumiy sonida ham bor.
+        assert wb["kechikkan"] >= 1
 
         # Barcha bloklar mavjud — nol bo'lsa ham KO'RSATILADI (blok
         # yashirilsa koordinator uni tekshirdimmi yo'qmi bilmay qolardi).
@@ -607,7 +607,7 @@ async def test_bulk_reports_each_item_separately() -> None:
 
         assert res["bajarildi"] == [str(rid)]
         assert len(res["bajarilmadi"]) == 1
-        assert res["bajarilmadi"][0]["sabab"] == "topilmadi"
+        assert res["bajarilmadi"][0]["sabab"] == "NOT_FOUND"
 
         async with AsyncSessionLocal() as db:
             from app.models.placement import EmploymentRequest

@@ -300,9 +300,8 @@ async def run_verification(document_id: str) -> dict:
         _apply_side_effects(
             student, out, document_id=doc.id, amap=await skill_catalog.alias_map(db)
         )
+        await notifications.notify_document_result(db, user, doc)   # navbat, shu tranzaksiyada
         await db.commit()
-
-        await notifications.notify_document_result(user, doc.doc_type, out.status, out.reason)
         return {
             "document_id": document_id,
             "status": out.status.value,

@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select";
 import { DocChecks } from "@/components/DocChecks";
+import { fmtDateTime } from "@/lib/utils";
 
 /* UNKNOWN — neytral rang, QIZIL EMAS: ma'lumot yo'qligi "mos emas" degani
    emas (reja 3-bosqich). Qizil faqat ma'lum qiymat past bo'lsa. */
@@ -278,7 +279,7 @@ export function ExplanationPanel({
           {history.length === 0 && <p className="text-muted-foreground">{t("match.historyEmpty")}</p>}
           {history.map((h, i) => (
             <div key={i} className="flex flex-wrap gap-2 py-1">
-              <span className="text-muted-foreground">{new Date(h.at).toLocaleString()}</span>
+              <span className="text-muted-foreground">{fmtDateTime(h.at)}</span>
               <span className="font-medium">
                 {h.kind === "status"
                   ? `${h.old_status ? t(`candidacy.${h.old_status}`) : "—"} → ${t(`candidacy.${h.status}`)}`

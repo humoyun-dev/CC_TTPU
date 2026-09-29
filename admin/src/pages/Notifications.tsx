@@ -9,6 +9,7 @@ import { Empty } from "@/components/ui/empty";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/sonner";
 import { BellOff, CheckCheck } from "lucide-react";
+import { fmtDateTime } from "@/lib/utils";
 
 /**
  * Ilova ichidagi bildirishnomalar (reja §9).
@@ -65,7 +66,7 @@ export function Notifications() {
                   <p className="flex-1 text-sm">{n.text}</p>
                 </div>
                 <div className="text-xs text-muted-foreground">
-                  {new Date(n.created_at).toLocaleString()}
+                  {fmtDateTime(n.created_at)}
                   {/* Yetkazilmagan bo'lsa SABABI aytiladi: talaba botni
                       bog'lashi kerakligini shu yerdan tushunadi. */}
                   {/* FAQAT Telegram uchun. `PLATFORM` qatori ham `SKIPPED`

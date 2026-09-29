@@ -363,6 +363,40 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ step, value }),
     }),
+  studentProfile: (studentId: string) => req<StaffStudentProfile>(`/admin/students/${studentId}`),
+  // Tanlangan talabalar ustida amallar (0022)
+  bulkVerifyStudents: (ids: string[]) =>
+    req<{ verified: number; already: number }>("/admin/students/bulk-verify", {
+      method: "POST",
+      body: JSON.stringify({ student_ids: ids }),
+    }),
+  messageStudents: (ids: string[], text: string) =>
+    req<{ queued: number; no_telegram: string[] }>("/admin/students/message", {
+      method: "POST",
+      body: JSON.stringify({ student_ids: ids, text }),
+    }),
+  /** CSV — `downloadReportCsv` bilan bir xil naqsh (token sarlavhada, oddiy havola 403 olardi). */
+  exportStudentsCsv: async (ids: string[]) => {
+    const headers = new Headers({ "Content-Type": "application/json" });
+    const tk = token.get();
+    if (tk) headers.set("Authorization", `Bearer ${tk}`);
+    const res = await fetch(`${BASE}/admin/students/export.csv`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ student_ids: ids }),
+    });
+    if (!res.ok) {
+      const ct = res.headers.get("content-type") ?? "";
+      const d = ct.includes("json") ? (await res.json()).detail : await res.text();
+      throw new ApiError(res.status, detailToText(d));
+    }
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "ttpu_talabalar.csv";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  },
   registryVerify: (studentId: string) =>
     req<{ student_id: string; registry_verified: boolean }>(
       `/admin/students/${studentId}/registry-verify`,
@@ -570,6 +604,7 @@ export type ListMember = {
   student_id: string;
   full_name: string;
   student_id_number: string;
+  course_year?: number | null;
   candidacy_id: string | null;
   candidacy_status: string | null;
   /** Rozilik HOZIR kuchdami — nomzodlik holatidan MUSTAQIL hisoblanadi. */
@@ -623,6 +658,74 @@ export type StudentRow = {
   unverified_skills: string[];
   /** Universitet ro'yxatida topildimi (0016). Korxonaga taqdim etishdan oldin. */
   registry_verified: boolean;
+  // «Talabalar» bo'limi (0022)
+  phone_number?: string | null;
+  region?: CatalogRef | null;
+  employment_status?: string | null;
+  created_at?: string | null;
+};
+export type StaffStudentProfile = {
+  id: string;
+  user_id: string;
+  first_name: string;
+  last_name: string;
+  student_id_number: string;
+  birth_date: string | null;
+  gender: string | null;
+  phone_number: string | null;
+  email: string | null;
+  telegram_linked: boolean;
+  login: string | null;
+  language: string;
+  program: CatalogRef | null;
+  region: CatalogRef | null;
+  course_year: number | null;
+  /** 1-kursni boshlagan o'quv yili (0023) — kurs har 1-sentabrda o'zi oshadi. */
+  cohort_year: number | null;
+  graduation_year: number | null;
+  current_gpa: number | null;
+  language_level: string | null;
+  data_source: string;
+  share_with_employers: boolean | null;
+  created_at: string;
+  registry: {
+    verified: boolean;
+    verified_at: string | null;
+    verified_by: string | null;
+    check: string | null;
+    entries: { full_name: string; birth_date: string | null; group_name: string | null; course_year: number | null; program_hint: string | null }[];
+  };
+  registration: {
+    step: string | null;
+    completed_at: string | null;
+    suggestion: string | null;
+    /** Botdagi har javob (kalit bor = javob berilgan, `null` = o'tkazib yuborilgan). */
+    answers: Record<string, unknown>;
+  } | null;
+  surveys: {
+    id: string;
+    status: string;
+    company_name: string | null;
+    position: string | null;
+    source: string;
+    answers: Record<string, unknown>;
+    created_at: string;
+  }[];
+  requests: { id: string; type: string; status: string; submitted_at: string | null; staff_reply: string | null; source: string | null }[];
+  documents: {
+    id: string;
+    doc_type: string;
+    status: string;
+    is_shareable: boolean;
+    download_url: string | null;
+    created_at: string;
+    checks: Record<string, boolean>;
+    summary: Record<string, string>;
+    review_notes: string | null;
+  }[];
+  applications: { id: string; job_id: string; job_title: string; company_name: string; candidacy_status: string; match_score: number | null; created_at: string }[];
+  skills: { name: string; verified: boolean; source: string | null }[];
+  languages: { code: string; level: string; verified: boolean }[];
 };
 /**
  * Hisobot javobi. `date_field` va `denominator` MAJBURIY tushuntirish
@@ -912,7 +1015,10 @@ export type BulkResult = {
 };
 export type WorkbenchItem = {
   id: string;
-  keyingi_qadam: string;
+  // Keyingi qadam KODI — matn `workbench.step_<KOD>` tarjimasidan olinadi.
+  qadam?: string;
+  // Korxona qadamida: xodim o'zi yozgan erkin matn (tarjima qilinmaydi).
+  keyingi_qadam?: string;
   talaba?: string | null;
   tur?: string;
   holat?: string;
@@ -926,21 +1032,24 @@ export type WorkbenchItem = {
   nomzodlik_id?: string;
   qaror?: string;
   izoh?: string | null;
+  hujjat_turi?: string;
+  talaba_id?: string;
 };
 export type Workbench = {
   vaqt: string;
   arizalarim: { jami: number; kechikkan: number; elementlar: WorkbenchItem[] };
-  egasiz_navbat: { jami: number; keyingi_qadam: string };
+  // Son TO'LIQ, ro'yxat esa navbat boshidagi 10 ta — ikkalasi bitta shartdan.
+  egasiz_navbat: { jami: number; elementlar: WorkbenchItem[] };
   kuzatuv: { jami: number; menikilar: number; elementlar: WorkbenchItem[] };
-  hujjatlar: { jami: number; keyingi_qadam: string };
+  hujjatlar: { jami: number; elementlar: WorkbenchItem[] };
   korxona_javobi_kutilmoqda: { kunlar: number; jami: number; elementlar: WorkbenchItem[] };
   // Korxona bilan kelishilgan, muddati kelgan qadamlar (migratsiya 0018).
   korxona_qadamlari: { jami: number; kechikkan: number; elementlar: WorkbenchItem[] };
   // 4-bosqich: ko'rilmagan korxona fikri va yaqin suhbatlar.
   korxona_fikri: { jami: number; elementlar: WorkbenchItem[] };
-  suhbatlar: { jami: number; elementlar: WorkbenchItem[] };
-  // Panelning YAGONA soni: nol bo'lmasa bugun ish bor.
-  e_tibor: number;
+  suhbatlar: { jami: number; kechikkan: number; elementlar: WorkbenchItem[] };
+  // Shu xodimning muddati o'tgan ishlari (butun bo'lim emas).
+  kechikkan: number;
 };
 export type StaffRequest = {
   id: string;
@@ -1007,6 +1116,8 @@ export type Candidate = {
   program?: CatalogRef | null;
   current_gpa: number | null;
   graduation_year: number | null;
+  /** Hisoblangan (0023): 1..4, 5 = bitirgan. */
+  course_year?: number | null;
   language_level: string | null;
   verified_skills: string[];
   match_score: number | null;

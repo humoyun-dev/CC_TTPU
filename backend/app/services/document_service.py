@@ -196,6 +196,15 @@ async def for_staff_view(db: AsyncSession, student_id: uuid.UUID) -> list[dict]:
                 "is_shareable": d.is_shareable,
                 "download_url": url,
                 "created_at": d.created_at,
+                # Admin profili (0022): to'rt holat va AI o'qigan asosiy qiymatlar.
+                "checks": d.checks,
+                "summary": {
+                    k: (d.ai_extracted_data or {}).get(k)
+                    for k in ("certificate_type", "score_or_grade", "cefr_level",
+                              "language_code", "organization", "position", "extracted_name")
+                    if (d.ai_extracted_data or {}).get(k)
+                },
+                "review_notes": d.review_notes,
             }
         )
     return out
@@ -237,13 +246,11 @@ async def apply_review(
         db, action="document.review", actor=officer, target_type="document",
         target_id=document_id, meta={"status": payload.status.value}, ip=ip,
     )
-    # #17: AVVAL commit (hujjat + audit bir tranzaksiyada), KEYIN bildirishnoma
-    # (run_verification kabi). get_db keyin qayta commit qiladi (no-op).
+    # Hujjat + audit + bildirishnoma navbati BIR tranzaksiyada: saqlanmasa
+    # xabar ham ketmaydi, saqlansa — navbatdan yetkaziladi (qayta urinish bilan).
+    await notifications.notify_document_result(db, doc.student.user, doc)
     await db.commit()
     await db.refresh(doc)
-    await notifications.notify_document_result(
-        doc.student.user, doc.doc_type, doc.status, doc.review_notes
-    )
     return doc
 
 

@@ -12,7 +12,8 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,6 +39,7 @@ from app.models.user import User
 from app.schemas.assessment import AssessmentIn, DecisionEventOut, ExplanationOut
 from app.schemas.audit import AuditRow
 from app.schemas.registration import AnswerIn, OpenRegistrationRow, RegistrationState
+from app.schemas.student_admin import StaffStudentProfile
 from app.schemas.hiring import FeedbackOut, InterviewIn, InterviewOut, InterviewUpdate
 from app.schemas.document import DocumentOut, DocumentReviewIn, ReviewQueueRow, SourceVerifyIn
 from app.schemas.followup import FollowUpOut, ResolveIn, StaffTaskOut
@@ -95,6 +97,7 @@ TaskAssigner = Annotated[User, Depends(require_perm(Perm.STAFF_TASK_ASSIGN))]
 AuditReader = Annotated[User, Depends(require_perm(Perm.AUDIT_READ))]
 OutcomeRecorder = Annotated[User, Depends(require_perm(Perm.CANDIDACY_OUTCOME))]
 ProfileVerifier = Annotated[User, Depends(require_perm(Perm.PROFILE_VERIFY))]
+StudentMessenger = Annotated[User, Depends(require_perm(Perm.STUDENT_MESSAGE))]
 DB = Annotated[AsyncSession, Depends(get_db)]
 
 
@@ -448,6 +451,8 @@ async def search_students(
     registry_verified: Annotated[
         bool | None, Query(description="universitet ro'yxatida tasdiqlanganmi")
     ] = None,
+    region_id: Annotated[uuid.UUID | None, Query()] = None,
+    newest_first: Annotated[bool, Query(description="Talabalar bo'limi: yangilari tepada")] = False,
 ) -> list[StudentSearchRow]:
     """Talaba qidiruvi — nomzodlar ro'yxatini yig'ish uchun (reja §8).
 
@@ -469,9 +474,12 @@ async def search_students(
         skill=skill,
         verified_skills_only=verified_skills_only,
         registry_verified=registry_verified,
+        region_id=region_id,
+        newest_first=newest_first,
         limit=pg.limit,
         offset=pg.offset,
     )
+    statuses = await student_service.latest_statuses(db, [s.id for s in rows])
     return [
         StudentSearchRow(
             student_id=s.id,
@@ -485,9 +493,19 @@ async def search_students(
             verified_skills=[k.skill_name for k in s.skills if k.is_verified],
             unverified_skills=[k.skill_name for k in s.skills if not k.is_verified],
             registry_verified=s.registry_matched_at is not None,
+            phone_number=s.phone_number,
+            region=s.region,
+            employment_status=statuses.get(s.id),
+            created_at=s.created_at,
         )
         for s in rows
     ]
+
+
+@router.get("/students/{student_id}", response_model=StaffStudentProfile)
+async def student_profile(student_id: uuid.UUID, officer: CandidateReader, db: DB) -> dict:
+    """Talabaning to'liq profili — admin «Talabalar» bo'limi (0022)."""
+    return await student_service.staff_profile(db, student_id)
 
 
 @router.post("/students/{student_id}/registry-verify")
@@ -502,6 +520,54 @@ async def registry_verify_student(student_id: uuid.UUID, officer: ProfileVerifie
         raise HTTPException(status_code=404, detail="Talaba topilmadi")
     await registration_service.staff_verify(db, student, actor=officer)
     return {"student_id": str(student.id), "registry_verified": True}
+
+
+class StudentIdsIn(BaseModel):
+    student_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+
+
+class StudentMessageIn(StudentIdsIn):
+    text: str = Field(min_length=1, max_length=1000)
+
+
+@router.post("/students/bulk-verify")
+async def bulk_verify_students(payload: StudentIdsIn, officer: ProfileVerifier, db: DB) -> dict:
+    """Tanlangan talabalarni universitet ro'yxati bo'yicha QO'LDA tasdiqlash."""
+    done = already = 0
+    for student in (await db.execute(select(Student).where(Student.id.in_(payload.student_ids)))).scalars():
+        if student.registry_matched_at is not None:
+            already += 1
+            continue
+        await registration_service.staff_verify(db, student, actor=officer)
+        done += 1
+    return {"verified": done, "already": already}
+
+
+@router.post("/students/message")
+async def message_students(payload: StudentMessageIn, officer: StudentMessenger, db: DB) -> dict:
+    """Tanlangan talabalarga botda xabar. Telegramsizlar ro'yxat bilan qaytadi."""
+    return await student_service.message_students(
+        db, payload.student_ids, payload.text.strip(), actor=officer
+    )
+
+
+@router.post(
+    "/students/export.csv",
+    responses={200: {"content": {"text/csv": {}}, "description": "CSV (UTF-8 BOM)"}},
+)
+async def export_students(payload: StudentIdsIn, officer: CandidateReader, db: DB) -> Response:
+    """Tanlangan talabalar — CSV (Excel ochadi). Kim yuklab olgani auditda."""
+    from app.api.v1.endpoints.reports import _csv_bytes
+
+    rows = await student_service.export_rows(db, payload.student_ids, actor=officer)
+    body = _csv_bytes(
+        [("eksport", datetime.now(UTC).date().isoformat()), ("soni", str(len(rows)))],
+        student_service.EXPORT_COLUMNS, rows,
+    )
+    return Response(
+        content=body, media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="ttpu_talabalar.csv"'},
+    )
 
 
 @router.get("/registrations", response_model=list[OpenRegistrationRow])

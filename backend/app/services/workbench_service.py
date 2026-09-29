@@ -16,8 +16,12 @@ Bu yerdagi har blok bitta savolga javob beradi:
     7. Korxonadan qaysi nomzod bo'yicha FIKR keldi (4-bosqich)?
     8. Yaqin kunlarda qaysi suhbatlar bor, qaysi birining natijasi yozilmagan?
 
-Har element uchun `keyingi_qadam` maydoni bor — reja qabul mezoni
-"har nomzod va vakansiyaning keyingi qadami aniq" deb talab qiladi.
+Har element uchun `qadam` maydoni bor — reja qabul mezoni "har nomzod va
+vakansiyaning keyingi qadami aniq" deb talab qiladi. `qadam` — KOD
+(`CLAIM`, `ASK_EMPLOYER`, ...), matnni admin ilovasi uch tilda chizadi:
+ilgari bu yerda o'zbekcha jumla edi va rus/ingliz tilidagi xodim ham
+o'zbekcha buyruqni ko'rardi. Korxona qadamlarida esa `keyingi_qadam` —
+xodimning o'zi yozgan erkin matn, u tarjima qilinmaydi.
 Ro'yxatlar QISQA (eng kechikkan N ta): bu ish joyi, arxiv emas.
 """
 from __future__ import annotations
@@ -61,130 +65,169 @@ _EMPLOYER_SILENCE_DAYS = 7
 _TZ = ZoneInfo("Asia/Tashkent")
 
 
-def _overdue(now: datetime):
-    return (EmploymentRequest.due_at.is_not(None)) & (EmploymentRequest.due_at < now)
+async def count_all(db: AsyncSession, q: Select) -> int:
+    """Ro'yxat so'rovining TO'LIQ soni — `LIMIT` siz.
+
+    Ilgari bir necha blokda `jami = len(rows)` edi: ro'yxat `_LIMIT` bilan
+    kesilgani uchun son ham 10 da to'xtardi va 45 ta ish "10 ta" bo'lib
+    ko'rinardi. Son va ro'yxat endi BITTA shartdan olinadi, lekin son kesilmaydi.
+    """
+    return (
+        await db.execute(select(func.count()).select_from(q.order_by(None).subquery()))
+    ).scalar_one()
+
+
+def _name(student: Student | None) -> str | None:
+    return f"{student.first_name} {student.last_name}" if student else None
+
+
+_OPEN_REQUEST = EmploymentRequest.status.notin_([RequestStatus.CLOSED, RequestStatus.DRAFT])
+
+
+def _request_item(r: EmploymentRequest, now: datetime, step: str) -> dict:
+    return {
+        "id": str(r.id),
+        "talaba_id": str(r.student_id),
+        "talaba": _name(r.student),
+        "tur": r.type.value,
+        "holat": r.status.value,
+        "muddat": r.due_at.isoformat() if r.due_at else None,
+        "kechikkan": bool(r.due_at and r.due_at < now),
+        "qadam": step,
+    }
 
 
 async def _my_requests(db: AsyncSession, officer_id: uuid.UUID, now: datetime) -> dict:
     """Menga biriktirilgan OCHIQ arizalar — eng kechikkanlari birinchi."""
-    q: Select = (
-        select(EmploymentRequest)
-        .options(selectinload(EmploymentRequest.student).selectinload(Student.program))
-        .where(
-            EmploymentRequest.assigned_to == officer_id,
-            EmploymentRequest.status.notin_(
-                [RequestStatus.CLOSED, RequestStatus.DRAFT]
-            ),
-        )
-        # Muddati borlar OLDIN, eng erta muddat tepada. Muddatsizlari
-        # oxirida — ular ham ko'rinadi, lekin shoshilinch emas.
-        .order_by(EmploymentRequest.due_at.asc().nulls_last())
-        .limit(_LIMIT)
+    base: Select = select(EmploymentRequest).where(
+        EmploymentRequest.assigned_to == officer_id, _OPEN_REQUEST
     )
-    rows = list((await db.execute(q)).scalars())
-    total = (
-        await db.execute(
-            select(func.count())
-            .select_from(EmploymentRequest)
-            .where(
-                EmploymentRequest.assigned_to == officer_id,
-                EmploymentRequest.status.notin_(
-                    [RequestStatus.CLOSED, RequestStatus.DRAFT]
-                ),
+    rows = list(
+        (
+            await db.execute(
+                base.options(selectinload(EmploymentRequest.student))
+                # Muddati borlar OLDIN, eng erta muddat tepada. Muddatsizlari
+                # oxirida — ular ham ko'rinadi, lekin shoshilinch emas.
+                .order_by(EmploymentRequest.due_at.asc().nulls_last())
+                .limit(_LIMIT)
             )
-        )
-    ).scalar_one()
+        ).scalars()
+    )
+    overdue = (EmploymentRequest.due_at.is_not(None)) & (EmploymentRequest.due_at < now)
     return {
-        "jami": total,
-        "kechikkan": sum(1 for r in rows if r.due_at is not None and r.due_at < now),
+        "jami": await count_all(db, base),
+        # Kechikkanlar BUTUN to'plamdan sanaladi, ko'rsatilgan 10 tadan emas.
+        "kechikkan": await count_all(db, base.where(overdue)),
         "elementlar": [
-            {
-                "id": str(r.id),
-                "talaba": (
-                    f"{r.student.first_name} {r.student.last_name}" if r.student else None
-                ),
-                "tur": r.type.value,
-                "holat": r.status.value,
-                "muddat": r.due_at.isoformat() if r.due_at else None,
-                "kechikkan": bool(r.due_at and r.due_at < now),
-                # Holat -> xodim nima qilishi kerak. Talabaga emas,
-                # KOORDINATORGA yo'naltirilgan matn.
-                "keyingi_qadam": {
-                    RequestStatus.SUBMITTED: "ko'rib chiqishni boshlang",
-                    RequestStatus.IN_REVIEW: "javob yozing yoki navbatga oling",
-                    RequestStatus.NEEDS_INFO: "talaba javobini kuting",
-                    RequestStatus.ELIGIBLE_POOL: "mos vakansiya toping",
-                }.get(r.status, "ko'rib chiqing"),
-            }
+            _request_item(
+                r,
+                now,
+                # Holat -> xodim nima qilishi kerak (talabaga emas,
+                # KOORDINATORGA yo'naltirilgan qadam).
+                {
+                    RequestStatus.SUBMITTED: "START_REVIEW",
+                    RequestStatus.IN_REVIEW: "REPLY_OR_POOL",
+                    RequestStatus.NEEDS_INFO: "AWAIT_STUDENT",
+                    RequestStatus.ELIGIBLE_POOL: "FIND_VACANCY",
+                }.get(r.status, "REVIEW"),
+            )
             for r in rows
         ],
     }
 
 
-async def _unassigned(db: AsyncSession) -> dict:
-    """Egasiz navbat — hech kim olmagan arizalar."""
-    n = (
-        await db.execute(
-            select(func.count())
-            .select_from(EmploymentRequest)
-            .where(
-                EmploymentRequest.assigned_to.is_(None),
-                EmploymentRequest.status.notin_(
-                    [RequestStatus.CLOSED, RequestStatus.DRAFT]
-                ),
+async def _unassigned(db: AsyncSession, now: datetime) -> dict:
+    """Egasiz navbat — hech kim olmagan arizalar, eng eskisi birinchi.
+
+    Ilgari faqat SON qaytardi: ish joyida "23" turardi-yu, ostida "navbatda
+    ish yo'q" chiqardi va olish uchun bitta ham qator yo'q edi. Endi
+    navbat boshidagi arizalar qaytadi — koordinator ularni shu yerdan oladi.
+    """
+    base: Select = select(EmploymentRequest).where(
+        EmploymentRequest.assigned_to.is_(None), _OPEN_REQUEST
+    )
+    rows = list(
+        (
+            await db.execute(
+                base.options(selectinload(EmploymentRequest.student))
+                .order_by(
+                    EmploymentRequest.due_at.asc().nulls_last(),
+                    EmploymentRequest.created_at.asc(),
+                )
+                .limit(_LIMIT)
             )
-        )
-    ).scalar_one()
+        ).scalars()
+    )
     return {
-        "jami": n,
-        "keyingi_qadam": "o'zingizga oling" if n else "navbat bo'sh",
+        "jami": await count_all(db, base),
+        "elementlar": [_request_item(r, now, "CLAIM") for r in rows],
     }
 
 
 async def _followups(db: AsyncSession, officer_id: uuid.UUID) -> dict:
-    """Xodimga O'TGAN kuzatuv vazifalari (urinishlar tugagan)."""
-    base = select(FollowUpTask).where(
+    """Xodimga O'TGAN kuzatuv vazifalari (urinishlar tugagan).
+
+    `jami` — butun bo'lim bo'yicha, `menikilar` — shu xodimniki. Ish joyi
+    sonini `menikilar` dan oladi: ro'yxat ham faqat meniki, aks holda son
+    va ro'yxat bir-biriga zid bo'lardi.
+    """
+    base: Select = select(FollowUpTask).where(
         FollowUpTask.flagged_for_staff.is_(True),
         FollowUpTask.stopped_at.is_(None),
     )
     mine = base.where(FollowUpTask.assigned_to == officer_id)
-    rows = list(
-        (await db.execute(mine.order_by(FollowUpTask.due_at.asc()).limit(_LIMIT))).scalars()
-    )
-    total = (
+    rows = (
         await db.execute(
-            select(func.count()).select_from(
-                base.with_only_columns(FollowUpTask.id).subquery()
-            )
+            mine.add_columns(Student)
+            .join(Application, Application.id == FollowUpTask.candidacy_id)
+            .join(Student, Student.id == Application.student_id)
+            .order_by(FollowUpTask.due_at.asc())
+            .limit(_LIMIT)
         )
-    ).scalar_one()
+    ).all()
     return {
-        "jami": total,
-        "menikilar": len(rows),
+        "jami": await count_all(db, base),
+        "menikilar": await count_all(db, mine),
         "elementlar": [
             {
                 "id": str(t.id),
+                "talaba_id": str(st.id),
+                "talaba": _name(st),
                 "bosqich": t.stage.value,
                 "muddat": t.due_at.isoformat() if t.due_at else None,
-                "keyingi_qadam": "talaba bilan bog'laning va natijani qayd eting",
+                "qadam": "CONTACT_STUDENT",
             }
-            for t in rows
+            for t, st in rows
         ],
     }
 
 
 async def _documents(db: AsyncSession) -> dict:
-    """Qo'lda tekshiruv kutayotgan hujjatlar."""
-    n = (
-        await db.execute(
-            select(func.count())
-            .select_from(StudentDocument)
-            .where(StudentDocument.status == DocStatus.NEEDS_REVIEW)
-        )
-    ).scalar_one()
+    """Qo'lda tekshiruv kutayotgan hujjatlar — eng eskisi birinchi."""
+    base: Select = select(StudentDocument).where(
+        StudentDocument.status == DocStatus.NEEDS_REVIEW
+    )
+    rows = list(
+        (
+            await db.execute(
+                base.options(selectinload(StudentDocument.student))
+                .order_by(StudentDocument.created_at.asc())
+                .limit(_LIMIT)
+            )
+        ).scalars()
+    )
     return {
-        "jami": n,
-        "keyingi_qadam": "hujjatni ko'rib chiqing" if n else "navbat bo'sh",
+        "jami": await count_all(db, base),
+        "elementlar": [
+            {
+                "id": str(d.id),
+                "talaba_id": str(d.student_id),
+                "talaba": _name(d.student),
+                "hujjat_turi": d.doc_type.value,
+                "qadam": "REVIEW_DOCUMENT",
+            }
+            for d in rows
+        ],
     }
 
 
@@ -224,37 +267,38 @@ async def _awaiting_employer(db: AsyncSession, now: datetime) -> dict:
     feedback = exists(
         select(EmployerFeedback.id).where(EmployerFeedback.application_id == Application.id)
     )
-    q = (
-        select(Application)
-        .options(
-            selectinload(Application.student),
-            selectinload(Application.job).selectinload(Job.company),
-        )
-        .where(
-            Application.candidacy_status == CandidacyStatus.SHARED,
-            Application.shared_at.is_not(None),
-            Application.shared_at < cutoff,
-            ~moved,
-            ~interest,
-            ~feedback,
-        )
-        .order_by(Application.shared_at.asc())
-        .limit(_LIMIT)
+    base: Select = select(Application).where(
+        Application.candidacy_status == CandidacyStatus.SHARED,
+        Application.shared_at.is_not(None),
+        Application.shared_at < cutoff,
+        ~moved,
+        ~interest,
+        ~feedback,
     )
-    rows = list((await db.execute(q)).scalars())
+    rows = list(
+        (
+            await db.execute(
+                base.options(
+                    selectinload(Application.student),
+                    selectinload(Application.job).selectinload(Job.company),
+                )
+                .order_by(Application.shared_at.asc())
+                .limit(_LIMIT)
+            )
+        ).scalars()
+    )
     return {
         "kunlar": _EMPLOYER_SILENCE_DAYS,
-        "jami": len(rows),
+        "jami": await count_all(db, base),
         "elementlar": [
             {
                 "id": str(a.id),
-                "talaba": (
-                    f"{a.student.first_name} {a.student.last_name}" if a.student else None
-                ),
+                "talaba_id": str(a.student_id),
+                "talaba": _name(a.student),
                 "vakansiya": a.job.title if a.job else None,
                 "korxona": a.job.company_name if a.job else None,
                 "taqdim_etilgan": a.shared_at.isoformat() if a.shared_at else None,
-                "keyingi_qadam": "korxonadan fikr so'rang",
+                "qadam": "ASK_EMPLOYER",
             }
             for a in rows
         ],
@@ -270,23 +314,26 @@ async def _company_steps(db: AsyncSession, officer_id: uuid.UUID, now: datetime)
     """
     today = now.astimezone(_TZ).date()
     responsible = func.coalesce(Company.owner_id, CompanyInteraction.created_by)
+    base: Select = (
+        select(CompanyInteraction.id)
+        .join(Company, Company.id == CompanyInteraction.company_id)
+        .where(
+            CompanyInteraction.next_step_due.is_not(None),
+            CompanyInteraction.next_step_done_at.is_(None),
+            CompanyInteraction.next_step_due <= today,
+            responsible == officer_id,
+        )
+    )
     rows = (
         await db.execute(
-            select(CompanyInteraction, Company.name)
-            .join(Company, Company.id == CompanyInteraction.company_id)
-            .where(
-                CompanyInteraction.next_step_due.is_not(None),
-                CompanyInteraction.next_step_done_at.is_(None),
-                CompanyInteraction.next_step_due <= today,
-                responsible == officer_id,
-            )
+            base.with_only_columns(CompanyInteraction, Company.name)
             .order_by(CompanyInteraction.next_step_due.asc())
             .limit(_LIMIT)
         )
     ).all()
     return {
-        "jami": len(rows),
-        "kechikkan": sum(1 for i, _ in rows if i.next_step_due < today),
+        "jami": await count_all(db, base),
+        "kechikkan": await count_all(db, base.where(CompanyInteraction.next_step_due < today)),
         "elementlar": [
             {
                 "id": str(i.id),
@@ -305,7 +352,7 @@ async def workbench(db: AsyncSession, officer_id: uuid.UUID) -> dict:
     """Koordinatorning bugungi ishi — bitta javobda."""
     now = datetime.now(UTC)
     my_requests = await _my_requests(db, officer_id, now)
-    unassigned = await _unassigned(db)
+    unassigned = await _unassigned(db, now)
     followups = await _followups(db, officer_id)
     documents = await _documents(db)
     awaiting = await _awaiting_employer(db, now)
@@ -325,17 +372,15 @@ async def workbench(db: AsyncSession, officer_id: uuid.UUID) -> dict:
         "korxona_qadamlari": company_steps,
         "korxona_fikri": feedback,
         "suhbatlar": interviews,
-        # Panelning YAGONA soni: nol bo'lmasa bugun ish bor.
-        "e_tibor": (
+        # MENING muddati o'tgan ishlarim. Ilgari bu yerda `e_tibor` edi —
+        # egasiz navbat, hujjatlar va korxona sukuti (butun bo'lim) bilan
+        # mening ishlarim yig'indisi: har koordinator bir xil sonni
+        # "meniki" deb ko'rardi. Navbatlar soni o'z bo'limida turadi.
+        "kechikkan": (
             my_requests["kechikkan"]
-            + unassigned["jami"]
-            + followups["menikilar"]
-            + documents["jami"]
-            + awaiting["jami"]
-            + company_steps["jami"]
-            + feedback["jami"]
+            + company_steps["kechikkan"]
             # Kelgusi suhbat — ma'lumot; natijasi yozilmagan O'TGAN suhbat — ish.
-            + sum(1 for e in interviews["elementlar"] if e["kechikkan"])
+            + interviews["kechikkan"]
         ),
     }
 
@@ -388,19 +433,18 @@ async def bulk_requests(
     for rid in ids[:BULK_LIMIT]:
         req = await db.get(EmploymentRequest, rid)
         if req is None:
-            failed.append({"id": str(rid), "sabab": "topilmadi"})
+            failed.append({"id": str(rid), "sabab": "NOT_FOUND"})
             continue
         if req.status in (RequestStatus.CLOSED, RequestStatus.DRAFT):
-            failed.append(
-                {"id": str(rid), "sabab": f"holat {req.status.value} — amal qo'llanmaydi"}
-            )
+            # Sabab — KOD, matnni admin ilovasi uch tilda chizadi.
+            failed.append({"id": str(rid), "sabab": "NOT_OPEN"})
             continue
 
         if action == "claim":
             req.assigned_to = officer.id
         elif action == "assign":
             if target is None or not target.is_active:
-                failed.append({"id": str(rid), "sabab": "xodim topilmadi"})
+                failed.append({"id": str(rid), "sabab": "STAFF_NOT_FOUND"})
                 continue
             req.assigned_to = target.id
         elif action == "due":

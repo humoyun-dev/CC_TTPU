@@ -2402,6 +2402,24 @@ jins → hudud → yo'nalish [profil yaratiladi] → ishlaysizmi?
 **Jonli topilma:** AI umuman ishlamay turgan edi — asosiy model kvotasi tugagan (429), zaxira
 `gemini-2.5-flash-lite` esa yopilgan (404). Zaxira `gemini-3.5-flash-lite` ga almashtirildi (KP).
 
+## Bandlik savoli — 5 javob (2026-09-25) — qaror KR
+
+Egasi admin filtridagi holatlarni botda ham so'rashni so'radi (ilgari faqat
+ishlayman/ishlamayman). Endi: ishlayman · o'zim uchun ishlayman · faqat o'qiyman ·
+ishlamayman · boshqa (izoh bilan). Holat so'rovnomaga to'g'ridan-to'g'ri yoziladi,
+yordam so'ragan har kimga ariza ochiladi. Admin profil va chala anketa to'ldirish
+yangi javoblarni ko'rsatadi. Testlar: `test_m41` (tartib + 3 ta yangi tarmoq holati).
+
+## Kurs har yili o'zi yangilanadi (2026-09-25, migratsiya 0023) — qaror KQ
+
+Anketada yo'nalishdan keyin "Nechinchi kursdasiz?" (1–4 / bitirganman). Bazada
+kurs emas, **1-kursni boshlagan o'quv yili** (`cohort_year`) saqlanadi; joriy kurs
+`app/core/academic.py` da hisoblanadi (o'quv yili 1-sentabrda). Filtr va hisobot
+guruhlash SQL'da ham shu qoida (`Student.course_year` — hybrid expression).
+Bitiruv yili kursdan (cohort + 4) — bot uni so'ramaydi. Admin: ro'yxatda "ID · 3-kurs"
+va "Kurs" filtri, profilda kurs va "qaysi o'quv yilida 1-kursda bo'lgan" izohi.
+Testlar: `test_m41` (o'quv yili chegarasi, cohort, keyingi yil, SQL filtri, bitirgan).
+
 ## Texnik qarzlar yopilishi (2026-09-24)
 
 | Qarz | Holat |
