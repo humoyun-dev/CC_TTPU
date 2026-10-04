@@ -128,7 +128,14 @@ async def create_job(payload: JobCreate, officer: JobWriter, db: DB, ip: ClientI
     job = await job_service.create(db, officer, payload)
     audit.record(
         db, action="job.create", actor=officer, target_type="job", target_id=job.id,
-        meta={"title": job.title, "company": job.company_name}, ip=ip,
+        # Yopiq vakansiya nomi/korxonasi auditga YOZILMAYDI: `AUDIT_READ`
+        # texnik adminda bor, `JOB_READ_PRIVATE` esa yo'q (update_job bilan bir xil).
+        meta=(
+            {"title": job.title, "company": job.company_name}
+            if job.visibility == Visibility.PUBLIC
+            else {"visibility": job.visibility.value}
+        ),
+        ip=ip,
     )
     return job
 

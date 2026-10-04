@@ -272,8 +272,9 @@ async def _save(target: Message, state: FSMContext, step: str, value, lang: str)
     except api.BackendError as exc:
         # Kursor O'ZGARMAYDI — talaba shu savolga qayta javob beradi. Tugmali
         # savolda tugmalar olib tashlangan, shuning uchun savol QAYTA beriladi.
+        # `suggestion` matnli, lekin «O'tkazib yuborish» tugmasi bor — u ham.
         await target.answer(exc.detail)
-        if step not in _TEXT_STEPS:
+        if step not in _TEXT_STEPS or step in _SKIPPABLE:
             try:
                 await _ask(target, state, await api.registration_status(target.chat.id), lang)
             except api.BackendError:

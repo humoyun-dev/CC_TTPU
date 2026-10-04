@@ -48,5 +48,25 @@ for (const conf of CONFS) {
     failed = true;
   }
 }
+// error_log ham: limit_req rad etishi va upstream xatosi so'rov qatorini
+// (tokeni bilan) error darajasida yozadi — `log_format` bunga ta'sir qilmaydi.
+for (const conf of ["docker/nginx.conf", "backend/gateway/app.conf"]) {
+  let src;
+  try {
+    src = readFileSync(conf, "utf8");
+  } catch {
+    console.error(`nginx qo'riqchisi: ${conf} topilmadi`);
+    failed = true;
+    continue;
+  }
+  if (!/location \/api\/v1\/employer\/\s*\{[^}]*error_log\s+\S+\s+crit;/.test(src)) {
+    console.error(
+      `nginx qo'riqchisi BUZILDI — ${conf}\n` +
+        "  `location /api/v1/employer/` da `error_log ... crit;` yo'q: limit_req\n" +
+        "  rad etishi korxona tokenini error_log ga to'liq yozadi."
+    );
+    failed = true;
+  }
+}
 if (failed) process.exit(1);
 console.log(`nginx loglari: ${CONFS.length} ta konfiguratsiya — token maskalangan`);

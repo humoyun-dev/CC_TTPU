@@ -13,10 +13,11 @@ import json
 import logging
 import mimetypes
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 
 import httpx
 from google.genai.errors import APIError
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import selectinload
 from starlette.concurrency import run_in_threadpool
 
@@ -185,12 +186,15 @@ async def _analyze(doc: StudentDocument, student: Student, lang: str) -> _Outcom
             json.JSONDecodeError) as exc:
         # kutilgan AI infratuzilma / javob xatosi -> qo'lда ko'rib chiqish
         logger.warning("AI verifikatsiya xatosi (%s): %s", doc.id, exc)
-        return _Outcome(DocStatus.NEEDS_REVIEW, t("verify.ai_error", lang), {"error": str(exc)})
+        # Faqat xato TURI saqlanadi: pydantic xatosining matni `input_value`
+        # (modelning javobi, CV kontaktlari bilan) ni o'z ichiga oladi va
+        # `ai_extracted_data` orqali bazaga tushardi (reja §13).
+        return _Outcome(DocStatus.NEEDS_REVIEW, t("verify.ai_error", lang), {"error": type(exc).__name__})
     except Exception as exc:  # noqa: BLE001 — kutilmagan kod xatosi: log + navbatga, lekin boshqa sabab bilan
         logger.exception("Verifikatsiyada ichki xatolik: %s", doc.id)
         return _Outcome(
             DocStatus.NEEDS_REVIEW, t("verify.internal_error", lang),
-            {"error": f"{type(exc).__name__}: {exc}"},
+            {"error": type(exc).__name__},   # matni logда (yuqorida) — bazaga emas
         )
 
 
@@ -316,3 +320,54 @@ async def run_verification(document_id: str) -> dict:
 @celery_app.task(name="app.workers.verification_tasks.verify_document")
 def verify_document(document_id: str) -> dict:
     return run_async(run_verification(document_id))
+
+
+# Worker hujjatni odatda soniyalarda oladi; shundan ko'p PENDING turgan hujjat
+# navbatga TUSHMAGAN (yoki worker o'rtada o'lgan) hisoblanadi.
+_STALE_PENDING = timedelta(minutes=30)
+# Shundan eski PENDING — qayta navbat yordam bermagan ("zaharli" hujjat).
+_GIVE_UP_PENDING = timedelta(hours=24)
+_REQUEUE_BATCH = 100
+
+
+async def _requeue_stale_pending() -> int:
+    """Osilib qolgan PENDING hujjatlarni qayta navbatga qo'yadi.
+
+    `document_service.enqueue_verification` broker xatosini yutadi (yuklash
+    yiqilmasin) — keyin hujjat ABADIY PENDING qolardi: xodim navbatida yo'q,
+    talaba "tekshirilmoqda" ni ko'raverardi. Takror navbat XAVFSIZ:
+    `run_verification` qatorni qulflaydi va PENDING bo'lmasa o'tkazib yuboradi.
+
+    Zaharli hujjat (tekshiruv har safar commitdan oldin yiqilsa) har tikda AI
+    chaqirmasin: bir kundan eski PENDING xodim navbatiga (NEEDS_REVIEW) o'tadi.
+    """
+    now = datetime.now(UTC)
+    cutoff = now - _STALE_PENDING
+    async with AsyncSessionLocal() as db:
+        await db.execute(
+            update(StudentDocument)
+            .where(
+                StudentDocument.status == DocStatus.PENDING,
+                StudentDocument.created_at < now - _GIVE_UP_PENDING,
+            )
+            .values(status=DocStatus.NEEDS_REVIEW, review_notes=t("verify.ai_error"))
+        )
+        await db.commit()
+        ids = (
+            await db.execute(
+                select(StudentDocument.id)
+                .where(StudentDocument.status == DocStatus.PENDING, StudentDocument.created_at < cutoff)
+                .order_by(StudentDocument.created_at)
+                .limit(_REQUEUE_BATCH)
+            )
+        ).scalars().all()
+    for doc_id in ids:
+        verify_document.delay(str(doc_id))
+    if ids:
+        logger.warning("%s ta osilib qolgan PENDING hujjat qayta navbatga qo'yildi", len(ids))
+    return len(ids)
+
+
+@celery_app.task(name="app.workers.verification_tasks.requeue_stale_documents")
+def requeue_stale_documents() -> int:
+    return run_async(_requeue_stale_pending())

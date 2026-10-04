@@ -17,7 +17,7 @@ import {
   Register,
   RegisterRow,
 } from "@/components/ui/card";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription, LoadError } from "@/components/ui/alert";
 import { Empty } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/sonner";
@@ -34,7 +34,7 @@ const badge = (s: string) =>
 
 export function Documents() {
   const { t } = useTranslation();
-  const { data, loading, reload } = useApi(() => api.documents(), []);
+  const { data, loading, error, reload } = useApi(() => api.documents(), []);
   const [type, setType] = useState(TYPES[0]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -109,7 +109,8 @@ export function Documents() {
       </Card>
 
       {loading && <Skeleton className="h-24 w-full" />}
-      {!loading && (data?.length ?? 0) === 0 && (
+      {error && <LoadError error={error} onRetry={reload} />}
+      {!loading && !error && (data?.length ?? 0) === 0 && (
         <Empty
           icon={<FileCheck2 />}
           title={t("documents.empty")}

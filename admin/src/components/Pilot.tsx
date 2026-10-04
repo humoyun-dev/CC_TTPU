@@ -6,6 +6,7 @@ import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select";
+import { fmtDate } from "@/lib/utils";
 
 type Metric = Record<string, unknown>;
 
@@ -34,7 +35,7 @@ function Records({ metric, params }: { metric: string; params: Record<string, st
         <li key={r.id} className="flex gap-2">
           <code className="text-muted-foreground">{r.id.slice(0, 8)}</code>
           <span className="flex-1">{r.label}</span>
-          <span className="text-muted-foreground">{r.at?.slice(0, 10) ?? "—"}</span>
+          <span className="text-muted-foreground">{r.at ? fmtDate(r.at) : "—"}</span>
         </li>
       ))}
     </ul>
@@ -99,9 +100,11 @@ export function PilotPanel({ data, params }: { data: ReportPayload; params: Reco
   const [snapId, setSnapId] = useState("");
   const [cmp, setCmp] = useState<PilotComparison | null>(null);
   const [err, setErr] = useState("");
+  const [saving, setSaving] = useState(false);
 
   const save = async () => {
     setErr("");
+    setSaving(true);
     try {
       await api.savePilotSnapshot({
         label,
@@ -114,6 +117,8 @@ export function PilotPanel({ data, params }: { data: ReportPayload; params: Reco
       snaps.reload();
     } catch (e) {
       setErr(errorText(e));
+    } finally {
+      setSaving(false);
     }
   };
   const compare = async (id: string) => {
@@ -183,7 +188,7 @@ export function PilotPanel({ data, params }: { data: ReportPayload; params: Reco
               <Label>{t("pilot.note")}</Label>
               <Input value={note} onChange={(e) => setNote(e.target.value)} />
             </div>
-            <Button className="self-end" disabled={!label.trim()} onClick={save}>
+            <Button className="self-end" disabled={saving || !label.trim()} onClick={save}>
               {t("pilot.save")}
             </Button>
           </div>
@@ -198,7 +203,7 @@ export function PilotPanel({ data, params }: { data: ReportPayload; params: Reco
                     { value: "__none__", label: "—" },
                     ...snaps.data.map((sn) => ({
                       value: sn.id,
-                      label: `${sn.label} · ${sn.created_at.slice(0, 10)}`,
+                      label: `${sn.label} · ${fmtDate(sn.created_at)}`,
                     })),
                   ]}
                 />
@@ -210,7 +215,7 @@ export function PilotPanel({ data, params }: { data: ReportPayload; params: Reco
           {cmp && (
             <div className="space-y-2">
               <p className="text-xs text-muted-foreground">
-                {t("pilot.baseline")}: <b>{cmp.boshlangich.label}</b> ({cmp.boshlangich.taken_at.slice(0, 10)})
+                {t("pilot.baseline")}: <b>{cmp.boshlangich.label}</b> ({fmtDate(cmp.boshlangich.taken_at)})
               </p>
               <div className="divide-y rounded-md border">
                 {cmp.maqsadlar.map((g) => (

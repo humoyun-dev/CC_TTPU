@@ -16,7 +16,8 @@ import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Users } from "lucide-react";
-import { Empty } from "@/components/ui/empty";
+import { Empty, ListCapNote } from "@/components/ui/empty";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { Input, Label } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select";
@@ -41,7 +42,7 @@ export function Lists() {
   const { t } = useTranslation();
   const [status, setStatus] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
-  const { data, loading, reload } = useApi(
+  const { data, loading, error, reload } = useApi(
     () => api.candidateLists({ status: status || undefined }),
     [status],
   );
@@ -142,6 +143,12 @@ export function Lists() {
       </div>
 
       {loading && <SkeletonRows rows={3} />}
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      <ListCapNote count={data?.length} />
       {data && !data.length && <Empty icon={<Users />} title={t("lists.empty")} />}
 
       {data?.map((l) => (
@@ -381,7 +388,14 @@ function LinkPanel({ listId }: { listId: string }) {
             size="sm"
             variant="outline"
             className="mt-2"
-            onClick={() => void navigator.clipboard?.writeText(fresh)}
+            onClick={async () => {
+              // Clipboard HTTPS'siz yoki ruxsatsiz rad etadi — indamay o'tmasin.
+              try {
+                await navigator.clipboard.writeText(fresh);
+              } catch {
+                setErr(t("link.copyFailed"));
+              }
+            }}
           >
             {t("link.copy")}
           </Button>
@@ -517,8 +531,13 @@ function MemberSearch({ list, onAdded }: { list: CandidateList; onAdded: () => v
 
   /** Boshqa korxonalardagi faol jarayonlar (reja §8) — qo'shishdan oldin. */
   const loadProcesses = (studentId: string) => async () => {
-    const p = await api.otherActiveProcesses(studentId, list.id);
-    setProcesses((prev) => ({ ...prev, [studentId]: p }));
+    setErr("");
+    try {
+      const p = await api.otherActiveProcesses(studentId, list.id);
+      setProcesses((prev) => ({ ...prev, [studentId]: p }));
+    } catch (e) {
+      setErr(errorText(e));
+    }
   };
 
   return (

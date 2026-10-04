@@ -386,7 +386,9 @@ async def _on_yes(
     candidacy = task.candidacy
     target = STAGE_TO_STATUS[task.stage]
 
-    if target is not None and candidacy.candidacy_status is not target:
+    # Faqat OLDINGA: OFFERED nomzodlik INTERVIEW savoliga "ha" desa holat
+    # orqaga qaytmaydi (ilgari avtomatik sabab bilan INTERVIEW ga yozilardi).
+    if target is not None and candidacy_service.is_forward(candidacy.candidacy_status, target):
         # Manba — TALABA: u o'zi aytdi, xodim tasdiqlamadi (reja §9).
         # Bosqich o'tkazib yuborilgan bo'lsa sabab MAJBURIY — avtomatik
         # beriladi, aks holda `record_outcome` 422 qaytarardi.

@@ -481,6 +481,8 @@ async def test_orphan_sweep_finds_files_without_a_row(monkeypatch, capsys) -> No
         ]
     monkeypatch.setattr(storage, "iter_object_keys", lambda: [*known, "yetim/fayl.pdf"])
     monkeypatch.setattr(storage, "remove_document", lambda k: removed.append(k))
+    # Fayl yoshi: hammasi eski (CI'da MinIO yo'q — haqiqiy ro'yxat o'qilmaydi).
+    monkeypatch.setattr(storage, "young_object_keys", lambda age: set())
 
     await prune._orphan_objects(apply=False)
     out = capsys.readouterr().out

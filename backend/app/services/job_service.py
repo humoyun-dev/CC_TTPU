@@ -9,12 +9,15 @@ from datetime import UTC, datetime
 
 from fastapi import HTTPException
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.ai_pipeline.factory import get_ai_provider
 from app.ai_pipeline.pii_masker import mask_job_context
 from app.core import audit
+from app.core.academic import TZ
+from app.core.i18n import t
 from app.core.permissions import Perm, has_perm
 from app.models.application import Application
 from app.models.catalog import CatalogItem
@@ -409,6 +412,10 @@ async def apply(db: AsyncSession, viewer: User, student: Student, job_id) -> App
         raise HTTPException(status_code=404, detail=_NOT_FOUND)
     if job.status != JobStatus.ACTIVE:
         raise HTTPException(status_code=409, detail="Vakansiya faol emas")
+    if job.deadline is not None and job.deadline < datetime.now(TZ).date():
+        # Muddat — Toshkent kuni (qaror IN). Ilgari faqat kanal e'loni
+        # muddatga qarardi, ariza esa muddatdan keyin ham qabul qilinardi.
+        raise HTTPException(status_code=409, detail=t("job.deadline_passed"))
     existing = (
         await db.execute(
             select(Application).where(
@@ -461,8 +468,17 @@ async def apply(db: AsyncSession, viewer: User, student: Student, job_id) -> App
         candidacy_status=CandidacyStatus.INVITED,
         invited_at=datetime.now(UTC),
     )
-    db.add(application)
-    await db.flush()
+    try:
+        # Savepoint: ikki marta bosish (parallel so'rov) `uq_application_job_student`
+        # ni buzsa 500 emas, "allaqachon topshirgansiz" — va chaqiruvchining
+        # tranzaksiyasi buzilmaydi.
+        async with db.begin_nested():
+            db.add(application)
+            await db.flush()
+    except IntegrityError:
+        raise HTTPException(
+            status_code=409, detail="Siz bu vakansiyaga allaqachon ariza topshirgansiz"
+        ) from None
     await db.refresh(application)
     return application
 

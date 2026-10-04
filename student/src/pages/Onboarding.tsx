@@ -47,7 +47,7 @@ export function Onboarding() {
           <h1 className="text-lg font-semibold tracking-tight text-foreground">
             {t("onboarding.title")}
           </h1>
-          <p className="text-sm text-muted-foreground">TTPU · Talabalar bandligi</p>
+          <p className="text-sm text-muted-foreground">TTPU · {t("app.brand")}</p>
         </div>
       </div>
       <Card>

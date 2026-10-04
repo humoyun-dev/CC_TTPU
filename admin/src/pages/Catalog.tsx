@@ -54,18 +54,27 @@ export function Catalog() {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<CatalogItemBody>) => setForm((p) => ({ ...p, ...patch }));
+  // Sinonimlar XOM matn bo'lib turadi, saqlashda bo'linadi. Ilgari qiymat
+  // massivdan qayta yig'ilardi va yozilgan vergul darhol yo'qolardi (A12).
+  const [aliasText, setAliasText] = useState("");
 
   const pickType = (next: string) => {
     setType(next);
     setForm(empty(next));
+    setAliasText("");
   };
 
   const create = async () => {
     setBusy(true);
     setErr("");
     try {
-      await api.createCatalogItem({ ...form, type });
+      await api.createCatalogItem({
+        ...form,
+        type,
+        ...(type === "SKILL" ? { aliases: splitAliases(aliasText) } : {}),
+      });
       setForm(empty(type));
+      setAliasText("");
       reload();
     } catch (e) {
       setErr(errorText(e));
@@ -141,9 +150,9 @@ export function Catalog() {
             <div className="col-span-full">
               <Label>{t("catalog.aliases")}</Label>
               <Input
-                value={(form.aliases ?? []).join(", ")}
+                value={aliasText}
                 placeholder="python3, py"
-                onChange={(e) => set({ aliases: splitAliases(e.target.value) })}
+                onChange={(e) => setAliasText(e.target.value)}
               />
               <p className="mt-1 text-xs text-muted-foreground">{t("catalog.aliasesHint")}</p>
             </div>

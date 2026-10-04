@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { api, token, type Me } from "./api";
+import { api, ApiError, SESSION_EXPIRED, token, type Me } from "./api";
 
 type AuthCtx = {
   me: Me | null;
@@ -24,8 +24,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     try {
       setMe(await api.me());
-    } catch {
-      token.clear();
+    } catch (e) {
+      // Token FAQAT 401 da o'chiriladi. Ilgari har qanday xato (tarmoq
+      // uzilishi, 502) tokenni o'chirib, xodimni qayta kirishga majburlardi (A8).
+      if (e instanceof ApiError && e.status === 401) token.clear();
       setMe(null);
     } finally {
       setLoading(false);
@@ -45,6 +47,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void refresh();
+    // Sessiya o'rtasida 401 — `req` tokenni o'chirgan, bu yerda kirish sahifasiga qaytamiz.
+    const expired = () => setMe(null);
+    window.addEventListener(SESSION_EXPIRED, expired);
+    return () => window.removeEventListener(SESSION_EXPIRED, expired);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

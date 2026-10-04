@@ -94,6 +94,19 @@ def iter_object_keys() -> "list[str]":
     ]
 
 
+def young_object_keys(min_age: timedelta) -> set[str]:
+    """`min_age` dan YOSH obyektlar (yoshi noma'lum ham) — yetim tozalashda
+    tegilmaydi: yuklashda fayl qator commit bo'lishidan OLDIN yoziladi."""
+    from datetime import UTC, datetime
+
+    cutoff = datetime.now(UTC) - min_age
+    return {
+        o.object_name
+        for o in _client.list_objects(settings.MINIO_BUCKET, recursive=True)
+        if o.last_modified is None or o.last_modified > cutoff
+    }
+
+
 def remove_document(object_name: str) -> None:
     """Obyektni o'chiradi.
 

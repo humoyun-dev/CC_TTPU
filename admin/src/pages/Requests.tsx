@@ -26,6 +26,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/sonner";
+import { ListCapNote } from "@/components/ui/empty";
 import { Badge, Card, CardContent, Register, RegisterRow } from "@/components/ui/card";
 
 /**
@@ -43,7 +44,7 @@ export function Requests() {
   const [params, setParams] = useSearchParams();
   const [status, setStatus] = useState("");
   const [mine, setMine] = useState(params.get("mine") === "1");
-  const { data, loading, reload } = useApi(
+  const { data, loading, error, reload } = useApi(
     () => api.requests({ status: status || undefined, mine }),
     [status, mine],
   );
@@ -99,7 +100,13 @@ export function Requests() {
       </Card>
 
       {loading && <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}
-      {!loading && !data?.length && <p className="text-sm text-muted-foreground">{t("requests.empty")}</p>}
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      <ListCapNote count={data?.length} />
+      {!loading && !error && !data?.length && <p className="text-sm text-muted-foreground">{t("requests.empty")}</p>}
 
       {/* Registr: navbat — ketma-ket ko'rib chiqiladigan qatorlar.
           Xom enum kodlari (`SUBMITTED`, `JOB`, `HYBRID`) endi tarjima

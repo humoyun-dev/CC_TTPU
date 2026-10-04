@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, ApiError, catalogLabel, type Project } from "@/lib/api";
+import { api, ApiError, catalogLabel, errorText, type Project } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
 import { PageHeader } from "@/components/AppShell";
@@ -23,19 +23,29 @@ export function Profile() {
   const [emailCode, setEmailCode] = useState("");
   const [emailStep, setEmailStep] = useState<"idle" | "code">("idle");
   const [emailErr, setEmailErr] = useState("");
+  // Qo'shish kutilayotganda tugma o'chadi — ikki bosish bitta ko'nikmani
+  // ikki marta qo'shardi (St1).
+  const [skillBusy, setSkillBusy] = useState(false);
 
   if (loading) return <p className="p-6 text-sm text-muted-foreground">{t("common.loading")}</p>;
   if (!p) return <p className="p-6 text-sm text-destructive">{t("common.error")}</p>;
 
   const addSkill = async () => {
     if (!name.trim()) return;
-    await api.addSkill(name.trim(), level.trim() || "—");
-    setName("");
-    setLevel("");
-    await reload();
-    // Ko'nikma ro'yxat OXIRIGA qo'shiladi — ekranda ko'rinmay qolishi
-    // mumkin, shuning uchun tasdiq alohida aytiladi.
-    toast.success(t("profile.skillAdded"));
+    setSkillBusy(true);
+    try {
+      await api.addSkill(name.trim(), level.trim() || "—");
+      setName("");
+      setLevel("");
+      await reload();
+      // Ko'nikma ro'yxat OXIRIGA qo'shiladi — ekranda ko'rinmay qolishi
+      // mumkin, shuning uchun tasdiq alohida aytiladi.
+      toast.success(t("profile.skillAdded"));
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      setSkillBusy(false);
+    }
   };
 
   // Bir martalik deep-link. Parol Telegramga HECH QACHON yuborilmaydi —
@@ -220,8 +230,12 @@ export function Profile() {
                   className="ml-1 hover:text-destructive"
                   aria-label={t("profile.removeSkill")}
                   onClick={async () => {
-                    await api.deleteSkill(s.id);
-                    await reload();
+                    try {
+                      await api.deleteSkill(s.id);
+                      await reload();
+                    } catch (e) {
+                      toast.error(errorText(e));
+                    }
                   }}
                 >
                   ×
@@ -242,7 +256,7 @@ export function Profile() {
               <Input value={level} onChange={(e) => setLevel(e.target.value)} />
             </div>
           </div>
-          <Button size="sm" onClick={addSkill}>
+          <Button size="sm" onClick={addSkill} disabled={skillBusy}>
             {t("profile.addSkill")}
           </Button>
         </CardContent>
@@ -314,8 +328,12 @@ function Projects({ projects, onChanged }: { projects: Project[]; onChanged: () 
               className="text-muted-foreground hover:text-destructive"
               aria-label={t("profile.removeProject")}
               onClick={async () => {
-                await api.deleteProject(pr.id);
-                onChanged();
+                try {
+                  await api.deleteProject(pr.id);
+                  onChanged();
+                } catch (e) {
+                  toast.error(errorText(e));
+                }
               }}
             >
               ×

@@ -72,6 +72,12 @@ celery_app.conf.update(
             "task": "app.workers.embedding_tasks.refresh_embeddings",
             "schedule": settings.EMBEDDING_TICK_SECONDS,
         },
+        # Yuklashda `.delay()` yiqilsa hujjat PENDING da osilib qolardi —
+        # bu tik uni qayta navbatga qo'yadi (takror navbat zararsiz).
+        "requeue-stale-documents": {
+            "task": "app.workers.verification_tasks.requeue_stale_documents",
+            "schedule": 900,
+        },
     },
 )
 

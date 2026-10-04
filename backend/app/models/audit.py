@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from sqlalchemy import String, Text
+from sqlalchemy import String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -20,4 +20,5 @@ class AuditLog(UUIDMixin, CreatedAtMixin, Base):
     target_type: Mapped[str | None] = mapped_column(String(50))
     target_id: Mapped[str | None] = mapped_column(String(64))
     meta: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default="{}")
-    ip: Mapped[str | None] = mapped_column(Text)
+    # Bazada VARCHAR(64) (0002) — model ham shunday (autogenerate siljimasin).
+    ip: Mapped[str | None] = mapped_column(String(64))

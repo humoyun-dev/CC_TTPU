@@ -605,6 +605,10 @@ class _FakeMsg:
         self.answers: list[str] = []
         self.markup_edits = 0
         self.last_markup = None
+        # Haqiqiy `Message` da ikkalasi HAR DOIM bor (bo'lmasa `None`) —
+        # `close_buttons` ularni o'qiydi.
+        self.text = None
+        self.reply_markup = None
 
     async def answer(self, text, reply_markup=None):
         self.answers.append(text)

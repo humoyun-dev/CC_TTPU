@@ -116,6 +116,7 @@ export function useNavItems(): NavItem[] {
 
 /** Muhr to'q fonda — oq doira ichida (belgi ko'k rangda chizilgan). */
 function Brand({ compact = false }: { compact?: boolean }) {
+  const { t } = useTranslation();
   return (
     <div className="flex items-center gap-2.5">
       <span className="grid size-8 shrink-0 place-items-center rounded-full bg-white p-0.5">
@@ -124,7 +125,7 @@ function Brand({ compact = false }: { compact?: boolean }) {
       {!compact && (
         <span className="flex flex-col justify-center border-l border-sidebar-border pl-2.5 leading-tight">
           <span className="text-[13px] font-semibold text-white">TTPU</span>
-          <span className="text-[11px] text-sidebar-foreground">Boshqaruv paneli</span>
+          <span className="text-[11px] text-sidebar-foreground">{t("app.brand")}</span>
         </span>
       )}
     </div>
@@ -196,6 +197,7 @@ function AccountMenu({ email, onLogout }: { email?: string | null; onLogout: () 
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
   const { me, logout } = useAuth();
   const items = useNavItems();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -228,7 +230,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="menu"
+                aria-label={t("nav.menu")}
                 className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-white"
               >
                 <Menu />
@@ -258,7 +260,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             variant="ghost"
             size="icon"
             onClick={logout}
-            aria-label="logout"
+            aria-label={t("nav.logout")}
             className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-white"
           >
             <LogOut />

@@ -72,7 +72,14 @@ async def upload(
             select(StudentDocument).where(
                 StudentDocument.student_id == student_id,
                 StudentDocument.file_hash == file_hash,
+                # Faqat SHU turdagi va rad ETILMAGAN nusxa: rad etilgan faylni
+                # qayta yuborish (masalan xodim bilan gaplashib) yangi tekshiruv
+                # bo'lishi kerak; ilgari eski REJECTED qator qaytardi.
+                StudentDocument.doc_type == doc_type,
+                StudentDocument.status != DocStatus.REJECTED,
             )
+            .order_by(StudentDocument.created_at.desc())
+            .limit(1)
         )
     ).scalar_one_or_none()
     if dup is not None:
@@ -104,6 +111,8 @@ def enqueue_verification(document_id: str) -> None:
 
         verify_document.delay(document_id)
     except Exception as exc:  # noqa: BLE001 — yozuv PENDING holatда saqlandi, broker vaqtinchalik
+        # Yo'qolmaydi: beat `requeue-stale-documents` osilib qolgan PENDING
+        # hujjatni qayta navbatga qo'yadi (verification_tasks).
         logger.warning("verify_document navbatga qo'yilmadi (%s): %s", document_id, exc)
 
 

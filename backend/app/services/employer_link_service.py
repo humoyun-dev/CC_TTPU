@@ -294,6 +294,13 @@ async def resolve(db: AsyncSession, raw_token: str) -> EmployerAccessLink:
         record(db, link, AccessAction.VIEW, outcome=DENY_REVOKED)
         await db.commit()
         raise HTTPException(status_code=410, detail="@employer.link_revoked")
+    if link.candidate_list.status is ListStatus.CLOSED:
+        # Ro'yxat yopilgan — havolasi ham yopiq. Ilgari `close()` havolaga
+        # tegmasdi va yopilgan ro'yxat muddati tugaguncha nomzodlarni
+        # (shaxsiy ma'lumot) ko'rsataverardi.
+        record(db, link, AccessAction.VIEW, outcome=DENY_REVOKED)
+        await db.commit()
+        raise HTTPException(status_code=410, detail="@employer.link_revoked")
     if link.expires_at <= datetime.now(UTC):
         record(db, link, AccessAction.VIEW, outcome=DENY_EXPIRED)
         await db.commit()

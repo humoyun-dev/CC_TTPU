@@ -848,5 +848,10 @@
   "regs.value.SELF_EMPLOYED": "Self-employed",
   "regs.value.STUDYING": "Only studying",
   "regs.value.OTHER": "Other",
-  "regs.step.other_note": "Employment note"
+  "regs.step.other_note": "Employment note",
+  "app.brand": "Admin dashboard",
+  "nav.menu": "Menu",
+  "common.close": "Close",
+  "common.listCapped": "Only the first {{n}} are shown — the list may be longer. Use the filters where available.",
+  "link.copyFailed": "Could not copy — select the link and copy it manually."
 }

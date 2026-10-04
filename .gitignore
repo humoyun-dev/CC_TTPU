@@ -13,6 +13,8 @@ venv/
 
 # ── Muhit ──────────────────────────────────────────────────────────────────
 .env
+# scripts/backup.sh natijasi — SHIFRLANMAGAN shaxsiy ma'lumot (baza dumpi, hujjatlar)
+backups/
 .env.local
 *.env
 # `.env.bak-bot` kabi zaxira nusxalar ham token saqlaydi

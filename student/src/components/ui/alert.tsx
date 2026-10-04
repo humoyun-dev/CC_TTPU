@@ -1,6 +1,8 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import type { ComponentProps } from "react";
+import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 
 /**
  * Xabar bloki — xato, ogohlantirish yoki izoh.
@@ -61,5 +63,24 @@ export function AlertDescription({ className, ...props }: ComponentProps<"div">)
       )}
       {...props}
     />
+  );
+}
+
+/**
+ * Yuklash xatosi — bo'sh holat O'RNIGA, "Qayta urinish" bilan. Ilgari
+ * `useApi` xatosi e'tiborsiz qolardi: talaba "vakansiya yo'q" deb o'ylar
+ * yoki ro'yxat (yo'nalishlar) abadiy o'chiq turardi (St2).
+ */
+export function LoadError({ error, onRetry }: { error: string; onRetry: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <Alert variant="destructive">
+      <AlertDescription>
+        <p>{error}</p>
+        <Button size="sm" variant="outline" onClick={onRetry}>
+          {t("common.retry")}
+        </Button>
+      </AlertDescription>
+    </Alert>
   );
 }

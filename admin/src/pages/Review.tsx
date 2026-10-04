@@ -8,6 +8,8 @@ import { SkeletonRows } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Badge, Card, CardContent } from "@/components/ui/card";
 import { DocChecks } from "@/components/DocChecks";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ListCapNote } from "@/components/ui/empty";
 
 /** AI o'qigan maydonlar — o'qiladigan ko'rinishda (tartib = muhimlik). */
 const AI_FIELDS = [
@@ -53,14 +55,18 @@ function AiData({ data }: { data: Record<string, unknown> }) {
 
 export function Review() {
   const { t } = useTranslation();
-  const { data, loading, reload } = useApi(() => api.reviewQueue(), []);
+  const { data, loading, error, reload } = useApi(() => api.reviewQueue(), []);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [err, setErr] = useState("");
 
-  const act = async (id: string, status: string) => {
+  // Rad etishda `note` — maydonda KO'RINIB turgan qiymat (A1: xodim tegmagan
+  // izoh o'chib ketmasin). Tasdiqlashda esa faqat xodim YOZGANI: oldindan
+  // to'ldirilgan qiymat AI'ning salbiy sababi ("soxtalik belgilari") bo'lishi
+  // mumkin va u tasdiqlangan hujjatda talabaga ko'rinib qolardi.
+  const act = async (id: string, status: string, note: string) => {
     setErr("");
     try {
-      await api.reviewDoc(id, status, notes[id] ?? "");
+      await api.reviewDoc(id, status, note);
       await reload();
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : t("common.error"));
@@ -72,7 +78,13 @@ export function Review() {
       <PageHeader title={t("review.title")} />
       {err && <p className="text-xs text-destructive">{err}</p>}
       {loading && <SkeletonRows rows={2} />}
-      {!loading && (data?.length ?? 0) === 0 && (
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      <ListCapNote count={data?.length} />
+      {!loading && !error && (data?.length ?? 0) === 0 && (
         <p className="rounded-md border border-border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
           {t("review.empty")}
         </p>
@@ -129,13 +141,13 @@ export function Review() {
                 onChange={(e) => setNotes((p) => ({ ...p, [d.id]: e.target.value }))}
               />
               <div className="flex gap-2">
-                <Button size="sm" onClick={() => act(d.id, "AI_VERIFIED")}>
+                <Button size="sm" onClick={() => act(d.id, "AI_VERIFIED", notes[d.id] ?? "")}>
                   {t("review.approve")}
                 </Button>
                 <Button
                   size="sm"
                   variant="destructive"
-                  onClick={() => act(d.id, "REJECTED")}
+                  onClick={() => act(d.id, "REJECTED", notes[d.id] ?? d.review_notes ?? "")}
                 >
                   {t("review.reject")}
                 </Button>

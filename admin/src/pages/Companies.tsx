@@ -22,6 +22,8 @@ import { SelectField } from "@/components/ui/select";
 const NONE = "__none__";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { fmtDate, fmtDateTime } from "@/lib/utils";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ListCapNote } from "@/components/ui/empty";
 
 const empty: CompanyBody = {
   name: "",
@@ -38,7 +40,7 @@ export function Companies() {
   const { t } = useTranslation();
   const [q, setQ] = useState("");
   const [showArchived, setShowArchived] = useState(false);
-  const { data, loading, reload } = useApi(
+  const { data, loading, error, reload } = useApi(
     () => api.companies(q || undefined, showArchived),
     [q, showArchived],
   );
@@ -162,7 +164,13 @@ export function Companies() {
       </Card>
 
       {loading && <SkeletonRows rows={4} />}
-      {!loading && !data?.length && <p className="text-sm text-muted-foreground">{t("companies.empty")}</p>}
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      <ListCapNote count={data?.length} />
+      {!loading && !error && !data?.length && <p className="text-sm text-muted-foreground">{t("companies.empty")}</p>}
 
       {data?.map((c) => (
         <CompanyCard key={c.id} company={c} onChange={reload} />
@@ -177,14 +185,20 @@ function CompanyCard({ company, onChange }: { company: Company; onChange: () => 
   const [contact, setContact] = useState({ full_name: "", position: "", phone: "", email: "" });
   const [adding, setAdding] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // Amal kutilayotganda tugmalar o'chadi — ikki marta bosish ikki kontakt
+  // yaratardi (A15).
+  const [pending, setPending] = useState(false);
 
   const act = (fn: () => Promise<unknown>) => async () => {
     setErr("");
+    setPending(true);
     try {
       await fn();
       onChange();
     } catch (e) {
       setErr(errorText(e));
+    } finally {
+      setPending(false);
     }
   };
 
@@ -253,7 +267,7 @@ function CompanyCard({ company, onChange }: { company: Company; onChange: () => 
             />
             <Button
               size="sm"
-              disabled={!contact.full_name.trim()}
+              disabled={pending || !contact.full_name.trim()}
               onClick={act(async () => {
                 await api.addContact(company.id, { ...contact, is_primary: !company.contacts.length });
                 setContact({ full_name: "", position: "", phone: "", email: "" });
@@ -279,13 +293,13 @@ function CompanyCard({ company, onChange }: { company: Company; onChange: () => 
         {err && <p className="text-xs text-destructive">{err}</p>}
         <div className="flex gap-2 pt-1">
           {company.archived_at ? (
-            <Button size="sm" variant="outline" onClick={act(() => api.restoreCompany(company.id))}>
+            <Button size="sm" variant="outline" disabled={pending} onClick={act(() => api.restoreCompany(company.id))}>
               {t("companies.restore")}
             </Button>
           ) : (
             /* O'CHIRISH tugmasi YO'Q: korxonaga tarixiy nomzodliklar havola
                qiladi, DB'da RESTRICT. Faol vakansiyasi bo'lsa server 409 beradi. */
-            <Button size="sm" variant="outline" onClick={act(() => api.archiveCompany(company.id))}>
+            <Button size="sm" variant="outline" disabled={pending} onClick={act(() => api.archiveCompany(company.id))}>
               {t("companies.archive")}
             </Button>
           )}

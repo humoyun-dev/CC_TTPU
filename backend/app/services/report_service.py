@@ -34,6 +34,8 @@ from sqlalchemy import Select, String, and_, case, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from app.core.academic import TZ
+
 from app.models.ai_cache import AIScoreCache
 from app.models.application import (
     Application,
@@ -74,9 +76,11 @@ def _range(date_from: date | None, date_to: date | None) -> tuple[datetime | Non
     `date_to` ni `<=` bilan solishtirish kunning 00:00 dan keyingi hamma
     narsasini tashlab yuborardi — "bugungi" hisobot bo'sh chiqardi.
     """
-    start = datetime.combine(date_from, datetime.min.time(), tzinfo=UTC) if date_from else None
+    # Kun — TOSHKENT kuni (qaror IN), ish joyi bilan bir xil. UTC bo'lsa
+    # Toshkentda 00:00–05:00 dagi hodisalar oldingi kunga tushardi.
+    start = datetime.combine(date_from, datetime.min.time(), tzinfo=TZ) if date_from else None
     end = (
-        datetime.combine(date_to + timedelta(days=1), datetime.min.time(), tzinfo=UTC)
+        datetime.combine(date_to + timedelta(days=1), datetime.min.time(), tzinfo=TZ)
         if date_to
         else None
     )

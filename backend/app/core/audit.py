@@ -56,7 +56,9 @@ def record(
             target_type=target_type,
             target_id=str(target_id) if target_id is not None else None,
             meta=meta or {},
-            ip=ip,
+            # nginx `X-Real-IP` ni o'zi qo'yadi; to'g'ridan-to'g'ri :8000 ga
+            # kelgan uzun sarlavha VARCHAR(64) ni toshirib 500 bermasin.
+            ip=ip[:64] if ip else None,
         )
     )
 

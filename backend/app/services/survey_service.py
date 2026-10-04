@@ -61,14 +61,16 @@ async def record(
         idempotency_key=payload.idempotency_key,
         recorded_by=recorded_by,
     )
-    db.add(survey)
     try:
-        await db.flush()
+        # SAVEPOINT, `db.rollback()` emas: rollback chaqiruvchining yozuvlarini
+        # ham bekor qilardi (masalan anketa yakunidagi `completed_at`).
+        async with db.begin_nested():
+            db.add(survey)
+            await db.flush()
     except IntegrityError:
         # Parallel so'rov SHU kalit bilan bizdan oldin yozib ulgurdi (TOCTOU:
         # yuqoridagi SELECT va bu FLUSH orasida). UNIQUE indeks yakuniy hakam —
         # 500 emas, mavjud qatorni qaytaramiz.
-        await db.rollback()
         if payload.idempotency_key:
             existing = await _by_idempotency_key(db, payload.idempotency_key)
             if existing is not None:

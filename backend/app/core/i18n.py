@@ -67,11 +67,27 @@ def normalize_lang(value: str | UserLanguage | None) -> UserLanguage:
         return value
     if not value:
         return _DEFAULT
-    head = value.split(",")[0].strip().split("-")[0].split(";")[0].upper()
-    try:
-        return UserLanguage(head)
-    except ValueError:
-        return _DEFAULT
+    # `Accept-Language: fr, ru;q=0.9` — birinchisi qo'llab-quvvatlanmasa
+    # keyingisi (q bo'yicha) olinadi; ilgari faqat birinchisiga qaralardi.
+    ranked = []
+    for i, part in enumerate(value.split(",")):
+        tag, _, params = part.strip().partition(";")
+        q = 1.0
+        name, _, raw_q = params.replace(" ", "").lower().partition("=")
+        if name == "q":
+            try:
+                q = float(raw_q)
+            except ValueError:
+                q = 0.0
+        if q <= 0:
+            continue  # q=0 — "bu til qabul qilinmaydi" (RFC 9110)
+        ranked.append((-q, i, tag.split("-")[0].strip().upper()))
+    for _, _, code in sorted(ranked):
+        try:
+            return UserLanguage(code)
+        except ValueError:
+            continue
+    return _DEFAULT
 
 
 def t(key: str, lang: str | UserLanguage | None = None, /, **kwargs: object) -> str:

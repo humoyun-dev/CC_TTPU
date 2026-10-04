@@ -202,4 +202,5 @@ app.include_router(api_router, prefix=settings.API_V1_PREFIX)
 
 @app.get("/health", tags=["meta"])
 async def health() -> dict:
-    return {"status": "ok", "env": settings.ENVIRONMENT, "ai_provider": settings.AI_PROVIDER}
+    # Muhit va AI provayderi OCHIQ endpointda aytilmaydi (nginx /health ni ochadi).
+    return {"status": "ok"}

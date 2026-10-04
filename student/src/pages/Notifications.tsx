@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { api } from "@/lib/api";
+import { api, errorText } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
@@ -31,9 +31,13 @@ export function Notifications() {
   const unread = data?.filter((n) => !n.read).length ?? 0;
 
   async function markAll() {
-    await api.markNotificationsRead();
-    toast.success(t("notif.allRead"));
-    reload();
+    try {
+      await api.markNotificationsRead();
+      toast.success(t("notif.allRead"));
+      reload();
+    } catch (e) {
+      toast.error(errorText(e));
+    }
   }
 
   return (

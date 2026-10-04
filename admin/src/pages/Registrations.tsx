@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, catalogLabel, type OpenRegistration, type StudentRow, errorText } from "@/lib/api";
+import { api, catalogLabel, LIST_LIMIT, type OpenRegistration, type StudentRow, errorText } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,8 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/sonner";
 import { Badge, Card, CardContent } from "@/components/ui/card";
 import { fmtDateTime } from "@/lib/utils";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ListCapNote } from "@/components/ui/empty";
 
 /**
  * Ro'yxatdan o'tish (0022).
@@ -40,13 +42,23 @@ export function Registrations() {
   );
 }
 
+function LoadError({ error }: { error: string }) {
+  return (
+    <Alert variant="destructive">
+      <AlertDescription>{error}</AlertDescription>
+    </Alert>
+  );
+}
+
 function OpenList() {
   const { t } = useTranslation();
-  const { data, loading, reload } = useApi(() => api.openRegistrations(), []);
+  const { data, loading, error, reload } = useApi(() => api.openRegistrations(), []);
   if (loading) return <SkeletonRows rows={3} />;
+  if (error) return <LoadError error={error} />;
   if (data && !data.length) return <p className="text-sm text-muted-foreground">{t("regs.noOpen")}</p>;
   return (
     <div className="space-y-2">
+      <ListCapNote count={data?.length} />
       {data?.map((r) => (
         <OpenRow key={r.user_id} row={r} onChanged={reload} />
       ))}
@@ -163,7 +175,10 @@ function OpenRow({ row, onChanged }: { row: OpenRegistration; onChanged: () => v
 
 function UnverifiedList() {
   const { t, i18n } = useTranslation();
-  const { data, loading, reload } = useApi(() => api.searchStudents({ registry_verified: "false" }), []);
+  const { data, loading, error, reload } = useApi(
+    () => api.searchStudents({ registry_verified: "false", limit: String(LIST_LIMIT) }),
+    [],
+  );
   const [busy, setBusy] = useState("");
 
   const verify = async (s: StudentRow) => {
@@ -180,10 +195,12 @@ function UnverifiedList() {
   };
 
   if (loading) return <SkeletonRows rows={3} />;
+  if (error) return <LoadError error={error} />;
   if (data && !data.length) return <p className="text-sm text-muted-foreground">{t("regs.noUnverified")}</p>;
   return (
     <div className="space-y-2">
       <p className="text-xs text-muted-foreground">{t("regs.verifyHint")}</p>
+      <ListCapNote count={data?.length} />
       {data?.map((s) => (
         <Card key={s.student_id}>
           <CardContent className="flex flex-wrap items-center gap-2 p-4 text-sm">

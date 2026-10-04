@@ -11,6 +11,23 @@ export const token = {
   clear: () => storage.remove(TOKEN_KEY),
 };
 
+/**
+ * Sessiya tugadi (token yaroqsiz/muddati o'tgan) — `AuthProvider` shu
+ * hodisani tinglab foydalanuvchini kirish sahifasiga qaytaradi. Ilgari
+ * 401 dan keyin panel ochiq qolar va har amal tushunarsiz xato berardi (A7).
+ */
+export const SESSION_EXPIRED = "ttpu:session-expired";
+
+/**
+ * Ro'yxat so'rovlari uchun qator chegarasi — backend maksimumi
+ * (`core/pagination.py`: standart 50, ko'pi 200). Ilgari limit
+ * yuborilmasdi va navbatlar 50 qatordan keyin INDAMAY kesilardi (A3).
+ * Javobda jami son yo'q: aynan shuncha qator kelsa, davomi bo'lishi
+ * mumkin — sahifa buni `ListCapNote` bilan aytadi.
+ */
+export const LIST_LIMIT = 200;
+const LIMIT_QS = `limit=${LIST_LIMIT}`;
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, detail: string) {
@@ -69,6 +86,11 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   headers.set("Accept-Language", storage.get("ttpu_lang") ?? "uz");
 
   const res = await fetch(`${BASE}${path}`, { ...init, headers });
+  // `/auth/password` da 401 — joriy parol noto'g'ri degani, sessiya emas.
+  if (res.status === 401 && t && path !== "/auth/password") {
+    token.clear();
+    window.dispatchEvent(new Event(SESSION_EXPIRED));
+  }
   if (res.status === 204) return undefined as T;
   const ct = res.headers.get("content-type") ?? "";
   const payload = ct.includes("application/json") ? await res.json() : await res.text();
@@ -122,10 +144,10 @@ export const api = {
     const p = new URLSearchParams();
     if (q.status) p.set("status", q.status);
     if (q.visibility) p.set("visibility", q.visibility);
-    const qs = p.toString();
-    return req<Job[]>(`/admin/jobs${qs ? `?${qs}` : ""}`);
+    p.set("limit", String(LIST_LIMIT));
+    return req<Job[]>(`/admin/jobs?${p}`);
   },
-  pipeline: () => req<PipelineJob[]>("/admin/pipeline"),
+  pipeline: () => req<PipelineJob[]>(`/admin/pipeline?${LIMIT_QS}`),
   shortlist: (id: string, topN = 10) =>
     req<ShortlistResult>(`/admin/jobs/${id}/shortlist?top_n=${topN}`, { method: "POST" }),
   // FON rejimi: javob darhol qaytadi (`task_id`), saralash worker'da
@@ -139,18 +161,18 @@ export const api = {
     ),
   shortlistStatus: (taskId: string) =>
     req<ShortlistStatus>(`/admin/shortlist-status/${taskId}`),
-  candidates: (id: string) => req<Candidate[]>(`/admin/jobs/${id}/candidates`),
+  candidates: (id: string) => req<Candidate[]>(`/admin/jobs/${id}/candidates?${LIMIT_QS}`),
   // Kanalga joylash. YOPIQ vakansiyada backend 409 qaytaradi (reja §7) —
   // UI tugmani ko'rsatmaydi, lekin yakuniy qaror backendda.
   publishJob: (id: string) => req<Job>(`/admin/jobs/${id}/publish`, { method: "POST" }),
-  reviewQueue: () => req<ReviewRow[]>("/admin/documents/review-queue"),
+  reviewQueue: () => req<ReviewRow[]>(`/admin/documents/review-queue?${LIMIT_QS}`),
   // Korxonalar
   companies: (q?: string, includeArchived = false) => {
     const p = new URLSearchParams();
     if (q) p.set("q", q);
     if (includeArchived) p.set("include_archived", "true");
-    const qs = p.toString();
-    return req<Company[]>(`/companies${qs ? `?${qs}` : ""}`);
+    p.set("limit", String(LIST_LIMIT));
+    return req<Company[]>(`/companies?${p}`);
   },
   createCompany: (b: CompanyBody) =>
     req<Company>("/companies", { method: "POST", body: JSON.stringify(b) }),
@@ -198,8 +220,8 @@ export const api = {
     if (q.company_id) p.set("company_id", q.company_id);
     if (q.status) p.set("status", q.status);
     if (q.mine) p.set("mine", "true");
-    const qs = p.toString();
-    return req<CandidateList[]>(`/lists${qs ? `?${qs}` : ""}`);
+    p.set("limit", String(LIST_LIMIT));
+    return req<CandidateList[]>(`/lists?${p}`);
   },
   candidateList: (id: string) => req<CandidateList>(`/lists/${id}`),
   createCandidateList: (body: {
@@ -247,8 +269,8 @@ export const api = {
     const p = new URLSearchParams();
     if (q.mine) p.set("mine", "true");
     if (q.overdue_only) p.set("overdue_only", "true");
-    const qs = p.toString();
-    return req<StaffFollowUp[]>(`/admin/followups${qs ? `?${qs}` : ""}`);
+    p.set("limit", String(LIST_LIMIT));
+    return req<StaffFollowUp[]>(`/admin/followups?${p}`);
   },
   resolveFollowup: (id: string, note: string) =>
     req<StaffFollowUp>(`/admin/followups/${id}/resolve`, {
@@ -301,7 +323,7 @@ export const api = {
     if (!res.ok) {
       const ct = res.headers.get("content-type") ?? "";
       const d = ct.includes("json") ? (await res.json()).detail : await res.text();
-      throw new ApiError(res.status, String(d));
+      throw new ApiError(res.status, detailToText(d));
     }
     const url = URL.createObjectURL(await res.blob());
     const a = document.createElement("a");
@@ -367,7 +389,7 @@ export const api = {
     }),
 
   // Ro'yxatdan o'tish anketasi (0022): chala qolganlar va qo'lda tasdiq
-  openRegistrations: () => req<OpenRegistration[]>("/admin/registrations"),
+  openRegistrations: () => req<OpenRegistration[]>(`/admin/registrations?${LIMIT_QS}`),
   fillRegistration: (userId: string, step: string, value: unknown) =>
     req<RegistrationState>(`/admin/registrations/${userId}`, {
       method: "PATCH",
@@ -429,8 +451,8 @@ export const api = {
     if (q.status) p.set("status", q.status);
     if (q.type) p.set("type", q.type);
     if (q.mine) p.set("mine", "true");
-    const qs = p.toString();
-    return req<StaffRequest[]>(`/admin/requests${qs ? `?${qs}` : ""}`);
+    p.set("limit", String(LIST_LIMIT));
+    return req<StaffRequest[]>(`/admin/requests?${p}`);
   },
   // Koordinator ish joyi (reja 2-bosqich) — "bugungi ish" bitta so'rovda.
   workbench: () => req<Workbench>("/admin/workbench"),
@@ -476,7 +498,7 @@ export const api = {
     if (!res.ok) {
       const ct = res.headers.get("content-type") ?? "";
       const d = ct.includes("json") ? (await res.json()).detail : await res.text();
-      throw new ApiError(res.status, String(d));
+      throw new ApiError(res.status, detailToText(d));
     }
     const url = URL.createObjectURL(await res.blob());
     window.open(url, "_blank", "noopener");

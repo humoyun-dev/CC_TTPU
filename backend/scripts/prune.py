@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import sys
+from datetime import timedelta
 
 from sqlalchemy import text
 
@@ -90,6 +91,11 @@ _AI_CACHE = (
 )
 
 
+# Yuklashda fayl AVVAL omborga, qator KEYIN DB'ga yoziladi (commit). Shu
+# oraliqdagi fayl "yetim" ko'rinadi — undan yosh fayllarga tegilmaydi.
+MIN_ORPHAN_AGE = timedelta(hours=1)
+
+
 async def _orphan_objects(apply: bool) -> None:
     """Omborda bor, lekin DB'da YO'Q fayllar.
 
@@ -136,9 +142,21 @@ async def _orphan_objects(apply: bool) -> None:
         if len(orphans) > 5:
             print(f"{'':24}   ... yana {len(orphans) - 5} ta")
         return
+    try:
+        young = storage.young_object_keys(MIN_ORPHAN_AGE)
+    except Exception as exc:  # noqa: BLE001
+        # YOPIQ holatda yiqiladi: yoshi noma'lum bo'lsa hech narsa
+        # o'chirilmaydi — yuklanayotgan faylni o'chirib yuborishdan ko'ra
+        # keyingi ishga qoldirgan yaxshi.
+        print(f"{'':24} TO'XTATILDI: fayl yoshi aniqlanmadi ({exc}) — hech narsa o'chirilmadi")
+        return
+    skipped = [k for k in orphans if k in young]
     for k in orphans:
-        storage.remove_document(k)
-    print(f"{'':24} O'CHIRILDI: {len(orphans)} fayl")
+        if k not in young:
+            storage.remove_document(k)
+    print(f"{'':24} O'CHIRILDI: {len(orphans) - len(skipped)} fayl")
+    if skipped:
+        print(f"{'':24} O'TKAZILDI: {len(skipped)} ta yangi fayl (yuklash davom etayotgan bo'lishi mumkin)")
 
 
 async def main(args: argparse.Namespace) -> None:
@@ -200,7 +218,7 @@ if __name__ == "__main__":
         "--apply", action="store_true", help="haqiqatan o'chirish (standart: quruq ish)"
     )
     ns = p.parse_args()
-    for name in ("outbox_days", "access_logs_days", "audit_days"):
+    for name in ("outbox_days", "access_logs_days", "audit_days", "ai_cache_days"):
         v = getattr(ns, name)
         if v is not None and v < 1:
             print(f"{name}: kun soni 1 dan kichik bo'lmasligi kerak", file=sys.stderr)

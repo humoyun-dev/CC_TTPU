@@ -82,7 +82,7 @@
   "profile.telegramLinked": "Ваш Telegram привязан:",
   "profile.telegramHint": "Привяжите Telegram, чтобы получать уведомления и пользоваться ботом.",
   "profile.linkTelegram": "Привязать Telegram",
-  "profile.telegramNotConfigured": "Telegram-бот не настроен (TELEGRAM_BOT_USERNAME). Обратитесь к администратору.",
+  "profile.telegramNotConfigured": "Извините, привязка Telegram сейчас недоступна. Пожалуйста, попробуйте позже или обратитесь в центр карьеры.",
   "login.forgot": "Восстановить / установить пароль",
   "login.resetTitle": "Восстановление пароля",
   "login.resetHint": "Введите студенческий ID или почту. Если Telegram привязан, запрос придёт в бот. Пароль можно задать и из бота — кнопка «Пароль для сайта».",
@@ -263,5 +263,10 @@
   "career.learn": "Нужно изучить (пока не пишите в резюме)",
   "career.aiUnavailable": "Рекомендации ИИ сейчас недоступны — попробуйте позже.",
   "career.fit": "Соответствие выбранной вакансии",
-  "doctype.EMPLOYMENT_PROOF": "Документ с места работы"
+  "doctype.EMPLOYMENT_PROOF": "Документ с места работы",
+  "app.brand": "Трудоустройство студентов",
+  "nav.menu": "Меню",
+  "common.close": "Закрыть",
+  "common.retry": "Повторить",
+  "common.checkFields": "Пожалуйста, проверьте поля формы и отправьте ещё раз"
 }
