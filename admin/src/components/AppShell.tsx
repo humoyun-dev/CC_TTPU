@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { LucideIcon } from "lucide-react";
@@ -42,8 +42,10 @@ export type NavItem = {
   label: string;
   icon: LucideIcon;
   perm: string;
-  count?: number;
 };
+
+/** Bo'lim yonidagi son: `n` — ochiq ishlar, `late` — shulardan muddati o'tgani. */
+type NavCount = { n: number; late: number; unread?: boolean };
 
 /**
  * Navigatsiya — har bandda kerakli RUXSAT yozilgan va ro'yxat shunga qarab
@@ -56,9 +58,6 @@ export type NavItem = {
 export function useNavItems(): NavItem[] {
   const { t } = useTranslation();
   const { me } = useAuth();
-  // O'qilmaganlar soni — yorliq matnida emas, alohida `count` maydonida
-  // (nishon `NavRow` ichida bir marta chiziladi).
-  const { data: unread } = useApi(() => api.unreadCount(), []);
   const items: NavItem[] = [
     // BIRINCHI: `home` shu ro'yxatning birinchi elementidan olinadi, ya'ni
     // koordinator kirgach darhol "bugungi ish" ekranini ko'radi.
@@ -93,13 +92,7 @@ export function useNavItems(): NavItem[] {
     // Bildirishnomalar -> RUXSAT KERAK EMAS: har kim FAQAT o'zining
     // xabarini ko'radi (`recipient_user_id = user.id`). Ruxsat matritsasi
     // ROLLARGA tegishli, bu esa egalikка — shuning uchun `perm` bo'sh.
-    {
-      to: "/notifications",
-      label: t("nav.notifications"),
-      icon: Bell,
-      perm: "",
-      count: unread?.unread,
-    },
+    { to: "/notifications", label: t("nav.notifications"), icon: Bell, perm: "" },
     // Katalog -> CATALOG_WRITE (rahbar + texnik admin)
     { to: "/catalog", label: t("nav.catalog"), icon: ListTree, perm: "CATALOG_WRITE" },
   ];
@@ -112,6 +105,54 @@ export function useNavItems(): NavItem[] {
     if (queue) visible.splice(Math.min(2, visible.length), 0, queue);
   }
   return visible;
+}
+
+/**
+ * Yon ustundagi sonlar — bosh sahifadagi navbatlar O'RNIGA (egasi, 2026-10-05).
+ *
+ * Ilgari kirgan zahoti sakkizta navbat va o'nlab "amal qiling" havolasi
+ * kutib olardi. Endi ochiq ishlar soni o'z bo'limi yonida turadi, ish esa
+ * o'sha sahifada bajariladi. Manba — o'sha `/admin/workbench` (yangi
+ * endpoint yo'q); faqat `REQUEST_REVIEW` (koordinator) uchun so'raladi.
+ *
+ * Har sahifa o'tishida JIM yangilanadi: arizani o'ziga olgach yoki hujjatni
+ * tasdiqlagach son darhol kamayadi; eski son yangisi kelguncha turadi.
+ */
+function useNavCounts(): Record<string, NavCount> {
+  const { me } = useAuth();
+  const { pathname } = useLocation();
+  const canQueue = (me?.permissions ?? []).includes("REQUEST_REVIEW");
+  const unread = useApi(() => api.unreadCount(), []);
+  const wb = useApi(
+    () => (canQueue ? api.workbench() : Promise.resolve(null)),
+    [canQueue],
+  );
+  const seen = useRef(pathname);
+  const { reload: reloadUnread } = unread;
+  const { reload: reloadWb } = wb;
+  useEffect(() => {
+    if (seen.current === pathname) return;
+    seen.current = pathname;
+    void reloadUnread();
+    void reloadWb();
+  }, [pathname, reloadUnread, reloadWb]);
+
+  const out: Record<string, NavCount> = {};
+  if (unread.data?.unread) {
+    out["/notifications"] = { n: unread.data.unread, late: 0, unread: true };
+  }
+  const w = wb.data;
+  if (w) {
+    // Arizalar: menga biriktirilgan + egasiz navbat — ikkalasi ham "ochiq murojaat".
+    out["/requests"] = { n: w.arizalarim.jami + w.egasiz_navbat.jami, late: w.arizalarim.kechikkan };
+    out["/followups"] = { n: w.kuzatuv.jami, late: 0 };
+    out["/review"] = { n: w.hujjatlar.jami, late: 0 };
+    out["/lists"] = { n: w.korxona_javobi_kutilmoqda.jami, late: 0 };
+    out["/companies"] = { n: w.korxona_qadamlari.jami, late: w.korxona_qadamlari.kechikkan };
+    // Konveyer: ko'rilmagan korxona fikri + suhbatlar (natijasi yozilmagan o'tgani — kechikkan).
+    out["/pipeline"] = { n: w.korxona_fikri.jami + w.suhbatlar.jami, late: w.suhbatlar.kechikkan };
+  }
+  return out;
 }
 
 /** Muhr to'q fonda — oq doira ichida (belgi ko'k rangda chizilgan). */
@@ -133,8 +174,27 @@ function Brand({ compact = false }: { compact?: boolean }) {
 }
 
 /** Desktop ustuni va mobil panel uchun YAGONA navigatsiya qatori. */
-function NavRow({ item, onNavigate }: { item: NavItem; onNavigate?: () => void }) {
-  const { to, label, icon: Icon, count } = item;
+function NavRow({
+  item,
+  count,
+  onNavigate,
+}: {
+  item: NavItem;
+  count?: NavCount;
+  onNavigate?: () => void;
+}) {
+  const { t } = useTranslation();
+  const { to, label, icon: Icon } = item;
+  // Ovoz faqat "hozir amal qiling" da (One Loud Voice): muddati o'tgan ish
+  // yoki o'qilmagan xabar — to'q sariq; oddiy ochiq ishlar soni — sokin.
+  const loud = !!count && (count.unread || count.late > 0);
+  const hint = !count
+    ? ""
+    : count.unread
+      ? t("nav.badgeUnread", { n: count.n })
+      : count.late > 0
+        ? t("nav.badgeLate", { n: count.n, late: count.late })
+        : t("nav.badgeOpen", { n: count.n });
   return (
     <NavLink
       to={to}
@@ -158,9 +218,17 @@ function NavRow({ item, onNavigate }: { item: NavItem; onNavigate?: () => void }
             strokeWidth={1.75}
           />
           <span className="truncate">{label}</span>
-          {count ? (
-            <Badge variant="signal" className="ml-auto tabular-nums">
-              {count}
+          {count && count.n > 0 ? (
+            <Badge
+              variant={loud ? "signal" : "default"}
+              title={hint}
+              className={cn(
+                "ml-auto tabular-nums",
+                !loud && "border-white/15 bg-white/10 text-white",
+              )}
+            >
+              <span aria-hidden>{count.n}</span>
+              <span className="sr-only">{hint}</span>
             </Badge>
           ) : null}
         </>
@@ -200,6 +268,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const { me, logout } = useAuth();
   const items = useNavItems();
+  const counts = useNavCounts();
+  // Mobil: sonlar yopiq menyu ichida — muddati o'tgan ish yoki o'qilmagan
+  // xabar bo'lsa menyu tugmasida nuqta.
+  const loudAnywhere = Object.values(counts).some((c) => c.unread || c.late > 0);
   const [menuOpen, setMenuOpen] = useState(false);
   const { pathname } = useLocation();
 
@@ -213,7 +285,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
         <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto pt-3">
           {items.map((item) => (
-            <NavRow key={item.to} item={item} />
+            <NavRow key={item.to} item={item} count={counts[item.to]} />
           ))}
         </nav>
         <div className="mt-3 space-y-2 border-t border-sidebar-border pt-3">
@@ -231,9 +303,15 @@ export function AppShell({ children }: { children: ReactNode }) {
                 variant="ghost"
                 size="icon"
                 aria-label={t("nav.menu")}
-                className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-white"
+                className="relative text-sidebar-foreground hover:bg-sidebar-accent hover:text-white"
               >
                 <Menu />
+                {loudAnywhere && (
+                  <span
+                    aria-hidden
+                    className="absolute right-1.5 top-1.5 size-2 rounded-full bg-signal ring-2 ring-sidebar"
+                  />
+                )}
               </Button>
             </SheetTrigger>
             <SheetContent side="left" className="border-sidebar-border bg-sidebar p-0">
@@ -245,6 +323,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <NavRow
                     key={`${item.to}-${pathname}`}
                     item={item}
+                    count={counts[item.to]}
                     onNavigate={() => setMenuOpen(false)}
                   />
                 ))}

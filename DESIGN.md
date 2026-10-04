@@ -301,7 +301,7 @@ Pale Steel "tray" ichida (36px, 8px burchak, 3px ichki chekka); faol tab oq, che
 ### Navigation
 - **Talaba portali:** oq yon ustun, Separator bilan bo'lingan. Band — 13px/500, 16px ikonka (1.75 chiziq), 8×10px chekka, 6px burchak. Faol — Turin Institutional Blue fonda oq; oddiy — `muted-foreground`, hover'da Pale Steel. Ikonka hover'da 10% kattalashadi.
 - **Xodim konsoli:** Console Night ustun; faol band ko'k, hover `sidebar-accent`. Muhr to'q fonda oq doira ichida.
-- **Nishon:** o'qilmaganlar soni o'ng chetda `signal` teg bilan; faol qatorda oq chegarali variant.
+- **Nishon:** bo'limdagi ochiq ishlar soni o'ng chetda. Oddiy son — sokin (oq 10% fon, oq matn); to'q sariq `signal` faqat "hozir amal qiling" bo'lsa: bo'limda muddati o'tgan ish yoki o'qilmagan xabar bor. Belgi sarlavhasi (title) va ekran o'quvchi matni sonning ma'nosini aytadi. Mobilda yopiq menyu tugmasida signal nuqta. Bosh sahifa navbat emas — faqat analitika (egasi, 2026-10-05).
 - **Mobil:** sticky sarlavha (talabada oq 95% + blur, xodimda Console Night), menyu tugmasi `Sheet` panelni chapdan ochadi; marshrut o'zgarsa panel yopiladi.
 
 ### Alerts

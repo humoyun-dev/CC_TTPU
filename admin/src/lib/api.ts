@@ -454,19 +454,8 @@ export const api = {
     p.set("limit", String(LIST_LIMIT));
     return req<StaffRequest[]>(`/admin/requests?${p}`);
   },
-  // Koordinator ish joyi (reja 2-bosqich) — "bugungi ish" bitta so'rovda.
+  // Ochiq ishlar sonlari — yon ustundagi bo'lim belgilari manbai.
   workbench: () => req<Workbench>("/admin/workbench"),
-  // Ommaviy amal — natija HAR ELEMENT bo'yicha: bitta yaroqsiz ariza
-  // butun partiyani bekor qilmaydi.
-  workbenchBulk: (body: {
-    ids: string[];
-    action: "claim" | "due";
-    due_at?: string | null;
-  }) =>
-    req<BulkResult>("/admin/workbench/bulk", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
   // Tafsilot — hujjatlar bilan. Navbat javobida `documents` bo'sh bo'ladi.
   requestDetail: (id: string) => req<StaffRequest>(`/admin/requests/${id}`),
   claimRequest: (id: string) =>
@@ -1038,15 +1027,8 @@ export const PARTNERSHIP_STATUSES = [
 ] as const;
 
 // ── Bandlik arizalari navbati ──────────────────────────────────────────────
-export type BulkResult = {
-  bajarildi: string[];
-  bajarilmadi: { id: string; sabab: string }[];
-  jami: number;
-  chegaradan_oshdi: number;
-};
 export type WorkbenchItem = {
   id: string;
-  // Keyingi qadam KODI — matn `workbench.step_<KOD>` tarjimasidan olinadi.
   qadam?: string;
   // Korxona qadamida: xodim o'zi yozgan erkin matn (tarjima qilinmaydi).
   keyingi_qadam?: string;

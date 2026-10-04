@@ -19,12 +19,11 @@ import {
   Briefcase,
   CheckCircle2,
   ClipboardList,
-  Inbox,
   RefreshCw,
   TriangleAlert,
   Users,
 } from "lucide-react";
-import { api, ApiError, type ReportPayload, type WorkbenchItem } from "@/lib/api";
+import { api, type ReportPayload } from "@/lib/api";
 import { courseLabel } from "@/lib/course";
 import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
@@ -32,13 +31,10 @@ import { PageHeader } from "@/components/AppShell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Empty } from "@/components/ui/empty";
-import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { InfoTip } from "@/components/ui/tooltip";
-import { toast } from "@/components/ui/sonner";
 import {
   ChartContainer,
   ChartLegend,
@@ -47,7 +43,7 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart";
-import { cn, fmtDate, fmtDateTime, localIsoDate } from "@/lib/utils";
+import { cn, localIsoDate } from "@/lib/utils";
 
 /**
  * Bosh sahifa — koordinator va rahbar uchun YAGONA panel.
@@ -57,16 +53,17 @@ import { cn, fmtDate, fmtDateTime, localIsoDate } from "@/lib/utils";
  * ketyapti?" degan savolga javob bermasdi — buning uchun hisobotlar
  * sahifasiga o'tib, har kesimni qo'lda tanlash kerak edi.
  *
- * Endi bitta ekranda uch qatlam:
- *   1. O'LCHOVLAR — davr bo'yicha asosiy sonlar va OLDINGI teng davrga
- *      nisbatan o'zgarish (delta HAQIQIY: ikkinchi so'rov bilan olinadi,
- *      taxmin qilinmaydi);
- *   2. DIAGRAMMALAR — voronka, arizalar holati, yo'nalishlar kesimi;
- *   3. NAVBATLAR — aynan shu odam bajarishi kerak bo'lgan ish.
+ * Endi bosh sahifa FAQAT ANALITIKA (egasi, 2026-10-05): kirgan zahoti
+ * sakkizta navbat va o'nlab "amal qiling" havolasi kutib olardi. Ochiq
+ * ishlar SONI endi yon ustunda o'z bo'limi yonida (`useNavItems`), ish
+ * esa o'sha bo'lim sahifasida bajariladi.
  *
- * Har bo'lim RUXSAT bilan qo'riqlanadi: rahbarda `REQUEST_REVIEW` yo'q
- * (navbat ko'rinmaydi), koordinatorda `AUDIT_READ` yo'q (tizim holati
- * ko'rinmaydi). Bo'lim yashirinadi, xato chiqmaydi.
+ *   1. O'LCHOVLAR — davr bo'yicha asosiy sonlar va OLDINGI teng davrga
+ *      nisbatan o'zgarish (delta HAQIQIY: ikkinchi so'rov bilan olinadi);
+ *   2. DIAGRAMMALAR — voronka, arizalar holati, yo'nalish va kurs kesimi.
+ *
+ * Har bo'lim RUXSAT bilan qo'riqlanadi: koordinatorda `AUDIT_READ` yo'q
+ * (tizim holati ko'rinmaydi). Bo'lim yashirinadi, xato chiqmaydi.
  */
 
 /** Davr tanlovi — kunlarda. `null` = butun davr (sana filtrisiz). */
@@ -108,7 +105,6 @@ export function Workbench() {
   const { t } = useTranslation();
   const { me } = useAuth();
   const perms = me?.permissions ?? [];
-  const canQueue = perms.includes("REQUEST_REVIEW");
   const canReport = perms.includes("REPORT_READ");
   const canAudit = perms.includes("AUDIT_READ");
 
@@ -118,10 +114,6 @@ export function Workbench() {
 
   // Har so'rov O'Z ruxsatiga bog'langan: ruxsat bo'lmasa umuman
   // yuborilmaydi (bo'sh javob qaytadi), ya'ni panel 403 ko'rsatmaydi.
-  const wb = useApi(
-    () => (canQueue ? api.workbench() : Promise.resolve(null)),
-    [canQueue],
-  );
   const funnel = useApi(
     () => (canReport ? api.report("funnel", cur) : Promise.resolve(null)),
     [canReport, period],
@@ -160,16 +152,16 @@ export function Workbench() {
   );
 
   const reloadAll = () => {
-    wb.reload();
     funnel.reload();
     counts.reload();
     countsPrev.reload();
     requests.reload();
     students.reload();
+    byCourse.reload();
     health.reload();
   };
 
-  if (!canQueue && !canReport && !canAudit) {
+  if (!canReport && !canAudit) {
     return (
       <div className="space-y-4">
         <PageHeader title={t("dash.title")} />
@@ -179,41 +171,26 @@ export function Workbench() {
   }
 
   return (
-    // Tartib = ish tartibi: avval BUGUNGI ISH (navbatlar), keyin jarayon
-    // o'lchovlari. Ilgari navbat diagrammalardan keyin, "3-qatlam"da edi va
-    // 1366×768 ekranda birinchi qator ko'rinish maydonidan pastga tushardi.
     <div className="space-y-8">
       <PageHeader
-        title={canQueue ? t("workbench.title") : t("dash.title")}
-        subtitle={canQueue ? t("dash.subtitle") : undefined}
+        title={t("dash.title")}
+        subtitle={t("dash.subtitle")}
         actions={
-          <div className="flex items-center gap-2">
-            {/* Yagona umumiy son — MENING muddati o'tgan ishlarim. Navbatlar
-                soni o'z bo'limida; ularni qo'shib bitta "e'tibor" soni qilish
-                "meniki"mi yoki "bo'limniki"mi degan savolga javob bermasdi. */}
-            {canQueue && !!wb.data?.kechikkan && (
-              <Badge variant="signal" className="tabular-nums">
-                {t("workbench.overdue", { n: wb.data.kechikkan })}
-              </Badge>
-            )}
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={reloadAll}
-              aria-label={t("common.refresh")}
-            >
-              <RefreshCw />
-            </Button>
-          </div>
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={reloadAll}
+            aria-label={t("common.refresh")}
+          >
+            <RefreshCw />
+          </Button>
         }
       />
 
-      {canQueue && <Queues wb={wb} />}
-
       {canReport && (
         // Davr tanlovi FAQAT shu bo'limga ta'sir qiladi — shuning uchun u
-        // sahifa sarlavhasida emas, bo'lim sarlavhasida turadi. Navbatlar
-        // davrga bog'liq emas.
+        // sahifa sarlavhasida emas, bo'lim sarlavhasida turadi. Kesimlar
+        // (yo'nalish, kurs) davrga bog'liq emas.
         <section aria-labelledby="dash-process" className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 id="dash-process" className="text-sm font-semibold">
@@ -446,6 +423,7 @@ function FunnelChart({ q }: { q: Q<ReportPayload> }) {
                 width={128}
                 tickLine={false}
                 axisLine={false}
+                tick={<WrapTick max={18} />}
               />
               <ChartTooltip
                 cursor={false}
@@ -612,7 +590,9 @@ function ProgrammeChart({
           <Empty title={t("dash.noData")} className="border-0 py-10" />
         ) : (
           <ChartContainer config={config} className="aspect-auto h-60 w-full animate-page-in">
-            <BarChart data={rows} margin={{ left: -16, right: 8, top: 4 }}>
+            {/* Chap chekka 0: manfiy chekka ikki xonali sonni kesib, "12" ni "2"
+                qilib ko'rsatardi. */}
+            <BarChart data={rows} margin={{ left: 0, right: 8, top: 4 }}>
               <CartesianGrid vertical={false} strokeDasharray="3 3" />
               <XAxis
                 dataKey="label"
@@ -620,9 +600,9 @@ function ProgrammeChart({
                 axisLine={false}
                 interval={0}
                 height={48}
-                tickFormatter={(v: string) => (v.length > 16 ? `${v.slice(0, 15)}…` : v)}
+                tick={<WrapTick small={narrow} />}
               />
-              <YAxis tickLine={false} axisLine={false} allowDecimals={false} width={32} />
+              <YAxis tickLine={false} axisLine={false} allowDecimals={false} width={28} />
               <ChartTooltip content={<ChartTooltipContent labelKey="label" />} />
               {/* Ustun ichida TAXLANGAN: bir yo'nalishning butun tarkibi
                   bitta ustunda ko'rinadi, yonma-yon uchta ustun esa
@@ -656,6 +636,58 @@ function ProgrammeChart({
 }
 
 /* ── Tizim holati ────────────────────────────────────────────────────── */
+
+/**
+ * O'q yorlig'i — birinchi so'z bir qatorda, qolgani ikkinchisida.
+ *
+ * Recharts matn kengligini noto'g'ri baholaydi: tor ustunda "Bitirgan" va
+ * "Kurs noma'lum" bir-birining ustiga chiqardi, voronkada esa ruscha
+ * "Отправлено компании" chapdan kesilardi. To'liq nom tooltip'da turadi,
+ * shuning uchun uzun qator qisqartiriladi. `textAnchor` ni recharts beradi:
+ * `end` — Y o'qi (qatorlar vertikal markazlanadi), `middle` — X o'qi.
+ */
+function WrapTick({
+  x = 0,
+  y = 0,
+  payload,
+  textAnchor = "middle",
+  max = 14,
+  small = false,
+}: {
+  x?: number;
+  y?: number;
+  payload?: { value?: unknown };
+  textAnchor?: "start" | "middle" | "end";
+  max?: number;
+  small?: boolean;
+}) {
+  const text = String(payload?.value ?? "");
+  // Sig'sa — bitta qator; sig'masa o'rtaga eng yaqin bo'shliqdan ikkiga
+  // ("Ish taklifi / berildi", "Korxonaga / yuborildi").
+  let lines = [text];
+  if (text.length > max) {
+    const spaces = [...text.matchAll(/ /g)].map((m) => m.index ?? 0);
+    if (spaces.length) {
+      const cut = spaces.reduce((a, b) =>
+        Math.abs(b - text.length / 2) < Math.abs(a - text.length / 2) ? b : a,
+      );
+      lines = [text.slice(0, cut), text.slice(cut + 1)];
+    }
+  }
+  lines = lines.map((l) => (l.length > max ? `${l.slice(0, max - 1)}…` : l));
+  const lh = small ? 13 : 14;
+  // Y o'qida yorliq ustun o'rtasiga: bitta qator +4, ikki qator -3 dan boshlanadi.
+  const first = textAnchor === "end" ? (lines.length > 1 ? -3 : 4) : 12;
+  return (
+    <text x={x} y={y} textAnchor={textAnchor} fontSize={small ? 11 : undefined}>
+      {lines.map((l, i) => (
+        <tspan key={i} x={x} dy={i === 0 ? first : lh}>
+          {l}
+        </tspan>
+      ))}
+    </text>
+  );
+}
 
 function HealthStrip({
   q,
@@ -706,361 +738,6 @@ function HealthStrip({
           </>
         )}
       </CardContent>
-    </Card>
-  );
-}
-
-/* ── Navbatlar ───────────────────────────────────────────────────────── */
-
-type WbApi = Q<Awaited<ReturnType<typeof api.workbench>>>;
-
-type BulkKey = "claim" | "dueWeek" | "dueClear";
-
-/**
- * Bugungi ish — sakkizta navbat, bittasi ko'rinadi.
- *
- * Bo'limlar (tabs) sonlarni sarlavhada saqlaydi — "qayerda ish bor" bir
- * qarashda ko'rinadi — lekin faqat bittasining ichi chiziladi.
- *
- * SON VA RO'YXAT BIR XIL NARSANI AYTADI: son to'liq (serverda `LIMIT` siz
- * sanaladi), ro'yxat esa navbat boshidagi 10 ta. Ular farq qilsa pastda
- * "45 tadan 10 tasi" yoziladi — koordinator qolganlari borligini biladi.
- */
-function Queues({ wb }: { wb: WbApi }) {
-  const { t } = useTranslation();
-  const data = wb.data;
-  const [picked, setPicked] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
-  const toggle = (id: string) =>
-    setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
-
-  const runBulk = (key: BulkKey, items: WorkbenchItem[]) => async () => {
-    setBusy(true);
-    try {
-      const r = await api.workbenchBulk({
-        ids: picked,
-        action: key === "claim" ? "claim" : "due",
-        due_at:
-          key === "dueWeek"
-            ? new Date(Date.now() + 7 * 864e5).toISOString()
-            : key === "dueClear"
-              ? null
-              : undefined,
-      });
-      // Natija HAR ELEMENT bo'yicha: nechta o'tdi, qaysi biri va NEGA
-      // o'tmadi. Faqat son ("bajarilmadi: 2") koordinatorni qaysi
-      // arizani qayta ko'rish kerakligini qidirishga majburlardi.
-      const text = t("workbench.bulkResult", {
-        ok: r.bajarildi.length,
-        fail: r.bajarilmadi.length,
-      });
-      if (r.bajarilmadi.length) {
-        const name = new Map(items.map((it) => [it.id, it.talaba ?? "—"]));
-        toast.warning(text, {
-          description: (
-            <ul className="mt-1 space-y-0.5">
-              {r.bajarilmadi.map((f) => (
-                <li key={f.id}>
-                  {name.get(f.id) ?? "—"}:{" "}
-                  {t(`workbench.fail_${f.sabab}`, { defaultValue: f.sabab })}
-                </li>
-              ))}
-            </ul>
-          ),
-        });
-      } else toast.success(text);
-      setPicked([]);
-      wb.reload();
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : t("common.error"));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (!data) {
-    return wb.error ? (
-      <SectionError error={wb.error} onRetry={wb.reload} />
-    ) : (
-      <Skeleton className="h-64 w-full" />
-    );
-  }
-
-  // Xom kodlar (`INTERNSHIP IN_REVIEW`) emas — Requests sahifasidagi bilan
-  // BIR XIL tarjima.
-  const requestLine = (it: WorkbenchItem) => [
-    it.talaba ?? "—",
-    [
-      it.tur && t(`requests.type_${it.tur}`, { defaultValue: it.tur }),
-      it.holat && t(`requests.status_${it.holat}`, { defaultValue: it.holat }),
-    ]
-      .filter(Boolean)
-      .join(" · "),
-  ];
-  const tabs: {
-    key: string;
-    label: string;
-    count: number;
-    href: string;
-    items: WorkbenchItem[];
-    line: (it: WorkbenchItem) => string[];
-    hint?: string;
-    bulk?: BulkKey[];
-    /** Qator qayerga olib boradi. Berilmasa — talaba sahifasi. */
-    rowHref?: (it: WorkbenchItem) => string;
-    /** Muddati o'tganlar — faqat shunda son to'q sariq. */
-    overdue?: number;
-  }[] = [
-    {
-      key: "mine",
-      label: t("workbench.myRequests"),
-      count: data.arizalarim.jami,
-      overdue: data.arizalarim.kechikkan,
-      // Filtr SAQLANADI: "Ochish" ro'yxatni ham faqat meniki bilan ochadi.
-      href: "/requests?mine=1",
-      rowHref: (it) => `/requests?mine=1&id=${it.id}`,
-      items: data.arizalarim.elementlar,
-      line: requestLine,
-      bulk: ["dueWeek", "dueClear"],
-    },
-    {
-      key: "unassigned",
-      label: t("workbench.unassigned"),
-      count: data.egasiz_navbat.jami,
-      href: "/requests",
-      rowHref: (it) => `/requests?id=${it.id}`,
-      items: data.egasiz_navbat.elementlar,
-      line: requestLine,
-      // "O'zimga olish" AYNAN shu yerda: egasiz arizani olish kerak,
-      // allaqachon o'zimdagini emas.
-      bulk: ["claim"],
-    },
-    {
-      key: "followups",
-      label: t("workbench.followups"),
-      // Ro'yxat faqat MENIKI — son ham meniki. Butun bo'lim soni izohda.
-      count: data.kuzatuv.menikilar,
-      href: "/followups",
-      items: data.kuzatuv.elementlar,
-      hint:
-        data.kuzatuv.jami > data.kuzatuv.menikilar
-          ? t("workbench.followupsOffice", { n: data.kuzatuv.jami })
-          : undefined,
-      line: (it) => [
-        it.talaba ?? "—",
-        it.bosqich ? t(`followup.stage_${it.bosqich}`, { defaultValue: it.bosqich }) : "",
-      ],
-    },
-    {
-      key: "documents",
-      label: t("workbench.documents"),
-      count: data.hujjatlar.jami,
-      href: "/review",
-      items: data.hujjatlar.elementlar,
-      line: (it) => [
-        it.talaba ?? "—",
-        it.hujjat_turi ? t(`doctype.${it.hujjat_turi}`, { defaultValue: it.hujjat_turi }) : "",
-      ],
-    },
-    {
-      key: "employer",
-      label: t("workbench.awaitingEmployer"),
-      count: data.korxona_javobi_kutilmoqda.jami,
-      href: "/lists",
-      items: data.korxona_javobi_kutilmoqda.elementlar,
-      hint: t("workbench.silence", { n: data.korxona_javobi_kutilmoqda.kunlar }),
-      line: (it) => [it.talaba ?? "—", `${it.vakansiya ?? "—"} — ${it.korxona ?? "—"}`],
-    },
-    {
-      key: "companySteps",
-      label: t("workbench.companySteps"),
-      count: data.korxona_qadamlari.jami,
-      overdue: data.korxona_qadamlari.kechikkan,
-      href: "/companies",
-      rowHref: () => "/companies",
-      items: data.korxona_qadamlari.elementlar,
-      hint: t("workbench.companyStepsHint"),
-      line: (it) => [it.korxona ?? "—", t("workbench.dueOn", { d: fmtDate(it.muddat) })],
-    },
-    {
-      key: "employerFeedback",
-      label: t("workbench.employerFeedback"),
-      count: data.korxona_fikri.jami,
-      href: "/pipeline",
-      items: data.korxona_fikri.elementlar,
-      line: (it) => [
-        `${it.talaba ?? "—"} — ${it.korxona ?? "—"}`,
-        `${t(`hiring.decision_${it.qaror}`)}${it.izoh ? `: ${it.izoh}` : ""}`,
-      ],
-    },
-    {
-      key: "interviews",
-      label: t("workbench.interviews"),
-      count: data.suhbatlar.jami,
-      overdue: data.suhbatlar.kechikkan,
-      href: "/pipeline",
-      items: data.suhbatlar.elementlar,
-      line: (it) => [
-        `${it.talaba ?? "—"} — ${it.korxona ?? "—"}`,
-        it.muddat ? fmtDateTime(it.muddat) : "",
-      ],
-    },
-  ];
-
-  // Ochilishda ish BOR navbat tanlanadi: standart "mening arizalarim"
-  // bo'sh bo'lsa koordinator bo'sh ekranni ko'rib, qayerda ish borligini
-  // qo'lda qidirib yurardi.
-  const firstWithWork = tabs.find((x) => x.count > 0)?.key ?? "mine";
-
-  return (
-    <Card className="py-0">
-      {/* Yangilash xato bersa eski ro'yxat qoladi, lekin u ESKI ekani aytiladi. */}
-      {wb.error && (
-        <div className="px-4 pt-4">
-          <SectionError error={wb.error} onRetry={wb.reload} />
-        </div>
-      )}
-      {/* Tanlov bitta navbatga tegishli: boshqa bo'limga o'tganda tozalanadi,
-          aks holda ko'rinmayotgan qatorlarga amal qo'llanardi. */}
-      <Tabs defaultValue={firstWithWork} onValueChange={() => setPicked([])}>
-        <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3">
-          <TabsList className="h-auto flex-wrap justify-start">
-            {tabs.map((tab) => (
-              // `flex-none`: sakkizta bo'lim ikki qatorga o'tganda ular
-              // chapdan zich tiziladi, qator bo'ylab notekis cho'zilmaydi.
-              <TabsTrigger key={tab.key} value={tab.key} className="flex-none gap-1.5">
-                {tab.label}
-                {/* Son SARLAVHADA qoladi: qaysi navbatda ish borligi
-                    bo'lim ochilmasdan ham ko'rinishi kerak. To'q sariq FAQAT
-                    muddati o'tgan ish bor navbatda (DESIGN: One Loud Voice) —
-                    sakkizta sonning hammasi to'q sariq bo'lsa, kechikkani
-                    ko'rinmay qolardi. */}
-                <Badge
-                  variant={tab.overdue ? "signal" : tab.count > 0 ? "brand" : "default"}
-                  className="tabular-nums"
-                >
-                  {tab.count}
-                </Badge>
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </div>
-
-        {tabs.map((tab) => (
-          <TabsContent key={tab.key} value={tab.key} className="pb-3">
-            {tab.hint && (
-              <p className="border-b px-4 py-2.5 text-[13px] text-muted-foreground">{tab.hint}</p>
-            )}
-
-            {tab.items.length === 0 ? (
-              <Empty
-                icon={<Inbox />}
-                title={t("dash.queueEmpty")}
-                className="border-0 px-4 py-8"
-                action={
-                  <Button variant="outline" size="sm" asChild>
-                    <Link to={tab.href}>
-                      {t("workbench.open")}
-                      <ArrowRight />
-                    </Link>
-                  </Button>
-                }
-              />
-            ) : (
-              // Qatorlar karta ICHIDA to'g'ridan-to'g'ri (Register ritmi):
-              // kartaning ichida yana chegarali quti — ichma-ich karta edi.
-              <div className="divide-y border-b">
-                {tab.items.map((it, i) => {
-                  const [head, sub] = tab.line(it);
-                  return (
-                    <div
-                      key={it.id}
-                      style={{ animationDelay: `${Math.min(i, 8) * 22}ms` }}
-                      className="flex animate-row-in items-start gap-3 px-4 py-3 transition-colors hover:bg-muted/60"
-                    >
-                      {/* Tanlash FAQAT ommaviy amal qo'llanadigan navbatda. */}
-                      {tab.bulk && (
-                        <Checkbox
-                          className="mt-0.5"
-                          checked={picked.includes(it.id)}
-                          onCheckedChange={() => toggle(it.id)}
-                          aria-label={head}
-                        />
-                      )}
-                      {/* Qator — o'sha ishga HAVOLA: ism eslab qolib, filtrsiz
-                          ro'yxatda qayta qidirish shart emas. Katakcha havola
-                          ichida emas — ichma-ich interaktiv element bo'lmasin. */}
-                      <Link
-                        to={
-                          tab.rowHref?.(it) ??
-                          (it.talaba_id ? `/students/${it.talaba_id}` : tab.href)
-                        }
-                        className="min-w-0 flex-1 rounded-sm"
-                      >
-                        <div className="flex items-center gap-2">
-                          <span className="truncate text-sm font-medium">{head}</span>
-                          {it.kechikkan && (
-                            <Badge variant="signal">{t("dash.overdue")}</Badge>
-                          )}
-                        </div>
-                        {sub?.trim() && (
-                          <p className="truncate text-xs text-muted-foreground">{sub}</p>
-                        )}
-                        {/* Aynan shu element bo'yicha nima qilish kerak. */}
-                        <p className="mt-0.5 text-xs text-primary">
-                          {it.qadam ? t(`workbench.step_${it.qadam}`) : it.keyingi_qadam}
-                        </p>
-                      </Link>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {tab.bulk && picked.length > 0 && (
-              <div className="mx-4 mt-3 flex flex-wrap items-center gap-2 rounded-md border bg-muted px-3 py-2">
-                <span className="text-xs text-muted-foreground">
-                  {t("workbench.picked", { n: picked.length })}
-                </span>
-                <Separator orientation="vertical" className="h-5" />
-                {tab.bulk.map((key) => (
-                  <Button
-                    key={key}
-                    size="sm"
-                    variant={key === "dueClear" ? "ghost" : key === "dueWeek" ? "outline" : "default"}
-                    disabled={busy}
-                    onClick={runBulk(key, tab.items)}
-                  >
-                    {t(
-                      key === "claim"
-                        ? "workbench.bulkClaim"
-                        : key === "dueWeek"
-                          ? "workbench.bulkDueWeek"
-                          : "workbench.bulkDueClear",
-                    )}
-                  </Button>
-                ))}
-              </div>
-            )}
-
-            {tab.items.length > 0 && (
-              <div className="mt-2 flex flex-wrap items-center justify-end gap-x-3 gap-y-1 px-4">
-                {tab.count > tab.items.length && (
-                  <span className="text-xs text-muted-foreground tabular-nums">
-                    {t("workbench.shownOf", { n: tab.items.length, total: tab.count })}
-                  </span>
-                )}
-                <Button variant="ghost" size="sm" asChild>
-                  <Link to={tab.href}>
-                    {tab.count > tab.items.length ? t("workbench.openAll") : t("workbench.open")}
-                    <ArrowRight />
-                  </Link>
-                </Button>
-              </div>
-            )}
-          </TabsContent>
-        ))}
-      </Tabs>
     </Card>
   );
 }
