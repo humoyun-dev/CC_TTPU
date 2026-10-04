@@ -24,7 +24,7 @@ import {
   UserCog,
   Users,
 } from "lucide-react";
-import { api, req } from "@/lib/api";
+import { api, DATA_CHANGED, req } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
 import { LangSwitcher } from "@/components/LangSwitcher";
@@ -167,6 +167,24 @@ function useNavCounts(): Record<string, NavCount> {
     void reloadWb();
     void reloadApprovals();
   }, [pathname, reloadUnread, reloadWb, reloadApprovals]);
+  // Shu sahifadagi amal (tasdiqlash, o'ziga olish, yopish...) — sonlar darhol.
+  // Qisqa kechikish: bir nechta ketma-ket so'rov bitta yangilanishga tushadi.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onChange = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        void reloadUnread();
+        void reloadWb();
+        void reloadApprovals();
+      }, 300);
+    };
+    window.addEventListener(DATA_CHANGED, onChange);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener(DATA_CHANGED, onChange);
+    };
+  }, [reloadUnread, reloadWb, reloadApprovals]);
 
   const out: Record<string, NavCount> = {};
   if (unread.data?.unread) {
@@ -377,7 +395,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
         <div className="mt-3 space-y-2 border-t border-sidebar-border pt-3">
           <LangSwitcher tone="dark" />
-          <AccountMenu email={me?.corporate_email} onLogout={logout} />
+          <AccountMenu email={me?.full_name || me?.username || me?.corporate_email} onLogout={logout} />
         </div>
       </aside>
 
@@ -415,7 +433,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               </nav>
               <div className="mt-auto space-y-2 border-t border-sidebar-border p-3">
                 <LangSwitcher tone="dark" />
-                <AccountMenu email={me?.corporate_email} onLogout={logout} />
+                <AccountMenu email={me?.full_name || me?.username || me?.corporate_email} onLogout={logout} />
               </div>
             </SheetContent>
           </Sheet>

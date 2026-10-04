@@ -74,14 +74,18 @@ export function Approvals() {
   );
 }
 
-/** "3 soat oldin" — nativ `Intl.RelativeTimeFormat`, foydalanuvchi tilida. */
-function ago(iso: string, lang: string): string {
+/**
+ * "3 soat oldin" — tarjima kalitlari bilan. `Intl.RelativeTimeFormat` da
+ * o'zbekcha ma'lumot yo'q: brauzer jimgina inglizchaga tushib, o'zbek
+ * interfeysida "this minute" chiqardi.
+ */
+function ago(iso: string, t: (k: string, o?: Record<string, unknown>) => string): string {
   const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
-  const rtf = new Intl.RelativeTimeFormat(lang, { numeric: "auto" });
-  if (mins < 60) return rtf.format(-mins, "minute");
+  if (mins < 1) return t("time.justNow");
+  if (mins < 60) return t("time.minutesAgo", { n: mins });
   const hours = Math.round(mins / 60);
-  if (hours < 24) return rtf.format(-hours, "hour");
-  return rtf.format(-Math.round(hours / 24), "day");
+  if (hours < 24) return t("time.hoursAgo", { n: hours });
+  return t("time.daysAgo", { n: Math.round(hours / 24) });
 }
 
 const STATUS_VARIANT = {
@@ -92,7 +96,7 @@ const STATUS_VARIANT = {
 } as const;
 
 function ApprovalRow({ a, index, onDone }: { a: Approval; index: number; onDone: () => void }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState("");
@@ -139,7 +143,7 @@ function ApprovalRow({ a, index, onDone }: { a: Approval; index: number; onDone:
         {headline && <span className="font-semibold text-foreground">{headline}</span>}
         <span className="text-xs text-muted-foreground">{context}</span>
         <span className="ml-auto text-xs text-muted-foreground" title={fmtDateTime(a.created_at)}>
-          {ago(a.created_at, i18n.language)}
+          {ago(a.created_at, t)}
         </span>
         {!pending && (
           <Badge variant={STATUS_VARIANT[a.status]}>{t(`approvals.status_${a.status}`)}</Badge>

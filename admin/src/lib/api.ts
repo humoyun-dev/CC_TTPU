@@ -76,6 +76,9 @@ function detailToText(detail: unknown): string {
   return String(detail);
 }
 
+/** O'zgartiruvchi so'rov muvaffaqiyatli bo'ldi — sonlarni yangilash signali. */
+export const DATA_CHANGED = "ttpu:data-changed";
+
 /** Umumiy so'rov — bo'lim modullari (`apiMfa`, `apiStaff`, `apiApprovals`) ham shuni ishlatadi. */
 export async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
@@ -95,6 +98,11 @@ export async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (res.status === 204) return undefined as T;
   const ct = res.headers.get("content-type") ?? "";
   const payload = ct.includes("application/json") ? await res.json() : await res.text();
+  if (res.ok && (init.method ?? "GET").toUpperCase() !== "GET") {
+    // Yon ustundagi sonlar (ochiq ishlar, tasdiqlar) shu sahifadagi amaldan
+    // keyin ham yangilansin — faqat sahifa o'tishida emas.
+    window.dispatchEvent(new Event(DATA_CHANGED));
+  }
   if (!res.ok) {
     const raw =
       typeof payload === "object" && payload && "detail" in payload
