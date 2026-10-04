@@ -16,7 +16,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.bot import api_client as api
-from app.bot.texts import MENU, close_buttons, lang_of, md_to_html, menu_btn, send_secret_link, tr
+from app.bot.texts import MENU, close_buttons, lang_of, md_to_html, menu_btn, not_menu, send_secret_link, tr
 from app.core.config import settings
 
 _CHAT_WINDOW = settings.CHAT_HISTORY_LIMIT * 2  # user+model juftliklari
@@ -600,7 +600,7 @@ async def chat_stop(msg: Message, state: FSMContext) -> None:
     await msg.answer(tr("common.chat_ended", lang), reply_markup=MENU(lang))
 
 
-@router.message(ChatFlow.active, F.text)
+@router.message(ChatFlow.active, F.text, not_menu)
 async def chat_turn(msg: Message, state: FSMContext) -> None:
     data = await state.get_data()
     history = data.get("history", [])

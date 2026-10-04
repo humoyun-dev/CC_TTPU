@@ -19,7 +19,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from app.core.database import get_db
-from app.core.permissions import Perm, has_perm, require_perm
+from app.core.permissions import Perm, require_perm
 from app.models.user import User
 from app.services import workbench_service
 
@@ -55,8 +55,11 @@ class BulkIn(BaseModel):
     """
 
     ids: list[uuid.UUID] = Field(min_length=1)
-    action: str = Field(pattern="^(claim|assign|due)$")
-    assigned_to: uuid.UUID | None = None
+    # `assign` YO'Q: boshqa xodimga biriktirish `STAFF_TASK_ASSIGN` (rahbar),
+    # bu endpoint esa `REQUEST_REVIEW` (koordinator) — ikkisi bir rolda yo'q,
+    # amal hech kimga ochilmas edi. Rahbar `/admin/requests/{id}/assign`
+    # bilan biriktiradi (qaror R).
+    action: str = Field(pattern="^(claim|due)$")
     # `null` — muddatni OLIB TASHLASH (bo'sh qiymat "tegilmadi" degani
     # emas; amalning o'zi `due` bo'lgani uchun niyat aniq).
     due_at: datetime | None = None
@@ -73,25 +76,13 @@ async def bulk(payload: BulkIn, officer: Coordinator, db: DB) -> dict:
     NEGA HAR ELEMENT ALOHIDA: bitta yopilgan ariza butun partiyani bekor
     qilmasligi kerak. "20 tadan 19 tasi bajarildi, mana bu biri nega
     bo'lmadi" — "xato" dan ancha foydali javob.
-
-    `assign` ALOHIDA vakolat talab qiladi (`STAFF_TASK_ASSIGN`, bo'lim
-    rahbari — qaror R): o'ziga olish bilan boshqaga yuklash bir xil
-    huquq emas.
     """
-    if payload.action == "assign" and not has_perm(
-        officer.role, Perm.STAFF_TASK_ASSIGN
-    ):
-        raise HTTPException(
-            status_code=403,
-            detail="Boshqa xodimga biriktirish — bo'lim rahbari vakolati",
-        )
     try:
         return await workbench_service.bulk_requests(
             db,
             officer=officer,
             ids=payload.ids,
             action=payload.action,
-            assigned_to=payload.assigned_to,
             due_at=payload.due_at,
         )
     except ValueError as exc:

@@ -18,13 +18,17 @@ from __future__ import annotations
 import logging
 
 from aiogram import F, Router
+from aiogram.dispatcher.event.bases import SkipHandler
+from aiogram.filters import StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.bot import api_client as api
-from app.bot.texts import MENU, clear_prompt, close_buttons, lang_of, menu_btn, remember_prompt, tr
+from app.bot.texts import (
+    MENU, any_menu, clear_prompt, close_buttons, lang_of, menu_btn, not_menu, remember_prompt, tr,
+)
 
 logger = logging.getLogger("ttpu.bot.requests")
 
@@ -140,6 +144,24 @@ async def _save_and_continue(
 
 # ── Kirish ─────────────────────────────────────────────────────────────────
 
+@router.message(StateFilter(ReqFlow), any_menu)
+async def leave_draft(msg: Message, state: FSMContext) -> None:
+    """Qoralama ichida menyu tugmasi — JAVOB EMAS, oqimdan chiqish.
+
+    Qoralama serverda qoladi ("Ariza berish" uni davom ettiradi). Savolning
+    tugmalari olinadi (ekranda osilib qolmasin) va holat yopiladi; keyin
+    `SkipHandler` bilan tugmaning O'Z handleri ishlaydi. FSM ma'lumoti
+    (til keshi) saqlanadi — `set_state(None)`, `clear()` emas.
+
+    DIQQAT: keyingi handlerlar ESKI holatni (`ReqFlow:*`) ko'radi — aiogram
+    `raw_state` ni yangilanish boshida bir marta o'qiydi. Shuning uchun
+    holatdagi erkin matn handleri `not_menu` bilan himoyalangan.
+    """
+    await clear_prompt(msg, state)
+    await state.set_state(None)
+    raise SkipHandler
+
+
 @router.message(menu_btn("menu.request"))
 async def start_request(msg: Message, state: FSMContext) -> None:
     lang = await lang_of(state, msg.from_user.id)
@@ -173,7 +195,7 @@ async def pick_type(cb: CallbackQuery, state: FSMContext) -> None:
 
 # ── Javoblar ───────────────────────────────────────────────────────────────
 
-@router.message(ReqFlow.answering, F.text)
+@router.message(ReqFlow.answering, F.text, not_menu)
 async def take_text(msg: Message, state: FSMContext) -> None:
     lang = await lang_of(state, msg.from_user.id)
     data = await state.get_data()

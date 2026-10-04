@@ -2672,9 +2672,11 @@ BITTA EKRANDAN boshqaradi".
 
 ### Ommaviy amallar
 
-`POST /admin/workbench/bulk` — `claim` (o'ziga olish), `assign` (boshqa
-xodimga, `STAFF_TASK_ASSIGN` talab qiladi) va `due` (muddat qo'yish yoki
-olib tashlash).
+`POST /admin/workbench/bulk` — `claim` (o'ziga olish) va `due` (muddat
+qo'yish yoki olib tashlash). `assign` 2026-10-04 da OLIB TASHLANDI: endpoint
+`REQUEST_REVIEW` (koordinator) talab qiladi, `assign` esa `STAFF_TASK_ASSIGN`
+(rahbar) — ikkisi bir rolda yo'q, amal hech kimga ochilmas edi. Rahbar
+`/admin/requests/{id}/assign` bilan biriktiradi (qaror R).
 
 Natija HAR ELEMENT bo'yicha qaytadi:
 

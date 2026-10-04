@@ -44,6 +44,7 @@ from app.models.application import (
 from app.models.catalog import CatalogItem
 from app.models.company import Company, EmployerAccessLog
 from app.services.employer_link_service import SUCCEEDED
+from app.services.registration_service import WORKING
 from app.models.enums import (
     AccessAction,
     CandidacyStatus,
@@ -446,7 +447,8 @@ async def students_report(db: AsyncSession, *, group_by: str = "program") -> dic
             func.count(func.distinct(Student.id)).label("students"),
             func.count(
                 func.distinct(
-                    case((newest.c.status == "EMPLOYED", Student.id))
+                    # O'zini o'zi band qilgan ham band (anketa 0022 `SELF_EMPLOYED` yozadi).
+                    case((newest.c.status.in_(WORKING), Student.id))
                 )
             ).label("employed"),
             func.count(
@@ -454,7 +456,7 @@ async def students_report(db: AsyncSession, *, group_by: str = "program") -> dic
                     case(
                         (
                             and_(
-                                newest.c.status == "EMPLOYED",
+                                newest.c.status.in_(WORKING),
                                 newest.c.source == SurveySource.PLACEMENT.value,
                             ),
                             Student.id,

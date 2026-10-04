@@ -432,7 +432,6 @@
   "workbench.step_PREPARE_INTERVIEW": "Suhbatga tayyorlaning",
   "workbench.fail_NOT_FOUND": "Ariza topilmadi",
   "workbench.fail_NOT_OPEN": "Ariza yopilgan yoki qoralama, amal qo'llanmaydi",
-  "workbench.fail_STAFF_NOT_FOUND": "Xodim topilmadi yoki faol emas",
   "dash.loadFailed": "Ma'lumot yuklanmadi",
   "dash.loadFailedHint": "Tarmoq yoki server javob bermadi. Birozdan keyin qayta urinib ko'ring.",
   "dash.retry": "Qayta urinish",

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 import uuid
 from datetime import date, datetime
 from typing import Annotated
@@ -202,6 +203,26 @@ _CSV_SPECS: dict[str, tuple[str, tuple[str, ...]]] = {
 }
 
 
+# Excel `=`, `+`, `-`, `@` (va tab/CR) bilan boshlangan katakni FORMULA deb
+# bajaradi: talaba o'zi kiritgan ism `=HYPERLINK(...)` bo'lsa, xodim faylni
+# ochganda havola/buyruq ishlaydi. Oldiga `'` qo'yilsa — oddiy matn.
+# Faqat raqamdan iborat qiymat (telefon `+998 90 ...`, manfiy son) tegilmaydi.
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+_PLAIN_NUMBER = re.compile(r"[+-]?[\d\s().-]+")
+
+
+def _cell(value):
+    if value is None:
+        return ""
+    if (
+        isinstance(value, str)
+        and value.startswith(_FORMULA_START)
+        and not _PLAIN_NUMBER.fullmatch(value)
+    ):
+        return "'" + value
+    return value
+
+
 def _csv_bytes(
     meta: list[tuple[str, str]], columns: tuple[str, ...], rows: list[dict]
 ) -> bytes:
@@ -224,7 +245,7 @@ def _csv_bytes(
     w.writerow([])
     w.writerow(columns)
     for r in rows:
-        w.writerow(["" if r.get(c) is None else r.get(c) for c in columns])
+        w.writerow([_cell(r.get(c)) for c in columns])
     return b"\xef\xbb\xbf" + buf.getvalue().encode("utf-8")
 
 

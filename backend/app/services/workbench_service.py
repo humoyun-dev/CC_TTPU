@@ -407,27 +407,22 @@ async def bulk_requests(
     officer: User,
     ids: list[uuid.UUID],
     action: str,
-    assigned_to: uuid.UUID | None = None,
     due_at: datetime | None = None,
 ) -> dict:
     """Bir necha arizaga bitta amal. Natija HAR ELEMENT bo'yicha.
 
     Amallar:
       `claim`  — o'ziga olish (`REQUEST_REVIEW`);
-      `assign` — boshqa xodimga biriktirish (`STAFF_TASK_ASSIGN` — qaror R);
       `due`    — muddat qo'yish yoki olib tashlash.
+
+    Boshqa xodimga biriktirish bu yerda YO'Q — u rahbar vakolati va
+    `/admin/requests/{id}/assign` da (qaror R).
 
     Yopilgan va qoralama arizalar RAD ETILADI: yopilgan ishga muddat
     qo'yish yoki uni biriktirish ma'nosiz va hisobotni chalkashtiradi.
     """
     ok: list[str] = []
     failed: list[dict] = []
-
-    target: User | None = None
-    if action == "assign":
-        if assigned_to is None:
-            raise ValueError("assign uchun assigned_to majburiy")
-        target = await db.get(User, assigned_to)
 
     for rid in ids[:BULK_LIMIT]:
         req = await db.get(EmploymentRequest, rid)
@@ -441,11 +436,6 @@ async def bulk_requests(
 
         if action == "claim":
             req.assigned_to = officer.id
-        elif action == "assign":
-            if target is None or not target.is_active:
-                failed.append({"id": str(rid), "sabab": "STAFF_NOT_FOUND"})
-                continue
-            req.assigned_to = target.id
         elif action == "due":
             req.due_at = due_at
             # Muddat O'ZGARDI -> eslatma huquqi TIKLANADI. Busiz muddatni

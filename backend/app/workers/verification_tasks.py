@@ -120,6 +120,10 @@ async def _analyze(doc: StudentDocument, student: Student, lang: str) -> _Outcom
             # bilmasdan oshkor qilishi mumkin edi.
             res.emails = []
             res.phones = []
+            # `raw` — modelning XOM javobi, ya'ni o'sha aloqa ma'lumotlarining
+            # asl nusxasi; `model_dump` uni `ai_extracted_data` ga olib kirardi.
+            # Tuzilgan maydonlar uni to'liq takrorlaydi va `raw` ni hech kim o'qimaydi.
+            res.raw = {}
             ats = res.ats_score
             # past sifatli / CV bo'lmagan fayl -> qo'lда ko'rib chiqish, ko'nikma import qilinmaydi
             if ats is None or ats < settings.DOC_VERIFY_REVIEW_THRESHOLD:

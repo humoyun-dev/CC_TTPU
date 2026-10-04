@@ -432,7 +432,6 @@
   "workbench.step_PREPARE_INTERVIEW": "Prepare for the interview",
   "workbench.fail_NOT_FOUND": "Request not found",
   "workbench.fail_NOT_OPEN": "The request is closed or a draft, so the action does not apply",
-  "workbench.fail_STAFF_NOT_FOUND": "Staff member not found or inactive",
   "dash.loadFailed": "Data did not load",
   "dash.loadFailedHint": "The network or server did not respond. Please try again in a moment.",
   "dash.retry": "Try again",
