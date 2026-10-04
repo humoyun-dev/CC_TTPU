@@ -76,7 +76,8 @@ function detailToText(detail: unknown): string {
   return String(detail);
 }
 
-async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** Umumiy so'rov — bo'lim modullari (`apiMfa`, `apiStaff`, `apiApprovals`) ham shuni ishlatadi. */
+export async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   const t = token.get();
   if (t) headers.set("Authorization", `Bearer ${t}`);

@@ -2,7 +2,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import BigInteger, Boolean, Enum, Integer, String
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import BigInteger, Boolean, DateTime, Enum, Integer, String
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDMixin
@@ -57,6 +61,24 @@ class User(UUIDMixin, TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )
+
+    # ── Xodim hisobi (migratsiya 0025) ──────────────────────────────────
+    # Xodim ismi — ro'yxatda login o'rniga. Talabada ism `students` da.
+    full_name: Mapped[str | None] = mapped_column(String(150))
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 2FA (TOTP). Sir SHIFRLANGAN (`core/totp.py`); NULL = yoqilmagan.
+    totp_secret: Mapped[str | None] = mapped_column(String(255))
+    totp_enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Oxirgi qabul qilingan 30 soniyalik qadam — bir kod ikki marta o'tmasin.
+    totp_last_step: Mapped[int | None] = mapped_column(BigInteger)
+    # Bir martalik tiklash kodlarining SHA-256 xeshlari (ochiq matn emas).
+    recovery_codes: Mapped[list[Any]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
+
+    @property
+    def is_staff(self) -> bool:
+        return self.role is not UserRole.STUDENT
 
     student: Mapped["Student | None"] = relationship(
         back_populates="user", uselist=False, foreign_keys="Student.user_id"

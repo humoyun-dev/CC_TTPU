@@ -1,5 +1,6 @@
 """Barcha ORM modellari — Base.metadata to'liq bo'lishi uchun shu yerdan import qilinadi."""
 from app.models.ai_cache import AIScoreCache
+from app.models.approval import Approval
 from app.models.application import (
     Application,
     AssessmentOverride,
@@ -36,6 +37,7 @@ from app.models.user import User
 __all__ = [
     "Base",
     "AIScoreCache",
+    "Approval",
     "User",
     "Student",
     "StudentRegistryEntry",

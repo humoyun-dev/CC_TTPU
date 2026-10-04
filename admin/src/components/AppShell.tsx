@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -13,11 +13,14 @@ import {
   GitBranch,
   GraduationCap,
   Inbox,
+  KeyRound,
   ListTree,
   LogOut,
   Menu,
   ShieldCheck,
+  Stamp,
   UserCheck,
+  UserCog,
   Users,
 } from "lucide-react";
 import { api } from "@/lib/api";
@@ -37,11 +40,16 @@ import {
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 
+/** Yon ustun guruhi: kundalik ish, rahbariyat boshqaruvi, tizim. */
+export type NavGroup = "work" | "manage" | "system";
+
 export type NavItem = {
   to: string;
   label: string;
   icon: LucideIcon;
-  perm: string;
+  /** Bo'sh — ruxsat talab qilmaydi; ro'yxat — BIRORTASI yetarli. */
+  perm: string | string[];
+  group: NavGroup;
 };
 
 /** Bo'lim yonidagi son: `n` — ochiq ishlar, `late` — shulardan muddati o'tgani. */
@@ -59,52 +67,61 @@ export function useNavItems(): NavItem[] {
   const { t } = useTranslation();
   const { me } = useAuth();
   const items: NavItem[] = [
-    // BIRINCHI: `home` shu ro'yxatning birinchi elementidan olinadi, ya'ni
-    // koordinator kirgach darhol "bugungi ish" ekranini ko'radi.
-    // GET /admin/workbench -> REQUEST_REVIEW (arizalar navbati bilan bir xil)
-    // BOSH SAHIFA — ruxsat TALAB QILMAYDI: panel ichidagi har bo'lim o'z
-    // ruxsatini alohida tekshiradi (navbat `REQUEST_REVIEW`, diagrammalar
-    // `REPORT_READ`, tizim holati `AUDIT_READ`). Ilgari bu band
-    // `REQUEST_REVIEW` ostida edi va rahbar bosh sahifani UMUMAN
-    // ko'rmasdi — garchi unga ko'rsatadigan ma'lumot bo'lsa ham.
-    { to: "/workbench", label: t("nav.dashboard"), icon: LayoutDashboard, perm: "" },
+    // ── Ish ──────────────────────────────────────────────────────────────
+    // BIRINCHI: `home` shu ro'yxatning birinchi elementidan olinadi. Bosh
+    // sahifa — ruxsat TALAB QILMAYDI: ichidagi har bo'lim o'z ruxsatini
+    // tekshiradi (diagrammalar `REPORT_READ`, tizim holati `AUDIT_READ`).
+    { to: "/workbench", label: t("nav.dashboard"), icon: LayoutDashboard, perm: "", group: "work" },
     // GET /admin/pipeline -> REPORT_READ
-    { to: "/pipeline", label: t("nav.pipeline"), icon: GitBranch, perm: "REPORT_READ" },
+    { to: "/pipeline", label: t("nav.pipeline"), icon: GitBranch, perm: "REPORT_READ", group: "work" },
     // GET /admin/jobs -> CANDIDATE_READ (yozish JOB_WRITE, forma ichida)
-    { to: "/jobs", label: t("nav.jobs"), icon: Briefcase, perm: "CANDIDATE_READ" },
-    // GET /admin/requests -> REQUEST_REVIEW YOKI STAFF_TASK_ASSIGN
-    { to: "/requests", label: t("nav.requests"), icon: Inbox, perm: "REQUEST_REVIEW" },
+    { to: "/jobs", label: t("nav.jobs"), icon: Briefcase, perm: "CANDIDATE_READ", group: "work" },
+    // GET /admin/requests -> REQUEST_REVIEW YOKI STAFF_TASK_ASSIGN (backend `require_any_perm`)
+    {
+      to: "/requests",
+      label: t("nav.requests"),
+      icon: Inbox,
+      perm: ["REQUEST_REVIEW", "STAFF_TASK_ASSIGN"],
+      group: "work",
+    },
     // GET /admin/students -> CANDIDATE_READ (ro'yxat va profil, 0022)
-    { to: "/students", label: t("nav.students"), icon: GraduationCap, perm: "CANDIDATE_READ" },
+    { to: "/students", label: t("nav.students"), icon: GraduationCap, perm: "CANDIDATE_READ", group: "work" },
     // GET /admin/registrations -> PROFILE_VERIFY (chala anketalar + qo'lda tasdiq, 0022)
-    { to: "/registrations", label: t("nav.registrations"), icon: UserCheck, perm: "PROFILE_VERIFY" },
-    { to: "/companies", label: t("nav.companies"), icon: Building2, perm: "CANDIDATE_READ" },
+    { to: "/registrations", label: t("nav.registrations"), icon: UserCheck, perm: "PROFILE_VERIFY", group: "work" },
+    { to: "/companies", label: t("nav.companies"), icon: Building2, perm: "CANDIDATE_READ", group: "work" },
     // GET /lists -> LIST_MANAGE (taqdim etish alohida: LIST_SHARE)
-    { to: "/lists", label: t("nav.lists"), icon: Users, perm: "LIST_MANAGE" },
+    { to: "/lists", label: t("nav.lists"), icon: Users, perm: "LIST_MANAGE", group: "work" },
     // GET /admin/followups -> REQUEST_REVIEW (kuzatuv navbati, reja §11)
-    { to: "/followups", label: t("nav.followups"), icon: BellRing, perm: "REQUEST_REVIEW" },
-    // GET /admin/reports/* -> REPORT_READ (officer + rahbar)
-    { to: "/reports", label: t("nav.reports"), icon: BarChart3, perm: "REPORT_READ" },
+    { to: "/followups", label: t("nav.followups"), icon: BellRing, perm: "REQUEST_REVIEW", group: "work" },
     // GET /admin/documents/review-queue -> DOCUMENT_REVIEW
-    { to: "/review", label: t("nav.review"), icon: ShieldCheck, perm: "DOCUMENT_REVIEW" },
-    // GET /admin/ops/health -> AUDIT_READ (rahbar + texnik admin)
-    { to: "/ops", label: t("nav.ops"), icon: Activity, perm: "AUDIT_READ" },
-    // Bildirishnomalar -> RUXSAT KERAK EMAS: har kim FAQAT o'zining
-    // xabarini ko'radi (`recipient_user_id = user.id`). Ruxsat matritsasi
-    // ROLLARGA tegishli, bu esa egalikка — shuning uchun `perm` bo'sh.
-    { to: "/notifications", label: t("nav.notifications"), icon: Bell, perm: "" },
+    { to: "/review", label: t("nav.review"), icon: ShieldCheck, perm: "DOCUMENT_REVIEW", group: "work" },
+    // ── Boshqaruv (0025) ─────────────────────────────────────────────────
+    // Rahbar tasdig'i navbati -> CLOSURE_APPROVE (bo'lim rahbari)
+    { to: "/approvals", label: t("nav.approvals"), icon: Stamp, perm: "CLOSURE_APPROVE", group: "manage" },
+    // Xodimlar: rahbar — yuklama va vazifa; texnik admin — hisob boshqaruvi
+    {
+      to: "/staff",
+      label: t("nav.staff"),
+      icon: UserCog,
+      perm: ["STAFF_TASK_ASSIGN", "USER_ADMIN"],
+      group: "manage",
+    },
+    // GET /admin/reports/* -> REPORT_READ (officer + rahbar)
+    { to: "/reports", label: t("nav.reports"), icon: BarChart3, perm: "REPORT_READ", group: "manage" },
+    // ── Tizim ────────────────────────────────────────────────────────────
     // Katalog -> CATALOG_WRITE (rahbar + texnik admin)
-    { to: "/catalog", label: t("nav.catalog"), icon: ListTree, perm: "CATALOG_WRITE" },
+    { to: "/catalog", label: t("nav.catalog"), icon: ListTree, perm: "CATALOG_WRITE", group: "system" },
+    // GET /admin/ops/health -> AUDIT_READ (rahbar + texnik admin)
+    { to: "/ops", label: t("nav.ops"), icon: Activity, perm: "AUDIT_READ", group: "system" },
+    // Bildirishnomalar -> RUXSAT KERAK EMAS: har kim FAQAT o'zining xabarini
+    // ko'radi (`recipient_user_id = user.id`) — egalik, rol emas.
+    { to: "/notifications", label: t("nav.notifications"), icon: Bell, perm: "", group: "system" },
   ];
   const perms = me?.permissions ?? [];
-  // BO'SH `perm` = ruxsat talab qilmaydigan band (o'z bildirishnomalari).
-  const visible = items.filter((i) => !i.perm || perms.includes(i.perm));
-  // Navbat bandi ikki ruxsatdan biri bilan ko'rinadi (backend `require_any_perm`).
-  if (!perms.includes("REQUEST_REVIEW") && perms.includes("STAFF_TASK_ASSIGN")) {
-    const queue = items.find((i) => i.to === "/requests");
-    if (queue) visible.splice(Math.min(2, visible.length), 0, queue);
-  }
-  return visible;
+  return items.filter((i) => {
+    const need = Array.isArray(i.perm) ? i.perm : i.perm ? [i.perm] : [];
+    return !need.length || need.some((p) => perms.includes(p));
+  });
 }
 
 /**
@@ -153,6 +170,54 @@ function useNavCounts(): Record<string, NavCount> {
     out["/pipeline"] = { n: w.korxona_fikri.jami + w.suhbatlar.jami, late: w.suhbatlar.kechikkan };
   }
   return out;
+}
+
+/**
+ * Guruhlangan navigatsiya — kundalik ish, boshqaruv, tizim. O'n beshtagacha
+ * band bitta ro'yxatda turganda "qayerda nima" ni topish qiyin edi; guruh
+ * sarlavhasi faqat ichida band bo'lsa chiziladi (koordinatorda "Boshqaruv"
+ * da faqat hisobotlar, texnik adminda "Ish" deyarli bo'sh).
+ */
+function NavGroups({
+  items,
+  counts,
+  onNavigate,
+  keySuffix = "",
+}: {
+  items: NavItem[];
+  counts: Record<string, NavCount>;
+  onNavigate?: () => void;
+  keySuffix?: string;
+}) {
+  const { t } = useTranslation();
+  const groups: { id: NavGroup; label: string }[] = [
+    { id: "work", label: t("nav.groupWork") },
+    { id: "manage", label: t("nav.groupManage") },
+    { id: "system", label: t("nav.groupSystem") },
+  ];
+  return (
+    <>
+      {groups.map(({ id, label }) => {
+        const rows = items.filter((i) => i.group === id);
+        if (!rows.length) return null;
+        return (
+          <div key={id} className="flex flex-col gap-0.5 pb-3 last:pb-0">
+            <p className="px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-sidebar-foreground/60">
+              {label}
+            </p>
+            {rows.map((item) => (
+              <NavRow
+                key={`${item.to}${keySuffix}`}
+                item={item}
+                count={counts[item.to]}
+                onNavigate={onNavigate}
+              />
+            ))}
+          </div>
+        );
+      })}
+    </>
+  );
 }
 
 /** Muhr to'q fonda — oq doira ichida (belgi ko'k rangda chizilgan). */
@@ -239,6 +304,7 @@ function NavRow({
 
 function AccountMenu({ email, onLogout }: { email?: string | null; onLogout: () => void }) {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -255,6 +321,10 @@ function AccountMenu({ email, onLogout }: { email?: string | null; onLogout: () 
       <DropdownMenuContent align="start" className="w-56">
         <DropdownMenuLabel className="truncate">{email}</DropdownMenuLabel>
         <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => navigate("/security")}>
+          <KeyRound />
+          {t("nav.security")}
+        </DropdownMenuItem>
         <DropdownMenuItem variant="destructive" onSelect={onLogout}>
           <LogOut />
           {t("nav.logout")}
@@ -283,10 +353,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="border-b border-sidebar-border px-1 pb-3">
           <Brand />
         </div>
-        <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto pt-3">
-          {items.map((item) => (
-            <NavRow key={item.to} item={item} count={counts[item.to]} />
-          ))}
+        <nav className="flex flex-1 flex-col overflow-y-auto pt-3">
+          <NavGroups items={items} counts={counts} />
         </nav>
         <div className="mt-3 space-y-2 border-t border-sidebar-border pt-3">
           <LangSwitcher tone="dark" />
@@ -318,15 +386,13 @@ export function AppShell({ children }: { children: ReactNode }) {
               <div className="border-b border-sidebar-border p-4">
                 <Brand />
               </div>
-              <nav className="flex flex-col gap-0.5 overflow-y-auto p-2">
-                {items.map((item) => (
-                  <NavRow
-                    key={`${item.to}-${pathname}`}
-                    item={item}
-                    count={counts[item.to]}
-                    onNavigate={() => setMenuOpen(false)}
-                  />
-                ))}
+              <nav className="flex flex-col overflow-y-auto p-2">
+                <NavGroups
+                  items={items}
+                  counts={counts}
+                  keySuffix={`-${pathname}`}
+                  onNavigate={() => setMenuOpen(false)}
+                />
               </nav>
               <div className="mt-auto space-y-2 border-t border-sidebar-border p-3">
                 <LangSwitcher tone="dark" />

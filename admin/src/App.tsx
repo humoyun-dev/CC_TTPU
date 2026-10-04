@@ -19,6 +19,9 @@ import { Reports } from "@/pages/Reports";
 import { Followups } from "@/pages/Followups";
 import { Ops } from "@/pages/Ops";
 import { Notifications } from "@/pages/Notifications";
+import { Approvals } from "@/pages/Approvals";
+import { Staff } from "@/pages/Staff";
+import { Security } from "@/pages/Security";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SkeletonRows } from "@/components/ui/skeleton";
@@ -81,6 +84,10 @@ function Shell() {
         <Route path="/students" element={<Students />} />
         <Route path="/students/:studentId" element={<StudentProfile />} />
         <Route path="/review" element={<Review />} />
+        <Route path="/approvals" element={<Approvals />} />
+        <Route path="/staff" element={<Staff />} />
+        {/* Xavfsizlik (2FA, parol) — har xodimniki; menyuda emas, akkaunt menyusida. */}
+        <Route path="/security" element={<Security />} />
         {/* Standart yo'l — birinchi KO'RINADIGAN band. Qattiq `/pipeline`
             qoldirilsa, texnik adminda (`REPORT_READ` yo'q) panel bo'sh 403
             ekran bilan ochilardi. */}

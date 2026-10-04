@@ -330,3 +330,17 @@ PG_ENUM_NAMES: dict[str, type[enum.Enum]] = {
     "followup_stage_enum": FollowUpStage,
     "access_action_enum": AccessAction,
 }
+
+
+class ApprovalKind(str, enum.Enum):
+    """Rahbar tasdig'ini talab qiladigan amal (migratsiya 0025, VARCHAR + CHECK)."""
+
+    REQUEST_CLOSURE = "REQUEST_CLOSURE"   # bandlik arizasini yopish
+    LIST_SHARE = "LIST_SHARE"             # nomzodlar ro'yxatini korxonaga taqdim etish
+
+
+class ApprovalStatus(str, enum.Enum):
+    PENDING = "PENDING"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+    CANCELLED = "CANCELLED"               # so'rovchi o'zi qaytarib oldi

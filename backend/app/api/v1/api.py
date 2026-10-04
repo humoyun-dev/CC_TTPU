@@ -6,6 +6,7 @@ from fastapi import APIRouter
 from app.api.v1.endpoints import (
     admin,
     applications,
+    approvals,
     assistant,
     auth,
     catalog,
@@ -17,17 +18,23 @@ from app.api.v1.endpoints import (
     followups,
     jobs,
     lists,
+    mfa,
     notifications,
     ops,
     registration,
     workbench,
     reports,
     requests,
+    staff,
     students,
 )
 
 api_router = APIRouter()
 api_router.include_router(auth.router, prefix="/auth", tags=["auth"])
+# 0025: tashkilot — 2FA, xodimlar, rahbar tasdig'i.
+api_router.include_router(mfa.router, prefix="/auth/2fa", tags=["2fa"])
+api_router.include_router(staff.router, prefix="/admin/staff", tags=["staff"])
+api_router.include_router(approvals.router, prefix="/admin/approvals", tags=["approvals"])
 api_router.include_router(catalog.router, prefix="/catalog", tags=["catalog"])
 api_router.include_router(students.router, prefix="/students", tags=["students"])
 api_router.include_router(registration.router, prefix="/registration", tags=["registration"])
