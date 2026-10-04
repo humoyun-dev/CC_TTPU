@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, ApiError, catalogLabel } from "@/lib/api";
+import { api, catalogLabel, errorText } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { Briefcase, Check } from "lucide-react";
 import { PageHeader } from "@/components/AppShell";
@@ -30,7 +30,7 @@ export function Jobs() {
       // o'zgarish ko'zdan qochishi mumkin.
       toast.success(t("jobs.appliedToast"));
     } catch (e) {
-      const m = e instanceof ApiError ? e.message : "error";
+      const m = errorText(e);
       setApplied((p) => ({ ...p, [id]: m }));
       toast.error(m);
     }

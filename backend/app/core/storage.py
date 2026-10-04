@@ -29,16 +29,14 @@ _client = Minio(
 # Presigned URL'lar brauzerdan ochilishi kerak — cluster ichidagi "minio:9000"
 # emas, tashqi manzil (dev: localhost:9000). `region` berilgani uchun SDK region
 # aniqlash uchun tarmoqqa chiqmaydi (imzo boshidanoq tashqi host bilan quriladi).
-_presign_client = (
-    Minio(
-        settings.MINIO_PUBLIC_ENDPOINT,
-        access_key=settings.MINIO_ACCESS_KEY,
-        secret_key=settings.MINIO_SECRET_KEY,
-        secure=settings.MINIO_SECURE,
-        region="us-east-1",
-    )
-    if settings.MINIO_PUBLIC_ENDPOINT
-    else _client
+# Tashqi manzil bo'sh bo'lsa ham alohida klient: `_client` da region yo'q, u har
+# imzo uchun MinIO'ga so'rov yuborardi — MinIO'siz CI'da hujjat navbati yiqilardi.
+_presign_client = Minio(
+    settings.MINIO_PUBLIC_ENDPOINT or settings.MINIO_ENDPOINT,
+    access_key=settings.MINIO_ACCESS_KEY,
+    secret_key=settings.MINIO_SECRET_KEY,
+    secure=settings.MINIO_SECURE,
+    region="us-east-1",
 )
 
 

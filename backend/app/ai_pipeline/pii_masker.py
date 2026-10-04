@@ -118,7 +118,7 @@ def mask_company(text: str, company_name: str | None) -> str:
     kasbiy atamasini yo'qotardi — moslashtirish sifati jimgina pasayardi. Shu
     sababli bo'lakli evristika ATAYLAB yo'q; qolgan xavf hujjatda ochiq yozilgan.
 
-    Bo'shliq naqshi `\s+` bilan — "EPAM  Systems" va "EPAM Systems" bitta nom
+    Bo'shliq naqshi `\\s+` bilan — "EPAM  Systems" va "EPAM Systems" bitta nom
     (0005 backfill'ida aynan shu narsa ikkita korxona yaratib yuborgan edi).
     """
     if not text or not company_name:

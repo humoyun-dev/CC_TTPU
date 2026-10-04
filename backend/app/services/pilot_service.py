@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import audit
 from app.models.application import Application, EmployerFeedback
 from app.models.company import EmployerAccessLog
+from app.services.employer_link_service import SUCCEEDED
 from app.models.enums import AccessAction, CandidacyStatus
 from app.models.event import StatusEvent
 from app.models.job import Job
@@ -180,7 +181,7 @@ async def records(
         q = within(
             select(EmployerAccessLog.id, EmployerAccessLog.target_id, EmployerAccessLog.created_at)
             .where(EmployerAccessLog.action == AccessAction.DOWNLOAD,
-                   EmployerAccessLog.outcome.is_(None), ~covered),
+                   SUCCEEDED, ~covered),
             EmployerAccessLog.created_at, start, end,
         )
         rows = [{"id": str(i), "label": f"hujjat {target}", "at": at.isoformat()}

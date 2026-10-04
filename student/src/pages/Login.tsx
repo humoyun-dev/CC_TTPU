@@ -191,6 +191,7 @@ export function Login() {
     profile.student_id_number.trim().length > 0 &&
     profile.first_name.trim().length > 0 &&
     profile.last_name.trim().length > 0 &&
+    !!profile.birth_date &&
     profile.program_id.length > 0;
 
   return (

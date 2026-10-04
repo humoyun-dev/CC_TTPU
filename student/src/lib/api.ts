@@ -1,3 +1,4 @@
+import i18n from "@/i18n";
 import { storage } from "./storage";
 const BASE =
   (import.meta.env.VITE_API_URL as string | undefined) ?? "http://localhost:8000/api/v1";
@@ -16,6 +17,15 @@ export class ApiError extends Error {
     super(detail);
     this.status = status;
   }
+}
+
+/**
+ * Foydalanuvchiga ko'rsatiladigan xato matni: server javobi (`ApiError`) yoki
+ * TARMOQ xatosi. Ilgari 31 joyda `errorText(e)`
+ * edi — server javob bermasa foydalanuvchi xom "error" so'zini ko'rardi.
+ */
+export function errorText(e: unknown): string {
+  return e instanceof ApiError ? e.message : i18n.t("common.networkError");
 }
 
 /**
@@ -358,6 +368,8 @@ export type OnboardingBody = {
   current_gpa?: number | null;
   graduation_year?: number | null;
   phone_number?: string | null;
+  /** ISO sana (YYYY-MM-DD) — reestr bilan solishtirish uchun. */
+  birth_date?: string | null;
   bio?: string | null;
   /**
    * SO'ROVNOMA javobi (qaror K) — `Student` ustuni EMAS, `EmploymentSurvey`

@@ -152,7 +152,10 @@ async def lookup(
     entry = rows[0]
     if first_name and last_name and not name_matches(entry.full_name, first_name, last_name):
         return RegistryMatch(entry=entry, mismatch="name")
-    if birth_date and entry.birth_date and entry.birth_date != birth_date:
+    # Reestrda sana BOR bo'lsa, u BERILISHI shart. Ilgari `birth_date and ...`
+    # edi: sanasiz chaqiruv (web ro'yxatdan o'tish) sanani umuman
+    # tekshirmasdi va ID + ism — ikkisi ham oson topiladi — yetib qolardi.
+    if entry.birth_date and entry.birth_date != birth_date:
         return RegistryMatch(entry=entry, mismatch="birth_date")
     return RegistryMatch(entry=entry)
 

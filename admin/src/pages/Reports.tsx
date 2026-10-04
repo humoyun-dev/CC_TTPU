@@ -2,10 +2,10 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   api,
-  ApiError,
   REPORTS,
   REPORTS_WITH_CSV,
   type ReportPayload,
+  errorText,
 } from "@/lib/api";
 import { courseLabel } from "@/lib/course";
 import { useApi } from "@/lib/useApi";
@@ -59,7 +59,7 @@ export function Reports() {
       // tasdiqsiz xodim "bosildimi?" deb ikkinchi marta bosardi.
       toast.success(t("reports.csvDone"));
     } catch (e) {
-      const m = e instanceof ApiError ? e.message : "error";
+      const m = errorText(e);
       setErr(m);
       toast.error(m);
     }
@@ -320,9 +320,10 @@ function ReportBody({ name, data }: { name: string; data: ReportPayload }) {
                 {t(`reports.col_${k}`, { defaultValue: k })}
               </p>
               <div className="flex flex-wrap gap-2">
-                {Object.entries(v as Record<string, number>).map(([kk, vv]) => (
+                {Object.entries(v as Record<string, unknown>).map(([kk, vv]) => (
                   <Badge key={kk}>
-                    {kk}: {vv}
+                    {/* Ichma-ich obyekt bo'lsa ham qulamasin (React obyektni chiza olmaydi). */}
+                    {kk}: {vv !== null && typeof vv === "object" ? JSON.stringify(vv) : String(vv ?? "—")}
                   </Badge>
                 ))}
               </div>

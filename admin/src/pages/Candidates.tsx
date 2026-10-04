@@ -60,9 +60,13 @@ export function Candidates() {
         if (st.state === "SUCCESS") {
           setPercent(100);
           const r = st.result ?? {};
+          // Ilgari inglizcha xom satr edi ("scored 3 · shortlisted 3 · no-AI 0").
           setMsg(
-            `scored ${r.scored ?? 0} · shortlisted ${r.shortlisted ?? 0}` +
-              ` · no-AI ${r.skipped_no_ai ?? 0}`,
+            t("candidates.runResult", {
+              scored: r.scored ?? 0,
+              shortlisted: r.shortlisted ?? 0,
+              noAi: r.skipped_no_ai ?? 0,
+            }),
           );
           await reload();
           return;

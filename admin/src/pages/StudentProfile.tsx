@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Check, ChevronRight, Download, ExternalLink, Minus, MoreHorizontal, Send, ShieldCheck, X } from "lucide-react";
-import { api, ApiError, catalogLabel, type StaffStudentProfile } from "@/lib/api";
+import { api, catalogLabel, type StaffStudentProfile, errorText } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
 import { cn, fmtDate } from "@/lib/utils";
@@ -72,7 +72,7 @@ export function StudentProfile() {
     try {
       await fn();
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "error");
+      toast.error(errorText(e));
     } finally {
       setBusy(false);
     }

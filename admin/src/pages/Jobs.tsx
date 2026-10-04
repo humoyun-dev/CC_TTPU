@@ -143,24 +143,8 @@ export function Jobs() {
                 <DialogTitle>{t("jobs.new")}</DialogTitle>
               </DialogHeader>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <Label>{t("jobs.company")}</Label>
-            <Input value={f.company_name} onChange={(e) => set({ company_name: e.target.value })} />
-          </div>
-          <div>
-            <Label>{t("jobs.jobTitle")}</Label>
-            <Input value={f.title} onChange={(e) => set({ title: e.target.value })} />
-          </div>
-          <div>
-            <Label>{t("jobs.program")}</Label>
-            <SelectField
-              value={f.target_program_id}
-              disabled={programsLoading || !programs?.length}
-              placeholder={programs?.length ? undefined : t("jobs.programEmpty")}
-              onValueChange={(v) => set({ target_program_id: v })}
-              options={(programs ?? []).map((pr) => ({ value: pr.id, label: pr.label }))}
-            />
-          </div>
+          {/* Avval REESTRDAN tanlanadi (nomni o'zi to'ldiradi), yonida — vakansiyada
+              ko'rinadigan nom. Ilgari ikkalasi ham "Korxona (reestrdan)" deb atalardi. */}
           <div>
             <Label>{t("jobs.company")}</Label>
             <SelectField
@@ -176,6 +160,24 @@ export function Jobs() {
                 { value: NONE, label: t("jobs.noCompany") },
                 ...(companies ?? []).map((c) => ({ value: c.id, label: c.name })),
               ]}
+            />
+          </div>
+          <div>
+            <Label>{t("jobs.companyName")}</Label>
+            <Input value={f.company_name} onChange={(e) => set({ company_name: e.target.value })} />
+          </div>
+          <div>
+            <Label>{t("jobs.jobTitle")}</Label>
+            <Input value={f.title} onChange={(e) => set({ title: e.target.value })} />
+          </div>
+          <div>
+            <Label>{t("jobs.program")}</Label>
+            <SelectField
+              value={f.target_program_id}
+              disabled={programsLoading || !programs?.length}
+              placeholder={programs?.length ? undefined : t("jobs.programEmpty")}
+              onValueChange={(v) => set({ target_program_id: v })}
+              options={(programs ?? []).map((pr) => ({ value: pr.id, label: pr.label }))}
             />
           </div>
           <div>
@@ -351,11 +353,9 @@ export function Jobs() {
                   {t("jobs.publish")}
                 </Button>
               )}
-              <Link to={`/jobs/${j.id}/candidates`}>
-                <Button size="sm" variant="outline">
-                  {t("jobs.candidates")}
-                </Button>
-              </Link>
+              <Button size="sm" variant="outline" asChild>
+                <Link to={`/jobs/${j.id}/candidates`}>{t("jobs.candidates")}</Link>
+              </Button>
               {rowErr[j.id] && (
                 <span className="w-full text-xs text-destructive">{rowErr[j.id]}</span>
               )}

@@ -3,10 +3,10 @@ import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   api,
-  ApiError,
   catalogLabel,
   REQUEST_STATUSES,
   type StaffRequest,
+  errorText,
 } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
@@ -140,7 +140,7 @@ export function Requests() {
                         await api.claimRequest(r.id);
                         reload();
                       } catch (e) {
-                        setErr(e instanceof ApiError ? e.message : "error");
+                        setErr(errorText(e));
                       }
                     }}
                   >
@@ -244,7 +244,9 @@ export function ReviewForm({
               {docs.map((d) => (
                 <li key={d.id} className="flex items-center gap-2">
                   <span>{t(`doctype.${d.doc_type}`, { defaultValue: d.doc_type })}</span>
-                  <Badge variant={d.is_shareable ? "success" : "default"}>{d.status}</Badge>
+                  <Badge variant={d.is_shareable ? "success" : "default"}>
+                    {t(`students.docWhy.${d.status}`, { defaultValue: d.status })}
+                  </Badge>
                   {d.is_shareable && (
                     <span className="text-xs text-muted-foreground">{t("requests.docShareable")}</span>
                   )}
@@ -313,7 +315,7 @@ export function ReviewForm({
               toast.success(t("requests.saved"));
               onDone();
             } catch (e) {
-              const m = e instanceof ApiError ? e.message : "error";
+              const m = errorText(e);
               setErr(m);
               toast.error(m);
             } finally {

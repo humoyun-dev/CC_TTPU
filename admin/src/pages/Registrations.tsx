@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, ApiError, catalogLabel, type OpenRegistration, type StudentRow } from "@/lib/api";
+import { api, catalogLabel, type OpenRegistration, type StudentRow, errorText } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
@@ -83,7 +83,7 @@ function OpenRow({ row, onChanged }: { row: OpenRegistration; onChanged: () => v
       toast.success(t("regs.saved"));
       onChanged();
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "error");
+      toast.error(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -173,7 +173,7 @@ function UnverifiedList() {
       toast.success(t("regs.verified", { name: s.student_name }));
       reload();
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "error");
+      toast.error(errorText(e));
     } finally {
       setBusy("");
     }

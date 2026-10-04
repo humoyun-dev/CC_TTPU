@@ -84,8 +84,10 @@ export function Documents() {
             <input
               ref={fileRef}
               type="file"
+              // `capture` YO'Q: u mobil brauzerda fayl tanlovini chetlab kamerani
+              // to'g'ridan-to'g'ri ochadi — telefondagi talaba PDF CV'ni umuman
+              // yuklay olmasdi. Usiz telefon "Kamera / Fayllar" tanlovini beradi.
               accept="image/*,application/pdf"
-              capture="environment"
               className="sr-only"
               onChange={(e) => setFileName(e.target.files?.[0]?.name ?? "")}
             />

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, ApiError, type Consent } from "@/lib/api";
+import { api, type Consent, errorText } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { ShieldCheck } from "lucide-react";
 import { PageHeader } from "@/components/AppShell";
@@ -94,7 +94,7 @@ function Row({
       toast.success(t("consent.revokedToast"));
       onChanged();
     } catch (e) {
-      const m = e instanceof ApiError ? e.message : "error";
+      const m = errorText(e);
       setErr(m);
       toast.error(m);
     } finally {
@@ -126,7 +126,10 @@ function Row({
       </p>
       <p className="flex flex-wrap gap-x-4 text-xs text-muted-foreground/70">
         <span>{fmtDateTime(consent.granted_at)}</span>
-        {consent.channel && <span>{consent.channel}</span>}
+        {/* Kanal — kod (`web` | `bot`), foydalanuvchiga matn sifatida. */}
+        {consent.channel && (
+          <span>{t(`consent.channel_${consent.channel}`, { defaultValue: consent.channel })}</span>
+        )}
       </p>
 
       {err && (
@@ -152,8 +155,10 @@ function Row({
             </DialogHeader>
             <p className="text-[13px] text-muted-foreground">{t("consent.revokeWarning")}</p>
             <DialogFooter>
+              {/* "Bekor qilish" EMAS: yonidagi tugma "Rozilikni bekor qilish" —
+                  o'zbekchada ikkalasi ham "bekor qilish" edi va talaba adashardi. */}
               <DialogClose asChild>
-                <Button variant="outline">{t("common.cancel")}</Button>
+                <Button variant="outline">{t("consent.keep")}</Button>
               </DialogClose>
               <DialogClose asChild>
                 <Button variant="destructive" disabled={busy} onClick={revoke}>

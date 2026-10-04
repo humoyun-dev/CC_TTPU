@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, ApiError, type PilotComparison, type ReportPayload } from "@/lib/api";
+import { api, type PilotComparison, type ReportPayload, errorText } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -113,7 +113,7 @@ export function PilotPanel({ data, params }: { data: ReportPayload; params: Reco
       setNote("");
       snaps.reload();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "error");
+      setErr(errorText(e));
     }
   };
   const compare = async (id: string) => {
@@ -122,7 +122,7 @@ export function PilotPanel({ data, params }: { data: ReportPayload; params: Reco
     try {
       setCmp(await api.comparePilot(id, params));
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "error");
+      setErr(errorText(e));
     }
   };
 

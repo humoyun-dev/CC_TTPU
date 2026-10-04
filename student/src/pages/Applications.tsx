@@ -2,11 +2,11 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   api,
-  ApiError,
   catalogLabel,
   type Doc,
   type MyApplication,
   type PendingQuestion,
+  errorText,
 } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
@@ -86,7 +86,7 @@ function Question({
     } catch (e) {
       // 404 — savol eskirgan (yangi savol yuborilgan yoki xodim qo'lga
       // olgan). Xatoni YASHIRMAYMIZ: talaba nima bo'lganini bilishi kerak.
-      setErr(e instanceof ApiError ? e.message : "error");
+      setErr(errorText(e));
     } finally {
       setBusy(false);
     }
@@ -165,7 +165,7 @@ function Row({ app, onChanged }: { app: MyApplication; onChanged: () => void }) 
       toast.success(accept ? t("consent.acceptedToast") : t("consent.declinedToast"));
       onChanged();
     } catch (e) {
-      const m = e instanceof ApiError ? e.message : "error";
+      const m = errorText(e);
       setErr(m);
       toast.error(m);
     } finally {

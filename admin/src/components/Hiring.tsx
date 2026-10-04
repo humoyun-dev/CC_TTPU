@@ -2,11 +2,11 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   api,
-  ApiError,
   INTERVIEW_FORMATS,
   type Candidate,
   type EmployerFeedback,
   type Interview,
+  errorText,
 } from "@/lib/api";
 import { Badge } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -34,7 +34,7 @@ function useAction(onChanged: () => void) {
       await fn();
       onChanged();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "error");
+      setErr(errorText(e));
     } finally {
       setBusy(false);
     }

@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import ClientIP
+from app.core.i18n import t
 from app.core.database import get_db
 from app.core.security import ActingChannel, ActingUser
 from app.models.company import Company
@@ -107,5 +108,5 @@ async def revoke(
     ).scalar_one_or_none()
     # Boshqa talabaning roziligi — mavjud bo'lmagani bilan BIR XIL javob.
     if consent is None or consent.student_id != student.id:
-        raise HTTPException(status_code=404, detail="Rozilik topilmadi")
+        raise HTTPException(status_code=404, detail=t("consent.not_found"))
     return await consent_service.revoke(db, consent, actor=user)

@@ -13,7 +13,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { api, ApiError, catalogLabel, type StudentRow } from "@/lib/api";
+import { api, catalogLabel, type StudentRow, errorText } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
 import { cn, fmtDate } from "@/lib/utils";
@@ -132,7 +132,7 @@ export function Students() {
     try {
       await fn();
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "error");
+      toast.error(errorText(e));
     } finally {
       setBusy(false);
     }

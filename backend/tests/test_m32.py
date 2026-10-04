@@ -321,6 +321,38 @@ def test_columns_are_found_by_content_not_by_header(tmp_path) -> None:
     assert first["course_year"] == 3
 
 
+def test_small_sheet_header_does_not_hide_course_and_birth_columns(tmp_path) -> None:
+    """Kichik varaqda SARLAVHA qatori ustunni yashirmasin (E2E sinovi, 2026-09-30).
+
+    Uch talaba + sarlavha: sarlavha ulushga qo'shilsa kurs 3/4 = 0.75 < 0.9,
+    tug'ilgan sana 3/4 = 0.75 < 0.8 — ikkalasi ham topilmasdi va talabalar
+    sana bo'yicha tasdiqlanmay qolardi. Haqiqiy faylda olti qatorli
+    varaqlar bor ("Tiklash").
+    """
+    import datetime
+
+    import openpyxl
+
+    from scripts.import_registry import read_workbook
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Tiklash"
+    ws.append(["№", "ID", "F.I.Sh", "Tug'ilgan sana", "Guruh", "Kurs"])
+    ws.append([1, "SE22017", "TURSUNOV DILSHOD BAXTIYOROVICH", datetime.date(2004, 3, 14), "SE1-22", 4])
+    ws.append([2, "ME23041", "KARIMOVA NILUFAR RUSTAMOVNA", datetime.date(2005, 7, 2), "ME2-23", 3])
+    ws.append([3, "U24088", "ISMOILOV JASUR ODILOVICH", datetime.date(2006, 1, 20), "IT1-24", 2])
+    path = tmp_path / "kichik.xlsx"
+    wb.save(path)
+
+    entries, report = read_workbook(path)
+
+    cols = report["Tiklash"]["cols"]
+    assert (cols["id"], cols["name"], cols["birth"], cols["group"], cols["year"]) == (1, 2, 3, 4, 5)
+    assert [e["course_year"] for e in entries] == [4, 3, 2]
+    assert entries[0]["birth_date"] == datetime.date(2004, 3, 14)
+
+
 def test_import_row_carries_no_personal_identifiers(tmp_path) -> None:
     """Pasport va telefon IMPORT QILINMAYDI (reja §13).
 
@@ -498,6 +530,12 @@ async def test_id_alone_does_not_verify_name_and_birth_date_must_match() -> None
                 db, sid, first_name="Aziz", last_name="Karimov", birth_date=date(2004, 3, 16)
             )
             assert not born.verified and born.reason == "birth_date_mismatch"
+            # Sanasiz SO'ROV (web ro'yxat) sanali qatorni TASDIQLAMAYDI — ilgari
+            # sana umuman tekshirilmay, ID + ism yetib qolardi (E2E, 2026-09-30).
+            no_given = await registry_service.lookup(
+                db, sid, first_name="Aziz", last_name="Karimov"
+            )
+            assert not no_given.verified and no_given.reason == "birth_date_mismatch"
             # Sanasiz reestr qatori — ID + ism yetadi.
             no_date = await registry_service.lookup(
                 db, sid2, first_name="Aziz", last_name="Karimov", birth_date=date(2001, 1, 1)

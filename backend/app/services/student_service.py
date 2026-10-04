@@ -17,6 +17,7 @@ from sqlalchemy.orm import selectinload
 
 from app.ai_pipeline.factory import get_ai_provider
 from app.core import academic
+from app.core.i18n import t
 from app.core.config import settings
 from app.models.catalog import CatalogItem
 from app.models.enums import (
@@ -180,7 +181,7 @@ async def get_by_user(db: AsyncSession, user_id, *, required: bool = True) -> St
         )
     ).scalar_one_or_none()
     if student is None and required:
-        raise HTTPException(status_code=404, detail="Talaba profili to'ldirilmagan")
+        raise HTTPException(status_code=404, detail=t("student.no_profile"))
     return student
 
 
@@ -211,14 +212,14 @@ async def _notify_registry_unverified(
 
 async def onboard(db: AsyncSession, user: User, payload: StudentOnboarding) -> Student:
     if await get_by_user(db, user.id, required=False) is not None:
-        raise HTTPException(status_code=409, detail="Profil allaqachon mavjud")
+        raise HTTPException(status_code=409, detail=t("student.profile_exists"))
     dup = (
         await db.execute(
             select(Student.id).where(Student.student_id_number == payload.student_id_number)
         )
     ).scalar_one_or_none()
     if dup is not None:
-        raise HTTPException(status_code=409, detail="Bu talaba ID raqami band")
+        raise HTTPException(status_code=409, detail=t("student.id_taken"))
 
     # Yo'nalish katalogda va FAOL bo'lishi shart. FK o'zi ham to'xtatadi, lekin
     # xom IntegrityError o'rniga tushunarli 422 beramiz — va nofaol (o'tgan
@@ -233,7 +234,7 @@ async def onboard(db: AsyncSession, user: User, payload: StudentOnboarding) -> S
         )
     ).scalar_one_or_none()
     if program_ok is None:
-        raise HTTPException(status_code=422, detail="Bunday faol yo'nalish katalogda yo'q")
+        raise HTTPException(status_code=422, detail=t("catalog.program_inactive"))
 
     # ANIQ sanab beriladi, `**payload.model_dump()` EMAS: sxemada `Student`
     # ustuni bo'lmagan maydonlar ham bor (so'rovnoma javoblari) va splat ularni
@@ -247,6 +248,7 @@ async def onboard(db: AsyncSession, user: User, payload: StudentOnboarding) -> S
         current_gpa=payload.current_gpa,
         graduation_year=payload.graduation_year,
         course_year=payload.course_year,
+        birth_date=payload.birth_date,
         phone_number=payload.phone_number,
         bio=payload.bio,
     )
@@ -263,6 +265,7 @@ async def onboard(db: AsyncSession, user: User, payload: StudentOnboarding) -> S
     match = await registry_service.lookup(
         db, payload.student_id_number,
         first_name=payload.first_name, last_name=payload.last_name,
+        birth_date=payload.birth_date,
     )
     apply_registry_match(student, match)
 
@@ -317,8 +320,7 @@ async def update_profile(
         if student.data_source == DataSource.STAFF_VERIFIED:
             raise HTTPException(
                 status_code=409,
-                detail="Yo'nalish tasdiqlangan — o'zgartirish uchun bandlik "
-                       "bo'limiga murojaat qiling",
+                detail=t("student.program_locked"),
             )
         program = (
             await db.execute(
@@ -331,7 +333,7 @@ async def update_profile(
         ).scalar_one_or_none()
         if program is None:
             raise HTTPException(
-                status_code=422, detail="Bunday faol yo'nalish katalogda yo'q"
+                status_code=422, detail=t("catalog.program_inactive")
             )
 
     for field, value in data.items():
@@ -347,7 +349,7 @@ async def add_skill(db: AsyncSession, user: User, payload: SkillIn) -> Student:
     student = await get_by_user(db, user.id)
     name = skill_catalog.canonical(payload.skill_name, await skill_catalog.alias_map(db))
     if any(skill_catalog.key(s.skill_name) == skill_catalog.key(name) for s in student.skills):
-        raise HTTPException(status_code=409, detail="Bu ko'nikma allaqachon qo'shilgan")
+        raise HTTPException(status_code=409, detail=t("student.skill_exists"))
     student.skills.append(
         StudentSkill(
             skill_name=name[:100],
@@ -369,7 +371,7 @@ async def delete_skill(db: AsyncSession, user: User, skill_id) -> Student:
     student = await get_by_user(db, user.id)
     skill = next((s for s in student.skills if s.id == skill_id), None)
     if skill is None:
-        raise HTTPException(status_code=404, detail="Ko'nikma topilmadi")
+        raise HTTPException(status_code=404, detail=t("student.skill_not_found"))
     student.skills.remove(skill)
     await db.flush()
     _refresh_embedding(student)
@@ -393,7 +395,7 @@ async def delete_project(db: AsyncSession, user: User, project_id) -> Student:
     student = await get_by_user(db, user.id)
     project = next((p for p in student.projects if p.id == project_id), None)
     if project is None:
-        raise HTTPException(status_code=404, detail="Loyiha topilmadi")
+        raise HTTPException(status_code=404, detail=t("student.project_not_found"))
     student.projects.remove(project)
     await db.flush()
     _refresh_embedding(student)
@@ -549,7 +551,7 @@ async def staff_profile(db: AsyncSession, student_id) -> dict:
         )
     ).scalar_one_or_none()
     if student is None:
-        raise HTTPException(status_code=404, detail="Talaba topilmadi")
+        raise HTTPException(status_code=404, detail=t("student.not_found"))
     user = student.user
     verifier = await db.get(User, student.registry_verified_by) if student.registry_verified_by else None
     draft = await db.get(RegistrationDraft, student.user_id)

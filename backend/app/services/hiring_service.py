@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core import audit
+from app.core.i18n import t
 from app.models.application import Application, EmployerFeedback, Interview
 from app.models.enums import CandidacyStatus as CS
 from app.models.enums import NotificationChannel
@@ -200,10 +201,19 @@ async def update(
     for field in ("scheduled_at", "format", "location", "notes", "result_note"):
         if field in data:
             setattr(iv, field, data[field])
-    if moved:
+    new_status = data.get("status")
+    # Natija bilan BIRGA ko'chirish — haqiqiy vaqtni yozish, yangi uchrashuv
+    # emas: talabaga "suhbat belgilandi" xabari (o'tgan vaqt haqida) ketmaydi.
+    if moved and not new_status:
         iv.reminded_at = None    # yangi vaqt — yangi eslatma
         await _notify_student_about(db, app, iv, "notify.interview_scheduled")
-    new_status = data.get("status")
+    # "Bo'ldi" / "Kelmadi" — FAKT, u faqat o'tgan vaqt haqida bo'ladi. Ilgari
+    # ertangi suhbatni bugun "bo'ldi" deb belgilash mumkin edi va nomzodlik
+    # "Suhbat bo'ldi" bosqichiga o'tib, voronkani buzardi (E2E, 2026-09-30).
+    # Suhbat erta o'tgan bo'lsa — avval haqiqiy vaqtga ko'chiriladi (xuddi shu
+    # so'rovda ham mumkin), shunda tarixdagi vaqt ham to'g'ri qoladi.
+    if new_status in ("DONE", "NO_SHOW") and iv.scheduled_at > datetime.now(UTC):
+        raise HTTPException(status_code=422, detail=t("interview.not_happened_yet"))
     if new_status:
         iv.status = new_status
         if new_status == "CANCELLED":
