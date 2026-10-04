@@ -55,6 +55,12 @@ def _catalog(lang_value: str) -> dict[str, str]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+@lru_cache(maxsize=1)
+def namespaces() -> frozenset[str]:
+    """Kalitlarning birinchi bo'lagi (`notify`, `doctype`, ...) — UZ katalogidan."""
+    return frozenset(k.split(".", 1)[0] for k in _catalog("UZ"))
+
+
 def normalize_lang(value: str | UserLanguage | None) -> UserLanguage:
     """Profil qiymati yoki `Accept-Language` sarlavhasidan UserLanguage aniqlaydi."""
     if isinstance(value, UserLanguage):

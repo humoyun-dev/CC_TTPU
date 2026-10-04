@@ -109,6 +109,22 @@ async def lang_of(state, telegram_id: int) -> str:
     return lang
 
 
+def any_menu(message) -> bool:
+    """Filtr: xabar BIROR menyu tugmasi (uchala tilda)."""
+    text = getattr(message, "text", None)
+    return any(is_menu(text, key) for key, _ in _MENU_ITEMS)
+
+
+def not_menu(message) -> bool:
+    """Filtr: menyu tugmasi EMAS — holatdagi savolga erkin matnli javob.
+
+    Holat (qoralama, AI suhbati) ichidagi "har matnni ol" handleri busiz
+    menyu tugmasini ham yutib yuborardi: "💼 Vakansiyalar" qoralamaga
+    javob bo'lib saqlanar, menyu amali esa umuman ishlamasdi.
+    """
+    return not any_menu(message)
+
+
 def menu_btn(key: str):
     """Menyu tugmasi filtri — UCHALA tilda ham tanilsin.
 

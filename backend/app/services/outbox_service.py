@@ -17,13 +17,14 @@ qator `PENDING` qolib qayta urinishga tushadi, ya'ni TAKRORIY yetkazish mumkin.
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from typing import Any
 
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.i18n import t
+from app.core.i18n import namespaces, t
 from app.models.enums import NotificationChannel, UserLanguage
 from app.models.event import NotificationOutbox
 
@@ -45,9 +46,32 @@ SENDABLE = (NotificationChannel.TELEGRAM, NotificationChannel.EMAIL)
 # talaba tilini o'zgartirsa eski xabar eski tilda qoladi.
 #
 # Kalit sifatida saqlash ikkisini ham yechadi. `@` ATAYLAB: oddiy matn
-# (korxona nomi, lavozim) tasodifan kalit deb talqin qilinmasligi kerak,
-# va hech bir haqiqiy nom `@` bilan boshlanmaydi.
+# (korxona nomi, lavozim) tasodifan kalit deb talqin qilinmasligi kerak.
+# Lekin ERKIN matn ham `@` bilan boshlanishi mumkin — xodim xabari
+# ("@guruh, ertaga..."), suhbat joyi ("@zoom") — shuning uchun kalit deb
+# faqat kalit SHAKLIDAGI qiymat olinadi (`_key_of`).
 _KEY_PREFIX = "@"
+_KEY_RE = re.compile(r"[a-z_]+(?:\.\w+)+")
+
+
+def _key_of(value: Any) -> str | None:
+    """`@doctype.RESUME_CV` -> `doctype.RESUME_CV`; erkin matn -> `None`.
+
+    Kalit: bo'shliqsiz, nuqtali va katalogdagi nom fazosidan (`doctype.`,
+    `request.`). Ilgari `@` bilan boshlangan HAR satr kalit hisoblanardi:
+    "@guruh, ..." degan xabar topilmagan kalit bo'lib FAILED bo'lardi.
+    """
+    if not (isinstance(value, str) and value.startswith(_KEY_PREFIX)):
+        return None
+    key = value[len(_KEY_PREFIX):]
+    if not _KEY_RE.fullmatch(key):
+        return None
+    if key.split(".", 1)[0] in namespaces():
+        return key
+    # Kalit SHAKLIDA, lekin nom fazosi noma'lum: erkin matn ("@email.uz")
+    # yoki koddagi xato kalit — matn sifatida ketadi, operator logda ko'radi.
+    logger.warning("payload: noma'lum nom fazosi, matn sifatida: %s", value)
+    return None
 
 
 def render(template_key: str, language: UserLanguage, payload: dict | None) -> str | None:
@@ -65,8 +89,8 @@ def render(template_key: str, language: UserLanguage, payload: dict | None) -> s
     """
     data = {}
     for key, value in (payload or {}).items():
-        if isinstance(value, str) and value.startswith(_KEY_PREFIX):
-            i18n_key = value[len(_KEY_PREFIX):]
+        i18n_key = _key_of(value)
+        if i18n_key is not None:
             rendered = t(i18n_key, language)
             if rendered == i18n_key:
                 # Kalit topilmadi. Shablon kaliti bilan BIR XIL qattiqlik:

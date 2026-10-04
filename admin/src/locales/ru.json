@@ -432,7 +432,6 @@
   "workbench.step_PREPARE_INTERVIEW": "Подготовьтесь к собеседованию",
   "workbench.fail_NOT_FOUND": "Заявка не найдена",
   "workbench.fail_NOT_OPEN": "Заявка закрыта или является черновиком, действие не применяется",
-  "workbench.fail_STAFF_NOT_FOUND": "Сотрудник не найден или неактивен",
   "dash.loadFailed": "Данные не загрузились",
   "dash.loadFailedHint": "Сеть или сервер не ответили. Попробуйте ещё раз чуть позже.",
   "dash.retry": "Повторить",

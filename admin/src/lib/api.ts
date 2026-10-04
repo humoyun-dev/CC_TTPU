@@ -438,8 +438,7 @@ export const api = {
   // butun partiyani bekor qilmaydi.
   workbenchBulk: (body: {
     ids: string[];
-    action: "claim" | "assign" | "due";
-    assigned_to?: string | null;
+    action: "claim" | "due";
     due_at?: string | null;
   }) =>
     req<BulkResult>("/admin/workbench/bulk", {
