@@ -17,3 +17,6 @@ class AuditRow(ORMModel):
     meta: dict[str, Any] = {}
     ip: str | None = None
     created_at: datetime
+    # 0025: faoliyat jurnali — rahbar o'qiydigan ko'rinish.
+    actor_name: str | None = None      # xodim ismi yoki login (pochtasiz xodim ham ko'rinsin)
+    action_label: str | None = None    # amal nomi so'rov tilida; kalit yo'q bo'lsa kodning o'zi

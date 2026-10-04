@@ -14,6 +14,7 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 from app.models.enums import CandidacyStatus, ListStatus
+from app.schemas.approval import PendingApprovalOut
 from app.schemas.common import ORMModel
 
 
@@ -72,6 +73,8 @@ class CandidateListOut(ORMModel):
     members: list[MemberOut] = []
     created_at: datetime
     updated_at: datetime
+    # Taqdim etish rahbar tasdig'ini kutmoqda (0025).
+    pending_approval: PendingApprovalOut | None = None
 
 
 class ShareResult(BaseModel):
@@ -79,6 +82,8 @@ class ShareResult(BaseModel):
     # Rozilik yo'qligi sababli TAQDIM ETILMAGAN a'zolar. Jimgina tushib
     # qolmasligi kerak — xodim kim qolganini bilishi shart.
     blocked: list[uuid.UUID] = []
+    # Rahbar tasdig'i kerak bo'lsa amal BAJARILMAGAN (shared=0) va so'rov shu yerda.
+    pending_approval: PendingApprovalOut | None = None
 
 
 class ConsentRequestResult(BaseModel):

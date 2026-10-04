@@ -375,6 +375,20 @@ async def request_consent(
     return {"invited": invited, "skipped": skipped}
 
 
+def check_shareable(clist: CandidateList) -> list[CandidateListMember]:
+    """Taqdim etish mumkinmi (yopilmagan, bo'sh emas) — faol a'zolarni qaytaradi.
+
+    `share` va rahbar tasdig'i so'rovi (`approval_service.request_share`)
+    BITTA tekshiruvni ishlatadi: bajarib bo'lmaydigan so'rov rahbarga ketmasin.
+    """
+    if clist.status is ListStatus.CLOSED:
+        raise HTTPException(status_code=409, detail="Yopilgan ro'yxat")
+    members = active_members(clist)
+    if not members:
+        raise HTTPException(status_code=409, detail="Ro'yxat bo'sh")
+    return members
+
+
 async def share(
     db: AsyncSession, officer: User, clist: CandidateList, *, ip: str | None = None
 ) -> dict:
@@ -388,11 +402,7 @@ async def share(
     rozilik berib, keyin bekor qilgan bo'lishi mumkin va nomzodlik `CONSENTED`
     da qolib ketardi.
     """
-    if clist.status is ListStatus.CLOSED:
-        raise HTTPException(status_code=409, detail="Yopilgan ro'yxat")
-    members = active_members(clist)
-    if not members:
-        raise HTTPException(status_code=409, detail="Ro'yxat bo'sh")
+    members = check_shareable(clist)
 
     student_ids = [m.student_id for m in members]
     consents = await consent_service.active_for_many(

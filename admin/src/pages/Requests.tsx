@@ -8,6 +8,7 @@ import {
   type StaffRequest,
   errorText,
 } from "@/lib/api";
+import { approvalsApi } from "@/lib/apiApprovals";
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
@@ -122,7 +123,15 @@ export function Requests() {
                 <span className="text-xs text-muted-foreground">
                   {catalogLabel(r.program, i18n.language)}
                 </span>
-                <Badge className="ml-auto">{t(`requests.status_${r.status}`)}</Badge>
+                {/* Yopish rahbar tasdig'ini kutmoqda (0025) — xato emas, kutish. */}
+                {r.pending_approval && (
+                  <Badge variant="warning" className="ml-auto">
+                    {t("approvals.pendingBadge")}
+                  </Badge>
+                )}
+                <Badge className={r.pending_approval ? "" : "ml-auto"}>
+                  {t(`requests.status_${r.status}`)}
+                </Badge>
               </div>
               <p className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
                 <span>{t(`requests.type_${r.type}`)}</span>
@@ -157,6 +166,24 @@ export function Requests() {
                 <Button size="sm" onClick={() => setOpen(r)}>
                   {t("requests.review")}
                 </Button>
+                {r.pending_approval && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={async () => {
+                      setErr("");
+                      try {
+                        await approvalsApi.cancel(r.pending_approval!.id);
+                        toast.success(t("approvals.withdrawnToast"));
+                        reload();
+                      } catch (e) {
+                        setErr(errorText(e));
+                      }
+                    }}
+                  >
+                    {t("approvals.withdraw")}
+                  </Button>
+                )}
               </div>
             </RegisterRow>
           ))}
@@ -219,6 +246,9 @@ export function ReviewForm({
   // CLOSED uchun sabab MAJBURIY — server ham rad etadi, lekin tugmani oldindan
   // o'chirib qo'yish xatoni kutmasdan ko'rsatadi.
   const needsReason = status === "CLOSED";
+  // Yopish allaqachon rahbar tasdig'ini kutmoqda (0025): qayta yuborish yangi
+  // narsa bermaydi (server o'sha so'rovni qaytaradi) — tugma o'chiriladi.
+  const closeWaits = needsReason && Boolean(request.pending_approval);
 
   return (
     <>
@@ -289,11 +319,16 @@ export function ReviewForm({
           <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
           <p className="mt-1 text-xs text-muted-foreground">{t("requests.internalHint")}</p>
         </div>
-        {needsReason && (
+        {needsReason && !closeWaits && (
           <div>
             <Label>{t("requests.closureReason")}</Label>
             <Input value={closure} onChange={(e) => setClosure(e.target.value)} />
           </div>
+        )}
+        {closeWaits && (
+          <Alert variant="warning">
+            <AlertDescription>{t("approvals.closeWaits")}</AlertDescription>
+          </Alert>
         )}
         {err && (
           <Alert variant="destructive">
@@ -306,20 +341,22 @@ export function ReviewForm({
           <Button variant="outline">{t("common.cancel")}</Button>
         </DialogClose>
         <Button
-          disabled={busy || (needsReason && !closure.trim())}
+          disabled={busy || closeWaits || (needsReason && !closure.trim())}
           onClick={async () => {
             setBusy(true);
             setErr("");
             try {
-              await api.reviewRequest(request.id, {
+              const saved = await api.reviewRequest(request.id, {
                 status,
                 staff_reply: reply || null,
                 internal_notes: notes || null,
                 closure_reason: closure || null,
               });
               // Natija TOAST bilan: modal yopiladi, ya'ni forma ichidagi
-              // "saqlandi" matni ko'rinmay qolardi.
-              toast.success(t("requests.saved"));
+              // "saqlandi" matni ko'rinmay qolardi. Yopish rahbar tasdig'iga
+              // ketgan bo'lsa ariza HALI ochiq — buni aniq aytamiz.
+              if (needsReason && saved.pending_approval) toast.info(t("approvals.sentForApproval"));
+              else toast.success(t("requests.saved"));
               onDone();
             } catch (e) {
               const m = errorText(e);

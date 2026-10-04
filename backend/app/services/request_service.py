@@ -595,6 +595,17 @@ async def _check_transition(
     # Ochiq arizaning o'zi takroriy yuborishni `submit` da to'xtatadi.
 
 
+async def validate_close(
+    db: AsyncSession, request: EmploymentRequest, reason: str | None
+) -> None:
+    """Yopishni TEKSHIRADI, yopmaydi — rahbar tasdig'i so'ralishidan oldin
+    (`approval_service.request_closure`): bajarib bo'lmaydigan amal rahbarga
+    yetib bormasin. Qaror paytida `staff_review` hammasini qayta tekshiradi."""
+    await _check_transition(db, request, RequestStatus.CLOSED)
+    if not (reason or "").strip():
+        raise HTTPException(status_code=422, detail=t("request.close_reason_required"))
+
+
 async def staff_review(
     db: AsyncSession,
     request: EmploymentRequest,

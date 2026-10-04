@@ -11,6 +11,7 @@ import {
   type StudentRow,
   errorText,
 } from "@/lib/api";
+import { approvalsApi } from "@/lib/apiApprovals";
 import { courseLabel } from "@/lib/course";
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
@@ -22,6 +23,7 @@ import { SkeletonRows } from "@/components/ui/skeleton";
 import { Input, Label } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
+import { toast } from "@/components/ui/sonner";
 
 /* Radix `Select` bo'sh satrni qiymat deb qabul qilmaydi. */
 const NONE = "__none__";
@@ -206,7 +208,15 @@ function ListCard({
             {list.company_name}
             {list.job_title ? ` · ${list.job_title}` : ""}
           </span>
-          <Badge className="ml-auto">{t(`lists.status_${list.status}`)}</Badge>
+          {/* Taqdim etish rahbar tasdig'ini kutmoqda (0025) — xato emas, kutish. */}
+          {list.pending_approval && (
+            <Badge variant="warning" className="ml-auto">
+              {t("approvals.pendingBadge")}
+            </Badge>
+          )}
+          <Badge className={list.pending_approval ? "" : "ml-auto"}>
+            {t(`lists.status_${list.status}`)}
+          </Badge>
           <Badge>
             {consented}/{active.length} {t("lists.consented")}
           </Badge>
@@ -291,11 +301,16 @@ function ListCard({
           {list.status !== "CLOSED" && list.status !== "SHARED" && (
             <Button
               size="sm"
-              disabled={busy || !consented}
+              disabled={busy || !consented || Boolean(list.pending_approval)}
               onClick={act(
                 () => api.shareList(list.id),
                 (r) => {
-                  const x = r as { shared: number; blocked: string[] };
+                  const x = r as Awaited<ReturnType<typeof api.shareList>>;
+                  // Rahbar tasdig'iga ketdi: hali HECH KIM taqdim etilmagan.
+                  if (x.pending_approval) {
+                    toast.info(t("approvals.sentForApproval"));
+                    return t("approvals.sentForApproval");
+                  }
                   return t("lists.shareResult", {
                     shared: x.shared,
                     blocked: x.blocked.length,
@@ -304,6 +319,19 @@ function ListCard({
               )}
             >
               {t("lists.share")}
+            </Button>
+          )}
+          {list.pending_approval && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={act(
+                () => approvalsApi.cancel(list.pending_approval!.id),
+                () => t("approvals.withdrawnToast"),
+              )}
+            >
+              {t("approvals.withdraw")}
             </Button>
           )}
           {list.status !== "CLOSED" && (

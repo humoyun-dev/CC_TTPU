@@ -1,31 +1,42 @@
+import { lazy, Suspense, type ComponentType } from "react";
 import { Navigate, Route, HashRouter, Routes, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import { AppShell, useNavItems } from "@/components/AppShell";
 import { Login } from "@/pages/Login";
-import { Jobs } from "@/pages/Jobs";
-import { Workbench } from "@/pages/Workbench";
-import { Pipeline } from "@/pages/Pipeline";
-import { Candidates } from "@/pages/Candidates";
-import { Review } from "@/pages/Review";
-import { Requests } from "@/pages/Requests";
-import { Companies } from "@/pages/Companies";
-import { Catalog } from "@/pages/Catalog";
-import { Lists } from "@/pages/Lists";
-import { Registrations } from "@/pages/Registrations";
-import { Students } from "@/pages/Students";
-import { StudentProfile } from "@/pages/StudentProfile";
-import { Reports } from "@/pages/Reports";
-import { Followups } from "@/pages/Followups";
-import { Ops } from "@/pages/Ops";
-import { Notifications } from "@/pages/Notifications";
-import { Approvals } from "@/pages/Approvals";
-import { Staff } from "@/pages/Staff";
-import { Security } from "@/pages/Security";
+import { SetPassword } from "@/pages/SetPassword";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
+
+/*
+ * Sahifalar KERAK BO'LGANDA yuklanadi (0025): ilgari butun panel bitta 1.3 MB
+ * faylda edi — login sahifasi ham diagramma kutubxonasini yuklardi. Kirish
+ * va parol o'rnatish sahifalari darhol (tizimga kirmagan odam ko'radi).
+ */
+const page = <K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) =>
+  lazy(() => load().then((m) => ({ default: m[name] })));
+const Jobs = page(() => import("@/pages/Jobs"), "Jobs");
+const Workbench = page(() => import("@/pages/Workbench"), "Workbench");
+const Pipeline = page(() => import("@/pages/Pipeline"), "Pipeline");
+const Candidates = page(() => import("@/pages/Candidates"), "Candidates");
+const Review = page(() => import("@/pages/Review"), "Review");
+const Requests = page(() => import("@/pages/Requests"), "Requests");
+const Companies = page(() => import("@/pages/Companies"), "Companies");
+const Catalog = page(() => import("@/pages/Catalog"), "Catalog");
+const Lists = page(() => import("@/pages/Lists"), "Lists");
+const Registrations = page(() => import("@/pages/Registrations"), "Registrations");
+const Students = page(() => import("@/pages/Students"), "Students");
+const StudentProfile = page(() => import("@/pages/StudentProfile"), "StudentProfile");
+const Reports = page(() => import("@/pages/Reports"), "Reports");
+const Followups = page(() => import("@/pages/Followups"), "Followups");
+const Ops = page(() => import("@/pages/Ops"), "Ops");
+const Notifications = page(() => import("@/pages/Notifications"), "Notifications");
+const Approvals = page(() => import("@/pages/Approvals"), "Approvals");
+const Staff = page(() => import("@/pages/Staff"), "Staff");
+const Security = page(() => import("@/pages/Security"), "Security");
+const Audit = page(() => import("@/pages/Audit"), "Audit");
 
 function Shell() {
   const { me, loading, logout } = useAuth();
@@ -39,7 +50,14 @@ function Shell() {
         <SkeletonRows rows={6} />
       </div>
     );
-  if (!me) return <Login />;
+  if (!me)
+    return (
+      <Routes>
+        {/* Texnik admin bergan bir martalik havola (0025) — kirishsiz ochiladi. */}
+        <Route path="/set-password" element={<SetPassword />} />
+        <Route path="*" element={<Login />} />
+      </Routes>
+    );
 
   // Backend har bir /admin/* yo'lini ruxsat matritsasi bilan qo'riqlaydi, lekin
   // UI buni tekshirmasa talaba krediti bilan bo'sh "boshqaruv paneli" ochilib,
@@ -67,6 +85,7 @@ function Shell() {
   return (
     <AppShell>
       <RouteTransition>
+      <Suspense fallback={<SkeletonRows rows={6} />}>
       <Routes>
         <Route path="/workbench" element={<Workbench />} />
         <Route path="/pipeline" element={<Pipeline />} />
@@ -86,6 +105,7 @@ function Shell() {
         <Route path="/review" element={<Review />} />
         <Route path="/approvals" element={<Approvals />} />
         <Route path="/staff" element={<Staff />} />
+        <Route path="/audit" element={<Audit />} />
         {/* Xavfsizlik (2FA, parol) — har xodimniki; menyuda emas, akkaunt menyusida. */}
         <Route path="/security" element={<Security />} />
         {/* Standart yo'l — birinchi KO'RINADIGAN band. Qattiq `/pipeline`
@@ -93,6 +113,7 @@ function Shell() {
             ekran bilan ochilardi. */}
         <Route path="*" element={<Navigate to={home} replace />} />
       </Routes>
+      </Suspense>
       </RouteTransition>
     </AppShell>
   );

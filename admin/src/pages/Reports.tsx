@@ -35,7 +35,8 @@ import { toast } from "@/components/ui/sonner";
  */
 export function Reports() {
   const { t } = useTranslation();
-  const [name, setName] = useState<string>("pilot");
+  // Birinchi — umumiy hisobot: rahbariyatga beriladigan bitta jadval (0025).
+  const [name, setName] = useState<string>("summary");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [groupBy, setGroupBy] = useState("program");
@@ -191,8 +192,58 @@ function pct(v: number | null | undefined) {
   return v === null || v === undefined ? "—" : `${v}%`;
 }
 
+/** Umumiy hisobotning bitta qatori — yorliq backend'dan so'rov tilida keladi. */
+type SummaryRow = { section: string; key: string; label: string; value: number | null };
+
+/**
+ * Umumiy hisobot — bo'limlar bo'yicha guruhlangan BITTA registr. Kartalarga
+ * sochilmaydi: rahbar raqamlarni bir-biri bilan solishtiradi (DESIGN.md,
+ * "The Engineering Register"). Qiymat yo'q — "—" (0 emas).
+ */
+function SummaryBody({ data }: { data: ReportPayload }) {
+  const { t } = useTranslation();
+  const rows = (data.rows as SummaryRow[] | undefined) ?? [];
+  const sections = [...new Set(rows.map((r) => r.section))];
+  return (
+    <Card>
+      <CardContent className="space-y-4">
+        <Meta data={data} />
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t("reports.summaryMetric")}</TableHead>
+              <TableHead className="w-40 text-right">{t("reports.summaryValue")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {sections.map((sec) => [
+              <TableRow key={sec} className="bg-muted/60 hover:bg-muted/60">
+                <TableCell colSpan={2} className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  {sec}
+                </TableCell>
+              </TableRow>,
+              ...rows
+                .filter((r) => r.section === sec)
+                .map((r) => (
+                  <TableRow key={r.key}>
+                    <TableCell>{r.label}</TableCell>
+                    <TableCell className="text-right font-medium tabular-nums">
+                      {r.value === null || r.value === undefined ? "—" : r.value}
+                    </TableCell>
+                  </TableRow>
+                )),
+            ])}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}
+
 function ReportBody({ name, data }: { name: string; data: ReportPayload }) {
   const { t } = useTranslation();
+
+  if (name === "summary") return <SummaryBody data={data} />;
 
   if (name === "funnel" && data.stages) {
     const top = data.stages[0]?.count ?? 0;

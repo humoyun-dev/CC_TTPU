@@ -1,0 +1,115 @@
+"""TOTP (RFC 6238) — xodim 2FA si uchun, faqat stdlib + `cryptography.fernet`.
+
+Kutubxona (pyotp) olinmadi: algoritm 10 qator, va standart ilovalar
+(Google Authenticator, Microsoft Authenticator, Authy) bilan mosligini
+RFC test vektorlari qulflaydi (`tests/test_m46.py`).
+
+SIR SHIFRLANADI. Kalit `JWT_SECRET_KEY` dan olinadi — alohida kalit
+boshqaruvi kerak bo'lmasin. Oqibat: **`JWT_SECRET_KEY` almashtirilsa, barcha
+2FA ulanishlari yaroqsiz bo'ladi** (`decrypt` None qaytaradi). Xodim tiklash
+kodi bilan kiradi (ular xesh, kalitga bog'liq emas) yoki administrator 2FA
+ni qayta o'rnatadi (`mfa_service.reset`).
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import secrets
+import struct
+import time
+from urllib.parse import quote
+
+from cryptography.fernet import Fernet, InvalidToken
+
+from app.core.config import settings
+
+STEP_SECONDS = 30
+DIGITS = 6
+# Tiklash kodi alifbosi — chalkash belgilarsiz (0/o, 1/l/i): kod qog'ozdan
+# qo'lda ko'chiriladi.
+_RECOVERY_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
+
+
+def new_secret() -> str:
+    """20 bayt (160 bit, RFC 4226 tavsiyasi) -> 32 belgili base32, to'ldiruvchisiz."""
+    return base64.b32encode(secrets.token_bytes(20)).decode()
+
+
+def current_step(now: float | None = None) -> int:
+    return int((time.time() if now is None else now) // STEP_SECONDS)
+
+
+def totp(secret: str, step: int, *, digits: int = DIGITS) -> str:
+    key = base64.b32decode(secret.upper() + "=" * (-len(secret) % 8))
+    mac = hmac.new(key, struct.pack(">Q", step), hashlib.sha1).digest()
+    offset = mac[-1] & 0x0F
+    value = struct.unpack(">I", mac[offset:offset + 4])[0] & 0x7FFFFFFF
+    return f"{value % 10 ** digits:0{digits}d}"
+
+
+def verify(secret: str, code: str, last_step: int | None) -> int | None:
+    """To'g'ri bo'lsa qabul qilingan QADAMNI qaytaradi, aks holda None.
+
+    ±1 qadam oynasi — telefon soati 30 soniyagacha farq qilishi mumkin.
+    `last_step` va undan oldingi qadamlar RAD etiladi (replay): ko'rib
+    qolingan kod oyna ichida ikkinchi marta o'tmasin. Chaqiruvchi qaytgan
+    qadamni `users.totp_last_step` ga yozadi.
+    """
+    code = "".join(code.split())
+    if len(code) != DIGITS or not code.isdigit():
+        return None
+    now = current_step()
+    for step in (now - 1, now, now + 1):
+        if last_step is not None and step <= last_step:
+            continue
+        if hmac.compare_digest(totp(secret, step), code):
+            return step
+    return None
+
+
+def otpauth_uri(secret: str, account: str, issuer: str) -> str:
+    """Autentifikator ilovasi QR kodidan o'qiydigan URI (Key Uri Format)."""
+    label = f"{quote(issuer)}:{quote(account)}"
+    return (
+        f"otpauth://totp/{label}?secret={secret}&issuer={quote(issuer)}"
+        f"&algorithm=SHA1&digits={DIGITS}&period={STEP_SECONDS}"
+    )
+
+
+# ── Sirni shifrlash ──────────────────────────────────────────────────────
+
+def _fernet() -> Fernet:
+    # Domen yorlig'i: xuddi shu kalitdan JWT imzosi ham olinadi — ikki
+    # maqsadga bir xil bayt ishlatilmasin.
+    raw = hashlib.sha256(b"ttpu-totp-secret:" + settings.JWT_SECRET_KEY.encode()).digest()
+    return Fernet(base64.urlsafe_b64encode(raw))
+
+
+def encrypt(secret: str) -> str:
+    return _fernet().encrypt(secret.encode()).decode()
+
+
+def decrypt(token: str) -> str | None:
+    """None — qiymat buzilgan yoki `JWT_SECRET_KEY` almashtirilgan."""
+    try:
+        return _fernet().decrypt(token.encode()).decode()
+    except (InvalidToken, ValueError):
+        return None
+
+
+# ── Tiklash kodlari ──────────────────────────────────────────────────────
+
+def new_recovery_codes(n: int = 10) -> list[str]:
+    """`abcd-efgh` shaklidagi bir martalik kodlar (~40 bit har biri)."""
+    def one() -> str:
+        s = "".join(secrets.choice(_RECOVERY_ALPHABET) for _ in range(8))
+        return f"{s[:4]}-{s[4:]}"
+    return [one() for _ in range(n)]
+
+
+def hash_recovery(code: str) -> str:
+    """SHA-256 hex. Kiritish normallashtiriladi: katta harf, bo'sh joy va
+    chiziq farq qilmaydi — qog'ozdan ko'chirgan xodim xato qilmasin."""
+    norm = "".join(ch for ch in code.lower() if ch.isalnum())
+    return hashlib.sha256(norm.encode()).hexdigest()

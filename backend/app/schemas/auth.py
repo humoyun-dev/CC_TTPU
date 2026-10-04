@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, EmailStr, Field
 
 from app.core.config import settings
@@ -148,10 +150,14 @@ class TelegramLinkConsumeIn(BaseModel):
 
 
 class TokenOut(BaseModel):
-    access_token: str
+    # None — xodimdan 2FA so'ralmoqda (`mfa`): token kod tasdiqlangach beriladi
+    # (`/auth/2fa/verify` yoki `/auth/2fa/enable`). Talabada har doim bor.
+    access_token: str | None = None
     token_type: str = "bearer"
     role: UserRole
     is_new_user: bool = False  # True → frontend boshlang'ich anketani ko'rsatadi
+    mfa: Literal["verify", "setup"] | None = None
+    mfa_token: str | None = None
 
 
 class MeOut(BaseModel):
@@ -174,6 +180,9 @@ class MeOut(BaseModel):
     # matritsa ikki joyda yashab, ular bir-biridan jimgina uzoqlashardi.
     # Talabada ro'yxat BO'SH bo'ladi, ya'ni xodim UI'si uni kiritmaydi.
     permissions: list[str] = []
+    # 0025: xodim 2FA holati va ismi.
+    totp_enabled: bool = False
+    full_name: str | None = None
 
 
 class MeUpdate(BaseModel):

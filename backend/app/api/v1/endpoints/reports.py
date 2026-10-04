@@ -103,6 +103,14 @@ class SnapshotOut(BaseModel):
     metrics: dict
 
 
+@router.get("/summary")
+async def summary_report(
+    officer: ReportReader, db: DB, date_from: DateFrom = None, date_to: DateTo = None
+) -> dict:
+    """Umumiy hisobot — rahbariyatga beriladigan bitta jadval (0025)."""
+    return await report_service.summary_report(db, date_from=date_from, date_to=date_to)
+
+
 @router.get("/shortlisting")
 async def shortlisting_report(
     officer: ReportReader, db: DB, date_from: DateFrom = None, date_to: DateTo = None
@@ -184,6 +192,7 @@ async def unique_counts(
 
 _CSV_SPECS: dict[str, tuple[str, tuple[str, ...]]] = {
     # nom -> (hisobot kaliti, ustunlar)
+    "summary": ("rows", ("section", "label", "value")),
     "companies": (
         "rows",
         ("company", "requests", "seats", "shared_candidacies", "started_events", "started_students"),
@@ -286,6 +295,8 @@ async def export_csv(
         data = await report_service.staff_report(db, date_from=date_from, date_to=date_to)
     elif name == "shortlisting":
         data = await report_service.shortlisting_report(db, date_from=date_from, date_to=date_to)
+    elif name == "summary":
+        data = await report_service.summary_report(db, date_from=date_from, date_to=date_to)
     else:
         data = await report_service.funnel_report(db, date_from=date_from, date_to=date_to)
 

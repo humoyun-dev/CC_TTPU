@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.academic import TZ
+from app.core.i18n import t
 
 from app.models.ai_cache import AIScoreCache
 from app.models.application import (
@@ -47,11 +48,14 @@ from app.models.catalog import CatalogItem
 from app.models.company import Company, EmployerAccessLog
 from app.services.employer_link_service import SUCCEEDED
 from app.services.registration_service import WORKING
+from app.models.approval import Approval
 from app.models.enums import (
     AccessAction,
+    ApprovalStatus,
     CandidacyStatus,
     RequestStatus,
     SurveySource,
+    UserRole,
 )
 from app.models.event import StatusEvent
 from app.models.job import Job
@@ -1012,4 +1016,127 @@ async def pilot_report(
         "rozilik_yaxlitligi": await _consent_integrity(db, start, end),
         "joylashish": await _placements(db, start, end),
         "voronka": await funnel_report(db, date_from=date_from, date_to=date_to),
+    }
+
+
+# ── Umumiy hisobot (0025, tashkilot) ─────────────────────────────────────
+
+async def summary_report(
+    db: AsyncSession, *, date_from: date | None = None, date_to: date | None = None
+) -> dict:
+    """Rahbar uchun BITTA jadval: davr bo'yicha bo'lim faoliyati.
+
+    Universitet rahbariyatiga beriladigan oylik/choraklik hisobot uchun:
+    ilgari buning uchun yettita hisobotni alohida ochib, sonlarni qo'lda
+    yig'ish kerak edi.
+
+    Voronka va bandlik sonlari O'SHA hisobot funksiyalaridan olinadi
+    (alohida SQL emas) — umumiy jadval batafsil hisobotlardan chetga
+    chiqmaydi. Har qator: bo'lim, ko'rsatkich kodi, yorliq (so'rov tilida),
+    qiymat. "Hozir" ko'rsatkichlari sanaga bog'liq emas va yorlig'ida aytiladi.
+    """
+    start, end = _range(date_from, date_to)
+    now = datetime.now(UTC)
+    req = EmploymentRequest
+    open_req = req.status.not_in((RequestStatus.CLOSED, RequestStatus.DRAFT))
+
+    received = (await db.execute(_within(
+        select(func.count()).select_from(req).where(req.submitted_at.is_not(None)),
+        req.submitted_at, start, end,
+    ))).scalar_one()
+    closed, close_secs = (await db.execute(_within(
+        select(
+            func.count(),
+            func.avg(func.extract("epoch", req.closed_at - req.submitted_at)),
+        ).where(req.closed_at.is_not(None), req.submitted_at.is_not(None)),
+        req.closed_at, start, end,
+    ))).one()
+    open_now, overdue_now = (await db.execute(
+        select(
+            func.count(),
+            func.count(case((and_(req.due_at.is_not(None), req.due_at < now), 1))),
+        ).select_from(req).where(open_req)
+    )).one()
+
+    funnel = await funnel_report(db, date_from=date_from, date_to=date_to)
+    stage = {s["stage"]: s["count"] for s in funnel.get("stages", [])}
+    students = await students_report(db, group_by="program")
+    total_students = sum(r["students"] for r in students["rows"])
+    employed = sum(r["employed"] for r in students["rows"])
+
+    lists_shared = (await db.execute(_within(
+        select(func.count()).select_from(CandidateList).where(CandidateList.shared_at.is_not(None)),
+        CandidateList.shared_at, start, end,
+    ))).scalar_one()
+
+    staff_total, staff_2fa, staff_seen = (await db.execute(
+        select(
+            func.count(),
+            func.count(User.totp_enabled_at),
+            func.count(case((User.last_login_at >= now - timedelta(days=30), 1))),
+        ).where(User.role != UserRole.STUDENT, User.is_active.is_(True))
+    )).one()
+
+    asked = (await db.execute(_within(
+        select(func.count()).select_from(Approval), Approval.created_at, start, end,
+    ))).scalar_one()
+    decided = dict((await db.execute(_within(
+        select(Approval.status, func.count())
+        .where(Approval.decided_at.is_not(None))
+        .group_by(Approval.status),
+        Approval.decided_at, start, end,
+    ))).all())
+    decide_secs = (await db.execute(_within(
+        select(func.avg(func.extract("epoch", Approval.decided_at - Approval.created_at)))
+        .where(Approval.status.in_((ApprovalStatus.APPROVED.value, ApprovalStatus.REJECTED.value))),
+        Approval.decided_at, start, end,
+    ))).scalar_one()
+    pending_now = (await db.execute(
+        select(func.count()).select_from(Approval)
+        .where(Approval.status == ApprovalStatus.PENDING.value)
+    )).scalar_one()
+
+    def hours(secs) -> float | None:
+        return round(float(secs) / 3600, 1) if secs is not None else None
+
+    data = [
+        ("requests", "received", received),
+        ("requests", "closed", closed),
+        ("requests", "avg_close_hours", hours(close_secs)),
+        ("requests", "open_now", open_now),
+        ("requests", "overdue_now", overdue_now),
+        ("candidacies", "invited", stage.get("INVITED", 0)),
+        ("candidacies", "shared", stage.get("SHARED", 0)),
+        ("candidacies", "interview", stage.get("INTERVIEW", 0)),
+        ("candidacies", "offered", stage.get("OFFERED", 0)),
+        ("candidacies", "started", stage.get("STARTED", 0)),
+        ("candidacies", "lists_shared", lists_shared),
+        ("employment", "students_now", total_students),
+        ("employment", "employed_now", employed),
+        ("employment", "employment_rate_now", _pct(employed, total_students)),
+        ("approvals", "requested", asked),
+        ("approvals", "approved", decided.get(ApprovalStatus.APPROVED.value, 0)),
+        ("approvals", "rejected", decided.get(ApprovalStatus.REJECTED.value, 0)),
+        ("approvals", "avg_decision_hours", hours(decide_secs)),
+        ("approvals", "pending_now", pending_now),
+        ("staff", "active_now", staff_total),
+        ("staff", "with_2fa_now", staff_2fa),
+        ("staff", "seen_30d", staff_seen),
+    ]
+    return {
+        "date_field": {
+            "arizalar": "submitted_at / closed_at",
+            "nomzodliklar": "status_events (voronka bilan bir xil)",
+            "tasdiqlar": "approvals.created_at / decided_at",
+        },
+        "denominator": t("summary.denominator"),
+        "rows": [
+            {
+                "section": t(f"summary.section_{sec}"),
+                "key": f"{sec}.{key}",
+                "label": t(f"summary.{sec}_{key}"),
+                "value": value,
+            }
+            for sec, key, value in data
+        ],
     }

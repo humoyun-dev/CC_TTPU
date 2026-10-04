@@ -19,6 +19,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from app.models.enums import DocStatus, DocType, RequestStatus, RequestType, WorkMode
+from app.schemas.approval import PendingApprovalOut
 from app.schemas.catalog import CatalogRef
 from app.schemas.common import ORMModel
 
@@ -145,6 +146,8 @@ class RequestStaffOut(ORMModel):
     # (N ta tarmoq chaqiruvi) navbatni sekinlashtirardi va o'sha
     # havolalarning 99% hech qachon bosilmasdi.
     documents: list[RequestDocOut] = []
+    # Yopish rahbar tasdig'ini kutmoqda (0025) — koordinator tugmani o'chiradi.
+    pending_approval: PendingApprovalOut | None = None
 
 
 class DraftOut(BaseModel):

@@ -120,8 +120,13 @@ export const api = {
   // Ko'nikmalar katalogi (3-bosqich) — formalarda taklif (datalist) uchun.
   skills: () => req<CatalogOption[]>("/catalog/SKILL/options"),
   // Xodim username + parol bilan kiradi (talaba esa @turin.uz pochtasi bilan).
+  // 0025: xodimga token o'rniga 2FA chaqirig'i (`mfa` + `mfa_token`) qaytishi mumkin.
   login: (identifier: string, password: string) =>
-    req<{ access_token: string }>("/auth/login", {
+    req<{
+      access_token: string | null;
+      mfa: "verify" | "setup" | null;
+      mfa_token: string | null;
+    }>("/auth/login", {
       method: "POST",
       body: JSON.stringify({ identifier, password }),
     }),
@@ -246,8 +251,9 @@ export const api = {
     req<{ invited: number; skipped: number }>(`/lists/${listId}/request-consent`, {
       method: "POST",
     }),
+  // Rahbar tasdig'i kerak bo'lsa (0025) taqdim etilmaydi: `shared=0` + `pending_approval`.
   shareList: (listId: string) =>
-    req<{ shared: number; blocked: string[] }>(`/lists/${listId}/share`, {
+    req<{ shared: number; blocked: string[]; pending_approval?: PendingApproval }>(`/lists/${listId}/share`, {
       method: "POST",
     }),
   closeList: (listId: string, reason: string) =>
@@ -512,6 +518,9 @@ export type Me = {
    * bor `DEPARTMENT_HEAD` umuman kira olmasdi. Matritsa yagona manba.
    */
   permissions: string[];
+  /** 0025: xodim 2FA holati va ismi. */
+  totp_enabled: boolean;
+  full_name: string | null;
 };
 
 /** Katalog yozuvi — boshqarish ko'rinishi (3 til, kod, tartib, faollik). */
@@ -649,6 +658,8 @@ export type CandidateList = {
   members: ListMember[];
   created_at: string;
   updated_at: string;
+  /** Taqdim etish rahbar tasdig'ini kutmoqda (0025). */
+  pending_approval?: PendingApproval | null;
 };
 export type OpenRegistration = {
   user_id: string;
@@ -766,6 +777,7 @@ export type ReportPayload = {
   [k: string]: unknown;
 };
 export const REPORTS = [
+  "summary",
   "pilot",
   "funnel",
   "shortlisting",
@@ -776,7 +788,14 @@ export const REPORTS = [
   "unique-counts",
 ] as const;
 /** CSV eksporti mavjud hisobotlar (backend `_CSV_SPECS`). */
-export const REPORTS_WITH_CSV = ["funnel", "shortlisting", "companies", "students", "staff"] as const;
+export const REPORTS_WITH_CSV = [
+  "summary",
+  "funnel",
+  "shortlisting",
+  "companies",
+  "students",
+  "staff",
+] as const;
 // ── Pilot bahosi (6-bosqich) ───────────────────────────────────────────────
 export type PilotSnapshot = {
   id: string;
@@ -1087,6 +1106,15 @@ export type StaffRequest = {
   // Talabaning hujjatlari — FAQAT tafsilot so'rovida to'ladi
   // (navbatda bo'sh: har qator uchun presigned havola yasash qimmat).
   documents?: StaffRequestDoc[];
+  /** Yopish rahbar tasdig'ini kutmoqda (0025). */
+  pending_approval?: PendingApproval | null;
+};
+/** Amal rahbar tasdig'ini kutmoqda — ariza/ro'yxat qatoridagi qisqa belgi (0025). */
+export type PendingApproval = {
+  id: string;
+  kind: string;
+  status: string;
+  created_at: string;
 };
 export type StaffRequestDoc = {
   id: string;

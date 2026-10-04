@@ -25,7 +25,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.pagination import Paginate
 from app.core.permissions import Perm, require_perm
-from app.models.enums import ListStatus
+from app.models.enums import ApprovalKind, ListStatus
 from app.models.company import EmployerAccessLink
 from app.models.placement import CandidateList
 from app.models.user import User
@@ -45,7 +45,12 @@ from app.schemas.candidate_list import (
     MemberRemoveIn,
     ShareResult,
 )
-from app.services import candidate_list_service, consent_service, employer_link_service
+from app.services import (
+    approval_service,
+    candidate_list_service,
+    consent_service,
+    employer_link_service,
+)
 
 # Yo'l BITTA joyda: `url_path` va `url` ajralib ketmasligi uchun.
 _EMPLOYER_PATH = "/api/v1/employer/{token}"
@@ -57,13 +62,20 @@ ListManager = Annotated[User, Depends(require_perm(Perm.LIST_MANAGE))]
 ListSharer = Annotated[User, Depends(require_perm(Perm.LIST_SHARE))]
 
 
-async def _out(db: AsyncSession, clist: CandidateList) -> CandidateListOut:
+async def _out(
+    db: AsyncSession, clist: CandidateList, pending: dict | None = None
+) -> CandidateListOut:
     """Xodim ko'rinishi. Rozilik holati HAR SAFAR qaytadan o'qiladi.
 
     Nomzodlik `CONSENTED` bo'lib rozilik bekor qilingan holat — xodim ko'rishi
     kerak bo'lgan nomuvofiqlik, shuning uchun `has_active_consent` a'zolik
     holatidan MUSTAQIL hisoblanadi.
+
+    `pending` — sahifa uchun oldindan olingan kutilayotgan taqdim etish
+    so'rovlari (0025); berilmasa shu ro'yxat uchun o'qiladi.
     """
+    if pending is None:
+        pending = await approval_service.pending_map(db, ApprovalKind.LIST_SHARE, [clist.id])
     members = clist.members
     consents = await consent_service.active_for_many(
         db, [m.student_id for m in members],
@@ -99,6 +111,7 @@ async def _out(db: AsyncSession, clist: CandidateList) -> CandidateListOut:
         ],
         created_at=clist.created_at,
         updated_at=clist.updated_at,
+        pending_approval=pending.get(clist.id),
     )
 
 
@@ -119,7 +132,8 @@ async def list_candidate_lists(
         limit=pg.limit,
         offset=pg.offset,
     )
-    return [await _out(db, r) for r in rows]
+    pending = await approval_service.pending_map(db, ApprovalKind.LIST_SHARE, [r.id for r in rows])
+    return [await _out(db, r, pending) for r in rows]
 
 
 @router.post("", response_model=CandidateListOut, status_code=status.HTTP_201_CREATED)
@@ -194,12 +208,21 @@ async def request_consent(
     )
 
 
-@router.post("/{list_id}/share", response_model=ShareResult)
+# `exclude_none`: tasdiqsiz javob avvalgi shaklda qoladi ({shared, blocked}).
+@router.post("/{list_id}/share", response_model=ShareResult, response_model_exclude_none=True)
 async def share_list(
     list_id: uuid.UUID, officer: ListSharer, db: DB, ip: ClientIP
 ) -> ShareResult:
-    """Korxonaga taqdim etadi — rozilik SERVERDA qayta tekshiriladi."""
+    """Korxonaga taqdim etadi — rozilik SERVERDA qayta tekshiriladi.
+
+    Rahbar tasdig'i kerak bo'lsa (0025) taqdim etilMAYDI: so'rov yaratiladi,
+    javob `shared=0` + `pending_approval`. Tasdiqlanganda rozilik o'sha
+    paytda qayta tekshiriladi.
+    """
     clist = await candidate_list_service.get_or_404(db, list_id)
+    if approval_service.needed(ApprovalKind.LIST_SHARE, officer):
+        approval = await approval_service.request_share(db, clist, actor=officer, ip=ip)
+        return ShareResult(shared=0, blocked=[], pending_approval=approval)
     result = await candidate_list_service.share(db, officer, clist, ip=ip)
     return ShareResult(shared=result["shared"], blocked=result["blocked"])
 

@@ -12,6 +12,7 @@ import {
   LayoutDashboard,
   GitBranch,
   GraduationCap,
+  History,
   Inbox,
   KeyRound,
   ListTree,
@@ -23,7 +24,7 @@ import {
   UserCog,
   Users,
 } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, req } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
 import { LangSwitcher } from "@/components/LangSwitcher";
@@ -53,7 +54,7 @@ export type NavItem = {
 };
 
 /** Bo'lim yonidagi son: `n` — ochiq ishlar, `late` — shulardan muddati o'tgani. */
-type NavCount = { n: number; late: number; unread?: boolean };
+type NavCount = { n: number; late: number; unread?: boolean; decide?: boolean };
 
 /**
  * Navigatsiya — har bandda kerakli RUXSAT yozilgan va ro'yxat shunga qarab
@@ -108,6 +109,8 @@ export function useNavItems(): NavItem[] {
     },
     // GET /admin/reports/* -> REPORT_READ (officer + rahbar)
     { to: "/reports", label: t("nav.reports"), icon: BarChart3, perm: "REPORT_READ", group: "manage" },
+    // GET /admin/audit -> AUDIT_READ (rahbar + texnik admin) — faoliyat jurnali
+    { to: "/audit", label: t("nav.audit"), icon: History, perm: "AUDIT_READ", group: "manage" },
     // ── Tizim ────────────────────────────────────────────────────────────
     // Katalog -> CATALOG_WRITE (rahbar + texnik admin)
     { to: "/catalog", label: t("nav.catalog"), icon: ListTree, perm: "CATALOG_WRITE", group: "system" },
@@ -139,7 +142,16 @@ function useNavCounts(): Record<string, NavCount> {
   const { me } = useAuth();
   const { pathname } = useLocation();
   const canQueue = (me?.permissions ?? []).includes("REQUEST_REVIEW");
+  // Rahbar: qaroringizni kutayotgan tasdiq so'rovlari (0025).
+  const canDecide = (me?.permissions ?? []).includes("CLOSURE_APPROVE");
   const unread = useApi(() => api.unreadCount(), []);
+  const approvals = useApi(
+    () =>
+      canDecide
+        ? req<{ pending: number }>("/admin/approvals/summary")
+        : Promise.resolve(null),
+    [canDecide],
+  );
   const wb = useApi(
     () => (canQueue ? api.workbench() : Promise.resolve(null)),
     [canQueue],
@@ -147,16 +159,21 @@ function useNavCounts(): Record<string, NavCount> {
   const seen = useRef(pathname);
   const { reload: reloadUnread } = unread;
   const { reload: reloadWb } = wb;
+  const { reload: reloadApprovals } = approvals;
   useEffect(() => {
     if (seen.current === pathname) return;
     seen.current = pathname;
     void reloadUnread();
     void reloadWb();
-  }, [pathname, reloadUnread, reloadWb]);
+    void reloadApprovals();
+  }, [pathname, reloadUnread, reloadWb, reloadApprovals]);
 
   const out: Record<string, NavCount> = {};
   if (unread.data?.unread) {
     out["/notifications"] = { n: unread.data.unread, late: 0, unread: true };
+  }
+  if (approvals.data?.pending) {
+    out["/approvals"] = { n: approvals.data.pending, late: 0, decide: true };
   }
   const w = wb.data;
   if (w) {
@@ -252,11 +269,13 @@ function NavRow({
   const { to, label, icon: Icon } = item;
   // Ovoz faqat "hozir amal qiling" da (One Loud Voice): muddati o'tgan ish
   // yoki o'qilmagan xabar — to'q sariq; oddiy ochiq ishlar soni — sokin.
-  const loud = !!count && (count.unread || count.late > 0);
+  const loud = !!count && (count.unread || count.decide || count.late > 0);
   const hint = !count
     ? ""
     : count.unread
       ? t("nav.badgeUnread", { n: count.n })
+      : count.decide
+        ? t("nav.badgeDecide", { n: count.n })
       : count.late > 0
         ? t("nav.badgeLate", { n: count.n, late: count.late })
         : t("nav.badgeOpen", { n: count.n });
@@ -341,7 +360,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const counts = useNavCounts();
   // Mobil: sonlar yopiq menyu ichida — muddati o'tgan ish yoki o'qilmagan
   // xabar bo'lsa menyu tugmasida nuqta.
-  const loudAnywhere = Object.values(counts).some((c) => c.unread || c.late > 0);
+  const loudAnywhere = Object.values(counts).some((c) => c.unread || c.decide || c.late > 0);
   const [menuOpen, setMenuOpen] = useState(false);
   const { pathname } = useLocation();
 
