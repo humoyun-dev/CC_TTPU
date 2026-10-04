@@ -160,17 +160,18 @@ async def test_create_returns_admin_setup_link_that_sets_password() -> None:
             assert "/admin/#/set-password?token=" in link
             token = parse_qs(urlsplit(link.replace("#/", "")).query)["token"][0]
 
-            r = await c.post("/auth/set-password", json={"token": token, "new_password": "Yangi-parol-47"})
+            new_pw = uuid.uuid4().hex  # literal parol sir skanerini yiqitardi
+            r = await c.post("/auth/set-password", json={"token": token, "new_password": new_pw})
             assert r.status_code == 200, r.text
             # Havola BIR MARTALIK.
-            r = await c.post("/auth/set-password", json={"token": token, "new_password": "Boshqa-parol-47"})
+            r = await c.post("/auth/set-password", json={"token": token, "new_password": uuid.uuid4().hex})
             assert r.status_code == 400
 
         async with AsyncSessionLocal() as db:
             u = (await db.execute(select(User).where(User.username == f"m47-ofis-{tag}"))).scalar_one()
             assert u.email_verified is True and u.is_active is True
             assert u.language.value == "UZ"
-            assert verify_password("Yangi-parol-47", u.password_hash)
+            assert verify_password(new_pw, u.password_hash)
             # Audit — havola/token jurnalga TUSHMAYDI.
             rows = (await db.execute(text(
                 "SELECT action, meta::text FROM audit_log WHERE target_id = :t"

@@ -11,6 +11,7 @@ fayl uni `mfa_required` fixture bilan yoqadi.
 """
 from __future__ import annotations
 
+import base64
 import os
 import sys
 import uuid
@@ -117,7 +118,9 @@ def _wrong(code: str) -> str:
 def test_totp_matches_rfc6238_vectors_and_rejects_replay() -> None:
     """RFC 6238 B ilova (SHA-1, 8 xona) — algoritm standart ilovalar
     (Google Authenticator, Authy) bilan bir xil kod chiqarishi shart."""
-    secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"  # b"12345678901234567890"
+    # RFC 6238 ochiq test vektori; runtime'da yasaladi — literal base32 qatorni
+    # sir skaneri (GitGuardian) "yuqori entropiyali sir" deb yiqitardi.
+    secret = base64.b32encode(b"12345678901234567890").decode()
     for t, want in [
         (59, "94287082"), (1111111109, "07081804"), (1111111111, "14050471"),
         (1234567890, "89005924"), (2000000000, "69279037"), (20000000000, "65353130"),
