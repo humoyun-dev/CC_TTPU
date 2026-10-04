@@ -101,15 +101,21 @@ def decrypt(token: str) -> str | None:
 # ── Tiklash kodlari ──────────────────────────────────────────────────────
 
 def new_recovery_codes(n: int = 10) -> list[str]:
-    """`abcd-efgh` shaklidagi bir martalik kodlar (~40 bit har biri)."""
+    """`abcd-efgh-jkmn` shaklidagi bir martalik kodlar (~59 bit har biri).
+
+    8 belgi (~40 bit) baza nusxasi bilan GPU'da daqiqalarda ochilardi
+    (xavfsizlik ko'rigi, 2026-10-05)."""
     def one() -> str:
-        s = "".join(secrets.choice(_RECOVERY_ALPHABET) for _ in range(8))
-        return f"{s[:4]}-{s[4:]}"
+        s = "".join(secrets.choice(_RECOVERY_ALPHABET) for _ in range(12))
+        return f"{s[:4]}-{s[4:8]}-{s[8:]}"
     return [one() for _ in range(n)]
 
 
 def hash_recovery(code: str) -> str:
-    """SHA-256 hex. Kiritish normallashtiriladi: katta harf, bo'sh joy va
-    chiziq farq qilmaydi — qog'ozdan ko'chirgan xodim xato qilmasin."""
+    """Kalitli HMAC-SHA256 (qalampir — `JWT_SECRET_KEY` dan, domen yorlig'i
+    bilan): faqat baza nusxasi bilan kodlarni oflayn sanab chiqib bo'lmaydi.
+    Kiritish normallashtiriladi: katta harf, bo'sh joy va chiziq farq
+    qilmaydi — qog'ozdan ko'chirgan xodim xato qilmasin."""
     norm = "".join(ch for ch in code.lower() if ch.isalnum())
-    return hashlib.sha256(norm.encode()).hexdigest()
+    key = hashlib.sha256(b"ttpu-recovery-pepper:" + settings.JWT_SECRET_KEY.encode()).digest()
+    return hmac.new(key, norm.encode(), hashlib.sha256).hexdigest()

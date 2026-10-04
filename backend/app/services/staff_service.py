@@ -28,7 +28,7 @@ from app.core.permissions import Perm, has_perm
 from app.core.security import revoke_sessions
 from app.models.application import Application
 from app.models.document import StudentDocument
-from app.models.enums import RequestStatus, UserLanguage, UserRole
+from app.models.enums import NotificationChannel, RequestStatus, UserLanguage, UserRole
 from app.models.placement import EmploymentRequest
 from app.models.user import User
 from app.schemas.staff import (
@@ -208,6 +208,38 @@ async def _flush(db: AsyncSession, key: str) -> None:
 
 # ── Hisob boshqaruvi (USER_ADMIN) ───────────────────────────────────────────
 
+async def _alert_heads(db: AsyncSession, target: User, actor: User, action: str) -> None:
+    """Rahbar hisobiga tegadigan amal — BARCHA faol rahbarlarga ogohlantirish.
+
+    Texnik admin rahbar parolini va 2FA sini tiklab, uning nomidan tasdiq
+    bera olardi va buni hech kim bilmasdi (xavfsizlik ko'rigi, 2026-10-05).
+    Faqat rahbar hisobi (yoki rahbar roli berilgan/olingan hisob) uchun.
+    """
+    if target.role is not UserRole.DEPARTMENT_HEAD and action not in ("staff.update",):
+        return
+    from app.services import outbox_service
+
+    heads = (await db.execute(
+        select(User).where(User.role == UserRole.DEPARTMENT_HEAD, User.is_active.is_(True))
+    )).scalars().all()
+    recipients = {h.id: h for h in heads}
+    recipients.setdefault(target.id, target)
+    stamp = datetime.now(UTC).strftime("%Y%m%d%H%M%S%f")
+    for user in recipients.values():
+        await outbox_service.enqueue(
+            db,
+            channel=NotificationChannel.PLATFORM,
+            recipient_user_id=user.id,
+            template_key="notify.staff_security_alert",
+            dedup_key=f"staffalert:{action}:{target.id}:{user.id}:{stamp}",
+            payload={
+                "what": f"@audit.{action}",
+                "target": target.full_name or target.username or "—",
+                "actor": actor.full_name or actor.username or "—",
+            },
+            language=user.language,
+        )
+
 async def setup_link(user: User) -> SetupLinkOut:
     """Bir martalik parol o'rnatish havolasi — ADMIN ilovasiga (`/admin/#/...`).
 
@@ -243,6 +275,7 @@ async def create(
         db, action="staff.create", actor=actor, target_type="user", target_id=user.id,
         meta={"role": user.role.value}, ip=ip,
     )
+    await _alert_heads(db, user, actor, "staff.create")
     link = await setup_link(user)
     return StaffCreateOut(user=_out(user), **link.model_dump())
 
@@ -265,11 +298,16 @@ async def update(
     # HTTP orqali hozir yetib bo'lmaydi (yuqoridagi qoida), lekin matritsa
     # kengaysa ham himoya turishi kerak.
     if target.role is UserRole.SUPER_ADMIN and target.is_active and (role_changed or deactivated):
-        others = (await db.execute(
-            select(func.count()).select_from(User).where(
-                User.role == UserRole.SUPER_ADMIN, User.is_active.is_(True), User.id != target.id
-            )
-        )).scalar_one()
+        # BARCHA faol texnik adminlar QULF ostida (id tartibida): ikki admin bir
+        # vaqtda bir-birini o'chirsa, ikkinchisi birinchisining natijasini
+        # kutadi va qayta sanaydi — nol admin holati yuz bermaydi.
+        admins = (await db.execute(
+            select(User.id)
+            .where(User.role == UserRole.SUPER_ADMIN, User.is_active.is_(True))
+            .order_by(User.id)
+            .with_for_update()
+        )).scalars().all()
+        others = [i for i in admins if i != target.id]
         if not others:
             raise HTTPException(status_code=409, detail=t("staff.last_admin"))
 
@@ -290,9 +328,14 @@ async def update(
         target.is_active = new_active
         changed.append("is_active")
     # Eski JWT eski rolni olib yuradi — rol o'zgarsa yoki hisob o'chsa,
-    # barcha sessiyalar darhol tugaydi.
+    # barcha sessiyalar darhol tugaydi; kutilayotgan tasdiq so'rovlari bekor
+    # (ular so'rovchi nomidan bajarilardi).
+    was_head = target.role is UserRole.DEPARTMENT_HEAD
     if role_changed or deactivated:
         revoke_sessions(target)
+        from app.services import approval_service
+
+        await approval_service.cancel_for_requester(db, target, actor=actor)
     await _flush(db, "staff.email_taken")
     if changed:
         audit.record(
@@ -300,6 +343,8 @@ async def update(
             meta={"fields": changed, "role": target.role.value, "is_active": target.is_active},
             ip=ip,
         )
+    if (role_changed or deactivated) and (was_head or target.role is UserRole.DEPARTMENT_HEAD):
+        await _alert_heads(db, target, actor, "staff.update")
     return target
 
 
@@ -315,6 +360,7 @@ async def reset_password(
         db, action="staff.reset_password", actor=actor, target_type="user",
         target_id=target.id, ip=ip,
     )
+    await _alert_heads(db, target, actor, "staff.reset_password")
     return await setup_link(target)
 
 
@@ -327,6 +373,7 @@ async def reset_2fa(
         db, action="staff.reset_2fa", actor=actor, target_type="user",
         target_id=target.id, ip=ip,
     )
+    await _alert_heads(db, target, actor, "staff.reset_2fa")
     await db.flush()
     return target
 

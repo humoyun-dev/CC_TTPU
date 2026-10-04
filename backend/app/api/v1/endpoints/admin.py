@@ -665,7 +665,7 @@ async def audit_log(
     if prefix:
         parts = [p.strip() for p in prefix.split(",") if p.strip()]
         if parts:
-            q = q.where(or_(*(AuditLog.action.startswith(p) for p in parts)))
+            q = q.where(or_(*(AuditLog.action.startswith(p, autoescape=True) for p in parts)))
     if actor_id:
         q = q.where(AuditLog.actor_id == actor_id)
     if date_from:

@@ -160,7 +160,7 @@ export function Login() {
                     value={code}
                     onChange={(e) => setCode(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && verify()}
-                    placeholder="abcd-efgh"
+                    placeholder="abcd-efgh-jkmn"
                     autoComplete="off"
                     autoCapitalize="none"
                     spellCheck={false}

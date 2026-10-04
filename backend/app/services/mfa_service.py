@@ -98,17 +98,30 @@ async def challenge_user(db: AsyncSession, mfa_token: str) -> User:
 
 # ── Kodni tekshirish ─────────────────────────────────────────────────────
 
-async def _attempt(user: User, mfa_token: str | None) -> None:
+async def _audit_failure(db: AsyncSession | None, user: User, action: str) -> None:
+    """Xato urinish JURNALGA — va darhol commit: 400/429 javobi so'rov
+    tranzaksiyasini bekor qiladi va yozuv u bilan yo'qolardi. Bu yo'lda boshqa
+    o'zgartirilgan ma'lumot yo'q (urinishlar soni Redis'da). Parol egasining
+    kod tanlashi yoki xodimni qulflashga urinishi shu yozuvlardan ko'rinadi."""
+    if db is None:
+        return
+    audit.record(db, action=action, actor=user, target_type="user", target_id=user.id)
+    await db.commit()
+
+
+async def _attempt(user: User, mfa_token: str | None, db: AsyncSession | None = None) -> None:
     """INCR BIRINCHI (`tokens.verify_code` kabi): parallel taxminlar
     chegarani birga o'tib keta olmaydi. Muvaffaqiyatda `_clear_attempts`."""
     r = tokens.client()
     key = f"{_FAIL}{user.id}"
+    # Kalit AVVAL TTL bilan yaratiladi: INCR dan keyin EXPIRE yozilmay jarayon
+    # yiqilsa, hisoblagich abadiy qolib xodimni butunlay qulflardi.
+    await r.set(key, 0, ex=settings.MFA_TOKEN_TTL_SECONDS, nx=True)
     n = await r.incr(key)
-    if n == 1:
-        await r.expire(key, settings.MFA_TOKEN_TTL_SECONDS)
     if n > settings.MFA_MAX_ATTEMPTS:
         if mfa_token:
             await tokens.consume(PURPOSE_MFA, mfa_token)
+        await _audit_failure(db, user, "auth.2fa_locked")
         raise HTTPException(status_code=429, detail=t("auth.mfa_too_many"))
 
 
@@ -125,7 +138,7 @@ async def _check_code(
     kodi) bilan parallel kelgan ikki so'rov ketma-ket bajariladi va ikkinchisi
     birinchisi yozgan `totp_last_step` / qisqargan ro'yxatni ko'radi.
     """
-    await _attempt(user, mfa_token)
+    await _attempt(user, mfa_token, db)
     await db.refresh(user, with_for_update=True)
     code = "".join(code.split())
     used_recovery = False
@@ -141,6 +154,7 @@ async def _check_code(
         if ok:
             user.recovery_codes = [x for x in user.recovery_codes if x != h]
     if not ok:
+        await _audit_failure(db, user, "auth.2fa_failed")
         raise HTTPException(status_code=400, detail=t("auth.mfa_code_invalid"))
     await _clear_attempts(user)
     return used_recovery

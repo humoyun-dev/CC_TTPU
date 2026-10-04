@@ -147,7 +147,7 @@ def test_totp_matches_rfc6238_vectors_and_rejects_replay() -> None:
     codes = totp.new_recovery_codes()
     assert len(codes) == 10 and len(set(codes)) == 10
     for c in codes:
-        assert len(c) == 9 and c[4] == "-" and not set(c) & set("01ilo")
+        assert len(c) == 14 and c[4] == c[9] == "-" and not set(c) & set("01ilo")
     # Kiritishda katta harf / bo'sh joy / chiziqsiz yozish — bir xil xesh.
     c = codes[0]
     assert totp.hash_recovery(c.upper().replace("-", " ")) == totp.hash_recovery(c)

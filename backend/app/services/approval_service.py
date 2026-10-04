@@ -55,6 +55,11 @@ _TARGET_TYPE = {
     ApprovalKind.LIST_SHARE: "candidate_list",
 }
 _PENDING = ApprovalStatus.PENDING.value
+# Tasdiqlangan amal so'rovchi nomidan bajariladi — unda shu vakolat bo'lishi shart.
+_REQUESTER_PERM = {
+    ApprovalKind.REQUEST_CLOSURE.value: Perm.REQUEST_REVIEW,
+    ApprovalKind.LIST_SHARE.value: Perm.LIST_SHARE,
+}
 
 
 def required(kind: ApprovalKind) -> bool:
@@ -124,6 +129,13 @@ async def _request(
     """
     existing = await _pending(db, kind, target_id)
     if existing is not None:
+        if existing.requested_by != actor.id:
+            # Ikkinchi koordinatorning sababi jimgina yo'qolmasin: kim
+            # kutayotganini aytamiz — kerak bo'lsa birinchisi qaytarib oladi.
+            owner = await db.get(User, existing.requested_by)
+            raise HTTPException(
+                status_code=409, detail=t("approval.pending_other", name=_name(owner) or "—")
+            )
         return existing
     approval = Approval(
         kind=kind.value,
@@ -263,6 +275,14 @@ async def decide(
     if not approve and note is None:
         raise HTTPException(status_code=422, detail=t("approval.note_required"))
     requester = await db.get(User, approval.requested_by)
+    if approve and (
+        requester is None
+        or not requester.is_active
+        or not has_perm(requester.role, _REQUESTER_PERM[approval.kind])
+    ):
+        # Amal SO'ROVCHI nomidan bajariladi — hisobi o'chirilgan yoki vakolati
+        # olingan odam nomidan korxonaga yuborish yoki yopish bo'lmaydi.
+        raise HTTPException(status_code=409, detail=t("approval.requester_gone"))
     if approve:
         result = await _RUN[approval.kind](db, approval, requester, ip)
         # Yangi lug'at: JSONB ichki o'zgarishi kuzatilmaydi.
@@ -309,6 +329,28 @@ async def cancel(
         ip=ip,
     )
     return await _one(db, approval.id)
+
+
+async def cancel_for_requester(db: AsyncSession, user: User, *, actor: User) -> int:
+    """Hisobi o'chirilgan yoki vakolati olingan xodimning kutilayotgan
+    so'rovlari bekor qilinadi — rahbar endi bajarib bo'lmaydigan so'rovni
+    navbatda ko'rib o'tirmasin."""
+    rows = (await db.execute(
+        select(Approval).where(Approval.requested_by == user.id, Approval.status == _PENDING)
+        .with_for_update()
+    )).scalars().all()
+    now = datetime.now(UTC)
+    for a in rows:
+        a.status = ApprovalStatus.CANCELLED.value
+        a.decided_by = actor.id
+        a.decided_at = now
+        a.decision_note = t("approval.requester_gone")
+        audit.record(
+            db, action="approval.cancel", actor=actor, target_type=a.target_type,
+            target_id=a.target_id, meta={"approval_id": str(a.id), "kind": a.kind, "auto": True},
+        )
+    await db.flush()
+    return len(rows)
 
 
 # ── O'qish ────────────────────────────────────────────────────────────────
