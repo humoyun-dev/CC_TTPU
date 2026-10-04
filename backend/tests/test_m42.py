@@ -159,7 +159,8 @@ async def test_error_without_explicit_language_follows_accept_language() -> None
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test/api/v1"
     ) as c:
-        body = {"identifier": f"yoq_{uuid.uuid4().hex[:8]}", "password": "notogri-parol-123"}
+        # Parol tasodifiy: literal qiymatni sir skaneri (GitGuardian) parol deb yiqitardi.
+        body = {"identifier": f"yoq_{uuid.uuid4().hex[:8]}", "password": uuid.uuid4().hex}
         ru = await c.post("/auth/login", json=body, headers={"Accept-Language": "ru"})
         en = await c.post("/auth/login", json=body, headers={"Accept-Language": "en-US,en;q=0.9"})
         uz = await c.post("/auth/login", json=body)
