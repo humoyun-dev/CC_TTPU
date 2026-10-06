@@ -8,7 +8,7 @@ tegilmaydi.
 | Nima | Qayerda |
 |---|---|
 | Kod | `/home/giga/ttpu_placement/app/backend`, frontendlar `…/www` (admin `…/www/admin`) |
-| Muhit | `/home/giga/ttpu_placement/.env` (600; sirlar `mkenv.sh` bilan serverda yaratilgan) |
+| Muhit | `/home/giga/ttpu_placement/.env` (600; sirlar `mkenv.sh` bilan serverda yaratiladi — bot tokeni va Gemini kaliti muhitdan) |
 | Python | `/home/giga/ttpu_placement/venv` (3.12) |
 | Baza | umumiy Postgres 16: `ttpu_placement`, rol `ttpu_app`, pgvector 0.6 (`prep_db.sh`) |
 | Redis | umumiy, **7-baza** |
@@ -37,17 +37,37 @@ sudo supervisorctl restart ttpu-new:*
 `seed` ni prodda ishga TUSHIRMANG (demo talabalar va xodimlar yaratadi).
 Xodim: `run.sh python -m scripts.create_superadmin --username …` → parol havolasi.
 
-## Eski tizimdan o'tish (2026-10-06)
+## Holat (2026-10-06)
 
-`cutover.sh` bir marta bajarilgan: eski `ttpu-bot2` to'xtatildi (autostart
-o'chirilgan), eski baza yakuniy zaxirasi olindi, `scripts.import_legacy`
-bilan ko'chirildi (sonlar va fayl xeshlari tekshirilgan), `marketing` sayti
-yangi tizimga o'tkazildi. Zaxiralar: `/home/giga/backups/ttpu_crm_*`,
-`/home/giga/backups/ttpu_cutover_*` (eski nginx/supervisor sozlamalari bilan).
+- Prod `marketing.polito.uz` — shu tizim; bot `@ttpu_career_center_bot`.
+- `ENVIRONMENT=staging`: production rejimi `SMTP_HOST` siz ishga tushmaydi. SMTP
+  ma'lumoti kelgach `.env` da `ENVIRONMENT=production` + `SMTP_*` va
+  `sudo supervisorctl restart ttpu-new:*`.
+- Xodimlar: faqat `super` (SUPER_ADMIN). Ishchi hisoblar "Xodimlar" bo'limida
+  yaratiladi (parol havolasi, birinchi kirishda 2FA).
 
-**Qaytish:** `bash ~/ttpu_placement/rollback.sh` — eski nginx sozlamasi va
-eski bot2 qaytadi (eski `ttpu_crm` va `ttpu-dashboard` ishlab turibdi).
+## Eski tizim (ttpu_crm) — o'chirilgan
 
-Eski tizimda qolgan, yangisiga ko'chirilmagan: qabul boti (`bot1_*`
-jadvallari), induction baholari (`q1`), audit va AI xarajat jurnallari — eski
-`crm_server` bazasida va zaxirada.
+Eski Django tizimidan ko'chirish bir marta bajarilgan (qaror LC): eski bot2
+to'xtatildi, yakuniy zaxira olindi, `scripts.import_legacy` bilan ko'chirildi
+(manba va yangi baza sonlari teng, fayl xeshlari tekshirilgan), `marketing`
+sayti shu tizimga o'tkazildi. Keyin egasining so'rovi bilan eski kod
+(`/home/giga/ttpu_crm`), uning supervisor dasturlari va GitHub runner
+o'chirildi — **qaytish skripti yo'q**; eski kod GitHub'da (`humoyun-dev/ttpu_crm`).
+
+Saqlangan:
+
+| Nima | Qayerda |
+|---|---|
+| Eski baza | umumiy Postgres: `crm_server` (rol `crm_user`) — o'zgartirilmagan |
+| Baza dump'lari, media (195 MB) | `/home/giga/backups/ttpu_crm_*`, `/home/giga/backups/ttpu_cutover_*` |
+| Git'da bo'lmagan fayllar (eski `.env` — `crm_user` paroli, `db.sqlite3`), eski supervisor sozlamalari | `/home/giga/backups/ttpu_crm_code_*/untracked.tgz` |
+| O'chirilgan eski xodim hisoblari (JSON) | `/home/giga/backups/ttpu_cutover_*/deleted_staff_*.json` |
+
+Yangi tizimga ko'chirilmagan (mosi yo'q) — `crm_server` da: qabul boti
+(`bot1_*`), induction baholari (`q1`), audit va AI xarajat jurnallari.
+
+Qayta ko'chirish kerak bo'lsa: arxivdagi `.env` dan `crm_user` paroli va
+`media.tar.gz` ochilgan papka bilan
+`LEGACY_DATABASE_URL=… LEGACY_MEDIA_ROOT=… run.sh python -m scripts.import_legacy --dry-run`
+(idempotent; avval quruq yugurish).

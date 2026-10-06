@@ -1,13 +1,13 @@
 #!/bin/bash
 # Yangi tizim .env — sirlar shu yerda yaratiladi, ekranga chiqmaydi.
+# Ishlatish: TELEGRAM_BOT_TOKEN=... GEMINI_API_KEY=... bash mkenv.sh
 set -euo pipefail
 cd ~/ttpu_placement
 [ -s .env ] && { echo ".env allaqachon bor — o'zgartirilmadi"; exit 0; }
 umask 077
-get() { grep -E "^$2=" "$1" | head -1 | cut -d= -f2-; }
 DBPW=$(cut -d= -f2 .db.secret)
-BOT=$(get /home/giga/ttpu_crm/bot2_service/.env BOT_TOKEN)
-GEM=$(get /home/giga/ttpu_crm/server/.env GEMINI_API_KEY)
+BOT="${TELEGRAM_BOT_TOKEN:?TELEGRAM_BOT_TOKEN bering}"
+GEM="${GEMINI_API_KEY:?GEMINI_API_KEY bering}"
 BOTNAME=$(curl -s --max-time 10 "https://api.telegram.org/bot${BOT}/getMe" | python3 -c "import sys,json; print(json.load(sys.stdin)['result']['username'])")
 MUSER="ttpu_$(openssl rand -hex 6)"; MPASS=$(openssl rand -hex 24)
 cat > .env <<ENV
