@@ -148,6 +148,16 @@ class RequestStaffOut(ORMModel):
     documents: list[RequestDocOut] = []
     # Yopish rahbar tasdig'ini kutmoqda (0025) — koordinator tugmani o'chiradi.
     pending_approval: PendingApprovalOut | None = None
+    # Talaba haqida — qaror uchun navbatning o'zida (egasi, 2026-10-06): ilgari
+    # faqat ism va ID bor edi, profilni ochish uchun alohida qidirish kerak edi.
+    course_year: int | None = None
+    current_gpa: float | None = None
+    phone_number: str | None = None
+    language_level: str | None = None
+    registry_verified: bool = False
+    has_telegram: bool = False
+    assignee_name: str | None = None
+    preferred_region: CatalogRef | None = None
 
 
 class DraftOut(BaseModel):

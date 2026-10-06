@@ -10,7 +10,6 @@ import {
   Briefcase,
   Building2,
   LayoutDashboard,
-  GitBranch,
   GraduationCap,
   History,
   Inbox,
@@ -73,8 +72,6 @@ export function useNavItems(): NavItem[] {
     // sahifa — ruxsat TALAB QILMAYDI: ichidagi har bo'lim o'z ruxsatini
     // tekshiradi (diagrammalar `REPORT_READ`, tizim holati `AUDIT_READ`).
     { to: "/workbench", label: t("nav.dashboard"), icon: LayoutDashboard, perm: "", group: "work" },
-    // GET /admin/pipeline -> REPORT_READ
-    { to: "/pipeline", label: t("nav.pipeline"), icon: GitBranch, perm: "REPORT_READ", group: "work" },
     // GET /admin/jobs -> CANDIDATE_READ (yozish JOB_WRITE, forma ichida)
     { to: "/jobs", label: t("nav.jobs"), icon: Briefcase, perm: "CANDIDATE_READ", group: "work" },
     // GET /admin/requests -> REQUEST_REVIEW YOKI STAFF_TASK_ASSIGN (backend `require_any_perm`)
@@ -156,17 +153,25 @@ function useNavCounts(): Record<string, NavCount> {
     () => (canQueue ? api.workbench() : Promise.resolve(null)),
     [canQueue],
   );
+  // Vakansiyalar soni — sahifa signallari bilan BIR manbadan (`/admin/jobs/attention`).
+  const canJobs = (me?.permissions ?? []).includes("CANDIDATE_READ");
+  const jobs = useApi(
+    () => (canJobs ? api.jobsAttention() : Promise.resolve(null)),
+    [canJobs],
+  );
   const seen = useRef(pathname);
   const { reload: reloadUnread } = unread;
   const { reload: reloadWb } = wb;
   const { reload: reloadApprovals } = approvals;
+  const { reload: reloadJobs } = jobs;
   useEffect(() => {
     if (seen.current === pathname) return;
     seen.current = pathname;
     void reloadUnread();
     void reloadWb();
     void reloadApprovals();
-  }, [pathname, reloadUnread, reloadWb, reloadApprovals]);
+    void reloadJobs();
+  }, [pathname, reloadUnread, reloadWb, reloadApprovals, reloadJobs]);
   // Shu sahifadagi amal (tasdiqlash, o'ziga olish, yopish...) — sonlar darhol.
   // Qisqa kechikish: bir nechta ketma-ket so'rov bitta yangilanishga tushadi.
   useEffect(() => {
@@ -177,6 +182,7 @@ function useNavCounts(): Record<string, NavCount> {
         void reloadUnread();
         void reloadWb();
         void reloadApprovals();
+        void reloadJobs();
       }, 300);
     };
     window.addEventListener(DATA_CHANGED, onChange);
@@ -184,7 +190,7 @@ function useNavCounts(): Record<string, NavCount> {
       clearTimeout(timer);
       window.removeEventListener(DATA_CHANGED, onChange);
     };
-  }, [reloadUnread, reloadWb, reloadApprovals]);
+  }, [reloadUnread, reloadWb, reloadApprovals, reloadJobs]);
 
   const out: Record<string, NavCount> = {};
   if (unread.data?.unread) {
@@ -201,8 +207,9 @@ function useNavCounts(): Record<string, NavCount> {
     out["/review"] = { n: w.hujjatlar.jami, late: 0 };
     out["/lists"] = { n: w.korxona_javobi_kutilmoqda.jami, late: 0 };
     out["/companies"] = { n: w.korxona_qadamlari.jami, late: w.korxona_qadamlari.kechikkan };
-    // Konveyer: ko'rilmagan korxona fikri + suhbatlar (natijasi yozilmagan o'tgani — kechikkan).
-    out["/pipeline"] = { n: w.korxona_fikri.jami + w.suhbatlar.jami, late: w.suhbatlar.kechikkan };
+  }
+  if (jobs.data?.jami) {
+    out["/jobs"] = { n: jobs.data.jami, late: jobs.data.kechikkan };
   }
   return out;
 }

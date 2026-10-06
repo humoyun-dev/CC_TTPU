@@ -30,21 +30,20 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Select, String, exists, func, select
+from sqlalchemy import Select, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.application import Application
-from app.models.company import Company, CompanyInteraction, EmployerAccessLog
+from app.models.company import Company, CompanyInteraction
 from app.models.document import StudentDocument
 from app.models.enums import (
-    AccessAction,
     CandidacyStatus,
     RequestStatus,
 )
 from app.models.event import StatusEvent
 from app.models.job import Job
-from app.models.placement import EmploymentRequest, FollowUpTask
+from app.models.placement import CandidateListMember, EmploymentRequest, FollowUpTask
 from app.models.student import Student
 from app.models.user import User
 
@@ -230,13 +229,12 @@ async def _documents(db: AsyncSession) -> dict:
     }
 
 
-async def _awaiting_employer(db: AsyncSession, now: datetime) -> dict:
-    """Korxonaga taqdim etilgan, lekin JAVOB KELMAGAN nomzodlar.
+def awaiting_employer_where(now: datetime) -> list:
+    """"Korxona javobi kutilmoqda" sharti — ish joyi soni va ro'yxat sahifasidagi
+    a'zo belgisi BIR ta'rifdan (`_awaiting_employer` hujjatiga qarang)."""
+    from app.models.application import EmployerFeedback
+    from app.services.employer_link_service import interest_shown
 
-    "Javob" — bosqich o'zgarishi yoki korxonaning "qiziqish" bosishi;
-    `pilot_report` dagi bilan BIR XIL ta'rif, aks holda ish joyidagi
-    son hisobotdagi son bilan mos kelmasdi.
-    """
     cutoff = now - timedelta(days=_EMPLOYER_SILENCE_DAYS)
     moved = exists(
         select(StatusEvent.id).where(
@@ -253,27 +251,51 @@ async def _awaiting_employer(db: AsyncSession, now: datetime) -> dict:
             ),
         )
     )
-    interest = exists(
-        select(EmployerAccessLog.id).where(
-            EmployerAccessLog.action == AccessAction.INTEREST,
-            EmployerAccessLog.target_id == func.cast(Application.student_id, String),
-        )
-    )
     # Korxonaning tuzilgan fikri (4-bosqich) ham javob — pilot hisobotidagi
     # ta'rif bilan BIR XIL (`report_service._employer_feedback`).
-    from app.models.application import EmployerFeedback
-
     feedback = exists(
         select(EmployerFeedback.id).where(EmployerFeedback.application_id == Application.id)
     )
-    base: Select = select(Application).where(
+    # Ro'yxat a'zosi: yuborish faqat ro'yxat orqali — belgi sahifada shu a'zoda
+    # ko'rinadi. A'zoliksiz nomzodlik son bo'lib, sahifada ko'rinmay qolardi.
+    in_list = exists(
+        select(CandidateListMember.id).where(
+            CandidateListMember.candidacy_id == Application.id,
+            CandidateListMember.removed_at.is_(None),
+        )
+    )
+    return [
         Application.candidacy_status == CandidacyStatus.SHARED,
         Application.shared_at.is_not(None),
         Application.shared_at < cutoff,
+        in_list,
         ~moved,
-        ~interest,
+        ~interest_shown(Application.id),
         ~feedback,
+    ]
+
+
+async def awaiting_employer_ids(db: AsyncSession, candidacy_ids: list) -> set:
+    """Berilgan nomzodliklardan qaysilari korxona javobini 7+ kun kutmoqda."""
+    if not candidacy_ids:
+        return set()
+    now = datetime.now(UTC)
+    rows = await db.execute(
+        select(Application.id).where(Application.id.in_(candidacy_ids), *awaiting_employer_where(now))
     )
+    return set(rows.scalars())
+
+
+async def _awaiting_employer(db: AsyncSession, now: datetime) -> dict:
+    """Korxonaga taqdim etilgan, lekin JAVOB KELMAGAN nomzodlar.
+
+    "Javob" — bosqich o'zgarishi, korxonaning SHU nomzodlik ro'yxatidagi
+    muvaffaqiyatli "qiziqish" bosishi yoki tuzilgan fikri; `pilot_report`
+    dagi bilan BIR XIL ta'rif, aks holda ish joyidagi son hisobotdagi son
+    bilan mos kelmasdi. Faqat joriy `SHARED` holat: javobsiz bekor qilingan
+    nomzodlikni pilot ham "fikr yo'q" dan chiqarib alohida sanaydi.
+    """
+    base: Select = select(Application).where(*awaiting_employer_where(now))
     rows = list(
         (
             await db.execute(
@@ -321,6 +343,9 @@ async def _company_steps(db: AsyncSession, officer_id: uuid.UUID, now: datetime)
             CompanyInteraction.next_step_done_at.is_(None),
             CompanyInteraction.next_step_due <= today,
             responsible == officer_id,
+            # Arxivlangan korxona "Korxonalar" sahifasida ko'rinmaydi — uning
+            # eski qadami ham nishonni abadiy to'q sariq qilib turmasin.
+            Company.archived_at.is_(None),
         )
     )
     rows = (

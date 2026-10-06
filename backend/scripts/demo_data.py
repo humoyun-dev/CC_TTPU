@@ -483,22 +483,22 @@ INV, CON, DEC, SHA, ITV, OFF, STA, REJ = (
 )
 CANDIDACIES = {
     "a": ("J6", "s11", 58, [(INV, 56), (CON, 55), (SHA, 53), (ITV, 47), (OFF, 42), (STA, 35)],
-          {"source": "STAFF"}),
+          {"list": "L4", "source": "STAFF"}),
     "b": ("J1", "s4", 52, [(INV, 50), (CON, 49), (SHA, 47), (ITV, 40), (OFF, 33), (STA, 21)],
           {"source": "EMPLOYER", "list": "L2"}),
     "c": ("J8", "s17", 43, [(INV, 41), (CON, 40), (SHA, 38), (ITV, 30), (OFF, 24), (STA, 12)],
-          {"source": "STUDENT"}),
+          {"list": "L5", "source": "STUDENT"}),
     "d": ("J5", "s9", 55, [(INV, 50), (CON, 48), (SHA, 45), (ITV, 30), (OFF, 6)],
           {"list": "L1", "offer": ("Konstruktor-muhandis", "8 500 000 so'm", 16)}),
     "e": ("J11", "s22", 36, [(INV, 34), (CON, 33), (SHA, 30), (ITV, 20), (OFF, 4)],
-          {"offer": ("Konstruktiv hisob-kitob muhandisi", "7 000 000 so'm", 28)}),
+          {"list": "L6", "offer": ("Konstruktiv hisob-kitob muhandisi", "7 000 000 so'm", 28)}),
     "f": ("J1", "s1", 52, [(INV, 50), (CON, 48), (SHA, 47), (ITV, 9)], {"list": "L2"}),
-    "g": ("J3", "s2", 33, [(INV, 31), (CON, 30), (SHA, 28), (ITV, 5)], {}),
-    "h": ("J12", "s20", 9, [(INV, 8), (CON, 7), (SHA, 6), (ITV, 2)], {}),
+    "g": ("J3", "s2", 33, [(INV, 31), (CON, 30), (SHA, 28), (ITV, 5)], {"list": "L7"}),
+    "h": ("J12", "s20", 9, [(INV, 8), (CON, 7), (SHA, 6), (ITV, 2)], {"list": "L8"}),
     "i": ("J5", "s10", 55, [(INV, 50), (CON, 49), (SHA, 45)], {"list": "L1"}),
     "j": ("J1", "s6", 52, [(INV, 50), (CON, 48), (SHA, 47)], {"list": "L2"}),
-    "k": ("J3", "s3", 33, [(INV, 31), (CON, 29), (SHA, 28)], {}),
-    "l": ("J9", "s16", 29, [(INV, 6), (CON, 5), (SHA, 3)], {}),
+    "k": ("J3", "s3", 33, [(INV, 31), (CON, 29), (SHA, 28)], {"list": "L7"}),
+    "l": ("J9", "s16", 29, [(INV, 6), (CON, 5), (SHA, 3)], {"list": "L9"}),
     "m": ("J2", "s5", 38, [(INV, 36), (CON, 34)], {}),
     "n": ("J8", "s15", 43, [(INV, 41), (CON, 39)], {}),
     "o": ("J13", "s21", 23, [(INV, 20), (CON, 18)], {}),
@@ -513,7 +513,7 @@ CANDIDACIES = {
           {"list": "L2", "code": "SKILLS_GAP", "source": "EMPLOYER",
            "reason": "Korxona texnik topshiriq natijasini yetarli deb topmadi"}),
     "v": ("J8", "s19", 43, [(INV, 41), (CON, 40), (SHA, 38), (ITV, 31), (REJ, 25)],
-          {"code": "EXPERIENCE",
+          {"list": "L5", "code": "EXPERIENCE",
            "reason": "Korxona CNC dastgohlarida kamida olti oylik amaliy tajriba talab qildi"}),
     # Faqat AI saralagan — talabaga hali hech narsa aytilmagan (INTERNAL).
     "w1": ("J4", "s2", 3, [], {"list": "L3"}),
@@ -536,6 +536,15 @@ LISTS = {
            "Korxona havola orqali ko'rib chiqmoqda."),
     "L3": ("raqam", "J4", "ML amaliyot — ichki saralash", ListStatus.DRAFT, 3, None,
            "AI saralagan nomzodlar; rozilik hali so'ralmagan."),
+    # Korxonaga yuborilgan HAR nomzodlik ro'yxat orqali ketadi (haqiqiy oqim
+    # shunday) — ilgari 8 tasi ro'yxatsiz edi va yon ustun soni sahifadagi
+    # belgilardan farq qilardi.
+    "L4": ("turon", "J6", "Sifat nazorati — avgust", ListStatus.SHARED, 54, 53, "Bitta nomzod; ishga qabul qilindi."),
+    "L5": ("zarnigor", "J8", "CNC texnologlar — avgust", ListStatus.SHARED, 39, 38, "Ikki nomzod: biri ishga kirdi, biri rad etildi."),
+    "L6": ("afrosiyob", "J11", "Hisob-kitob muhandisi", ListStatus.SHARED, 31, 30, "Ish taklifi javobi kutilmoqda."),
+    "L7": ("raqam", "J3", "Ma'lumotlar tahlilchilari", ListStatus.SHARED, 29, 28, "Korxona bitta nomzod bilan suhbat o'tkazdi."),
+    "L8": ("afrosiyob", "J12", "BIM modellashtiruvchilar", ListStatus.SHARED, 7, 6, "Suhbat natijasi yozilishi kerak."),
+    "L9": ("vodiy", "J9", "Loyihalash muhandislari", ListStatus.SHARED, 4, 3, "Yangi yuborildi."),
 }
 
 # Hujjatlar: (talaba, tur, holat, xodim tasdig'i, ishonch, til darajasi, izoh)
@@ -967,7 +976,10 @@ async def fill(db) -> str:
         if STA in times:
             await put(db, EmploymentSurvey, id=did("placement", key), student_id=sid,
                       status=EmploymentStatus.EMPLOYED, company_name=COMPANIES[job[0]][0],
-                      position=job[1], source=SurveySource.PLACEMENT, answers={},
+                      position=job[1], answers={},
+                      # Qaror JZ: faqat xodim qaydi "markaz tasdiqlagan" (PLACEMENT).
+                      source=(SurveySource.PLACEMENT if extra.get("source", "STAFF") == "STAFF"
+                              else SurveySource.SURVEY),
                       idempotency_key=f"placement:{app_id}", recorded_by=admin.id,
                       created_at=times[STA])
         # O'tgan suhbatlar — natijasi bilan.

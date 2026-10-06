@@ -27,7 +27,8 @@ from app.core.audit import ClientIP
 from app.core.database import get_db
 from app.core.permissions import Perm, require_perm
 from app.models.user import User
-from app.services import pilot_service, report_service
+from app.core.i18n import request_language_or
+from app.services import coverage_service, pilot_service, report_service
 
 router = APIRouter()
 
@@ -38,6 +39,32 @@ DateFrom = Annotated[date | None, Query(description="oraliq boshi (kiradi)")]
 DateTo = Annotated[date | None, Query(description="oraliq oxiri (KIRADI)")]
 
 GROUP_BY = ("program", "faculty", "course_year", "graduation_year")
+
+
+AcademicYear = Annotated[
+    int | None, Query(ge=2000, le=2100, description="o'quv yili boshlangan yil (2026 = 2026/27)")
+]
+
+
+@router.get("/requests-coverage")
+async def requests_coverage(officer: ReportReader, db: DB, year: AcademicYear = None) -> dict:
+    """Bosh sahifa: jami talabalar (reestr), ariza berganlar va qamrov — kurslar
+    va yo'nalishlar kesimida, tanlangan o'quv yili uchun."""
+    lang = request_language_or(officer.language).value
+    return await coverage_service.coverage(db, year=year, lang=lang)
+
+
+@router.post("/requests-insight")
+async def requests_insight(officer: ReportReader, db: DB, ip: ClientIP, year: AcademicYear = None) -> dict:
+    """Arizalardagi erkin matnlar bo'yicha AI xulosa (bosish bilan, har safar
+    tashqi AI chaqiriladi). Matn tashqariga ketgani uchun jurnalga yoziladi."""
+    lang = request_language_or(officer.language).value
+    res = await coverage_service.insight(db, year=year, lang=lang)
+    audit.record(
+        db, action="report.insight", actor=officer,
+        meta={"year": res["year"], "sample_size": res["sample_size"]}, ip=ip,
+    )
+    return res
 
 
 @router.get("/requests")

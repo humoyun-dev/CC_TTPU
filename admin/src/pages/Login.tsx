@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, ApiError, errorText } from "@/lib/api";
 import { apiMfa, type MfaStage } from "@/lib/apiMfa";
 import { useAuth } from "@/lib/auth";
 import { LangSwitcher } from "@/components/LangSwitcher";
-import { CodeField, MfaSetup } from "@/components/mfa/MfaSetup";
+import { CodeError, CodeField, MfaSetup } from "@/components/mfa/MfaSetup";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 
@@ -24,6 +24,7 @@ export function Login() {
   const [stage, setStage] = useState<MfaStage | null>(null);
   const [mfaToken, setMfaToken] = useState("");
   const [code, setCode] = useState("");
+  const codeRef = useRef<HTMLInputElement>(null);
   const [recovery, setRecovery] = useState(false);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
@@ -57,7 +58,12 @@ export function Login() {
   };
 
   const verify = async (value = code) => {
-    if (busy || !value.trim()) return;
+    if (busy) return;
+    if (recovery ? !value.trim() : value.length !== 6) {
+      setMsg(recovery ? t("mfa.needRecovery") : t("mfa.needSix"));
+      codeRef.current?.focus();
+      return;
+    }
     setBusy(true);
     setMsg("");
     try {
@@ -66,7 +72,10 @@ export function Login() {
     } catch (e) {
       setCode("");
       if (e instanceof ApiError && (e.status === 401 || e.status === 429)) restart(e.message);
-      else setMsg(errorText(e));
+      else {
+        setMsg(errorText(e));
+        codeRef.current?.focus();
+      }
     } finally {
       setBusy(false);
     }
@@ -173,20 +182,20 @@ export function Login() {
                 <CodeField
                   label={t("mfa.codeLabel")}
                   value={code}
-                  onChange={setCode}
+                  onChange={(v) => {
+                    setCode(v);
+                    if (v) setMsg("");
+                  }}
                   onComplete={verify}
                   autoFocus
+                  invalid={Boolean(msg)}
+                  inputRef={codeRef}
                 />
               )}
-              <Button
-                className="w-full"
-                size="lg"
-                onClick={() => verify()}
-                disabled={busy || (recovery ? !code.trim() : code.length !== 6)}
-              >
-                {t("mfa.confirm")}
+              {msg && <CodeError message={msg} />}
+              <Button className="w-full" size="lg" onClick={() => verify()} disabled={busy}>
+                {busy ? t("mfa.checking") : t("mfa.confirm")}
               </Button>
-              {msg && <p role="alert" className="text-xs text-destructive">{msg}</p>}
               <div className="flex flex-col items-start gap-1 border-t pt-3">
                 <Button
                   variant="link"

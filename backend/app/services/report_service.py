@@ -6,6 +6,8 @@ Uch qoida bu modulning butun shaklini belgilaydi:
    hodisa sanasi ishlatilishini va foizlar denominatorini hujjatlashtir."
    Shuning uchun `date_field` va `denominator` javob PAYLOADIDA qaytadi, faqat
    hujjatda emas — hisobotni o'qiydigan odam hujjatni o'qimasligi mumkin.
+   Ular ekranda so'zma-so'z chiqadi, shuning uchun matn `t()` orqali SO'ROV
+   TILIDA (`report.*` / `summary.*` kalitlari), dasturchi izohi emas.
 
 2. **Bo'sh denominator `None` qaytaradi, 0 EMAS.** Nol denominatorli foiz
    aniqlanmagan; 0% deb ko'rsatish "konversiya nol" degan YOLG'ON o'qiladi.
@@ -35,7 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.academic import TZ
-from app.core.i18n import t
+from app.core.i18n import request_language_or, t
 
 from app.models.ai_cache import AIScoreCache
 from app.models.application import (
@@ -46,7 +48,7 @@ from app.models.application import (
 )
 from app.models.catalog import CatalogItem
 from app.models.company import Company, EmployerAccessLog
-from app.services.employer_link_service import SUCCEEDED
+from app.services.employer_link_service import DOWNLOAD_CONSENTED, SUCCEEDED, interest_shown
 from app.services.registration_service import WORKING
 from app.models.approval import Approval
 from app.models.enums import (
@@ -60,7 +62,6 @@ from app.models.enums import (
 from app.models.event import StatusEvent
 from app.models.job import Job
 from app.models.placement import (
-    ConsentRecord,
     CandidateList,
     CandidateListMember,
     EmploymentRequest,
@@ -205,8 +206,8 @@ async def requests_report(
 
     total = sum(by_status.values())
     return {
-        "date_field": "employment_requests.submitted_at",
-        "denominator": "shu oraliqda YUBORILGAN arizalar (qoralamalar kirmaydi)",
+        "date_field": t("report.requests_date_field"),
+        "denominator": t("report.requests_denominator"),
         "total": total,
         "by_status": by_status,
         "by_assignee": by_assignee,
@@ -379,18 +380,17 @@ async def funnel_report(
         {"stage": "STARTED", "count": r.started, "pct_of_invited": _pct(r.started, invited)},
     ]
     return {
-        "date_field": "applications.invited_at (kogorta kirish hodisasi)",
-        "denominator": "shu oraliqda TAKLIF QILINGAN nomzodliklar; keyingi "
-                       "bosqichlar ayni shu kogorta bo'yicha, sanadan qat'i nazar",
-        "stage_source": "status_events (joriy holat emas — o'tkazib yuborilgan "
-                        "bosqich 'bo'lgan' deb sanalmasligi uchun)",
-        "caveat": "0005 migratsiyasidan OLDINGI nomzodliklarda status_events "
-                  "yo'q — ular 'taklif qilingan, keyingi bosqichga yetmagan' "
-                  "bo'lib ko'rinadi",
+        "date_field": t("report.funnel_date_field"),
+        "denominator": t("report.funnel_denominator"),
+        "stage_source": t("report.funnel_stage_source"),
+        "caveat": t("report.funnel_caveat"),
         # Reja §12: noyob talaba, nomzodlik va ish boshlash hodisalari ALOHIDA.
         "unique_students": r.students,
         "candidacies": invited,
-        "start_events": r.started,
+        # Shu KOGORTADAN (sanadan qat'i nazar) ish boshlaganlar. `start_events`
+        # deb atalmaydi: `unique_counts` da u "shu davrda ish boshlagan" —
+        # bir xil kalit ikki ma'noda ekrandagi sonlarni chalkashtirardi.
+        "cohort_started": r.started,
         "stages": stages,
     }
 
@@ -431,11 +431,15 @@ async def students_report(db: AsyncSession, *, group_by: str = "program") -> dic
     )
 
     parent = aliased(CatalogItem)
+    # Yo'nalish/fakultet katalog ID'si bo'yicha guruhlanadi, nomi keyin SO'ROV
+    # TILIDA qo'yiladi. Ilgari `name_uz` bo'yicha guruhlanardi va rus/ingliz
+    # tilidagi xodim o'zbekcha nomlarni ko'rardi (bosh sahifa qamrovi esa
+    # o'sha yo'nalishni inglizcha ko'rsatardi).
     if group_by == "faculty":
         # Fakultet — yo'nalishning OTA yozuvi (katalogda `parent_id`). Ota
         # belgilanmagan yo'nalish o'zi guruh bo'ladi: aks holda u "—" ga
         # tushib, fakultetlar yig'indisi talabalar sonidan kam chiqardi.
-        label_col = func.coalesce(parent.name_uz, CatalogItem.name_uz, "—")
+        label_col = func.coalesce(parent.id, CatalogItem.id)
         field = "catalog_items.parent_id (yo'q bo'lsa yo'nalishning o'zi)"
     elif group_by == "course_year":
         # Kurs HISOBLANADI (0023): cohort_year + joriy o'quv yili; 5 = bitirgan.
@@ -446,8 +450,8 @@ async def students_report(db: AsyncSession, *, group_by: str = "program") -> dic
         field = "students.graduation_year"
     else:
         group_by = "program"
-        label_col = func.coalesce(CatalogItem.name_uz, "—")
-        field = "catalog_items.name_uz (students.program_id)"
+        label_col = Student.program_id
+        field = "students.program_id (nomi so'rov tilida)"
 
     stmt = (
         select(
@@ -483,18 +487,29 @@ async def students_report(db: AsyncSession, *, group_by: str = "program") -> dic
         .outerjoin(newest, newest.c.student_id == Student.id)
         .where(Student.archived_at.is_(None))
         .group_by(label_col)
-        .order_by(label_col)
     )
-    if group_by in ("program", "faculty"):
-        stmt = stmt.outerjoin(CatalogItem, CatalogItem.id == Student.program_id)
     if group_by == "faculty":
-        stmt = stmt.outerjoin(parent, parent.id == CatalogItem.parent_id)
+        stmt = stmt.outerjoin(CatalogItem, CatalogItem.id == Student.program_id).outerjoin(
+            parent, parent.id == CatalogItem.parent_id
+        )
 
+    result = (await db.execute(stmt)).all()
+    catalog = group_by in ("program", "faculty")
+    names: dict = {}
+    if catalog:
+        lang = request_language_or(None).value
+        ids = {r.label for r in result} - {None}
+        names = {
+            c.id: c.label(lang)
+            for c in (
+                await db.execute(select(CatalogItem).where(CatalogItem.id.in_(ids)))
+            ).scalars()
+        } if ids else {}
     rows = []
-    for r in (await db.execute(stmt)).all():
+    for r in result:
         rows.append(
             {
-                "label": r.label,
+                "label": names.get(r.label, "—") if catalog else r.label,
                 "students": r.students,
                 "employed": r.employed,
                 # Markaz tasdiqlagani — `employed` ning QISMI
@@ -505,16 +520,17 @@ async def students_report(db: AsyncSession, *, group_by: str = "program") -> dic
                 "employment_rate_pct": _pct(r.employed, r.students),
             }
         )
+    # Tartib — ko'rinadigan yorliq bo'yicha ("—" oxirida).
+    rows.sort(key=lambda r: (r["label"] == "—", r["label"]))
     return {
         "group_by": group_by,
         # Yorliq QAYSI ustundan kelganini aytamiz: "3" degan yorliq kurs ham,
         # bitiruv yili ham bo'lishi mumkin va o'quvchi buni bilishi kerak.
         "group_field": field,
         "date_field": None,
-        "denominator": "arxivlanmagan talabalar (holat kesimi, sana filtri YO'Q)",
-        "source_split": "employed_confirmed — markaz tasdiqlagan "
-                        "(SurveySource.PLACEMENT); employed_self_reported — "
-                        "talabaning o'zi bildirgani, TEKSHIRILMAGAN",
+        "denominator": t("report.students_denominator"),
+        # employed_confirmed — `SurveySource.PLACEMENT`; qolgani o'zi bildirgan.
+        "source_split": t("report.students_source_split"),
         "rows": rows,
     }
 
@@ -641,8 +657,7 @@ async def unique_counts(
     uniq_students_started, start_events = (await db.execute(started)).one()
 
     return {
-        "denominator": "uchta o'lcham BIR XIL EMAS: bir talaba bir necha "
-                       "ro'yxatda va bir necha nomzodlikda bo'lishi mumkin",
+        "denominator": t("report.unique_denominator"),
         "list_memberships": memberships,
         "unique_students_in_lists": uniq_students_in_lists,
         "candidacies": candidacies,
@@ -731,9 +746,15 @@ async def _employer_feedback(db: AsyncSession, start, end) -> dict:
 
     4-bosqichdan: korxonaning tuzilgan FIKRI (`employer_feedback`) — uchinchi
     manba. Ta'rif ish joyidagi "korxona javobi kutilmoqda" bloki bilan BIR XIL.
+
+    Javobsiz BEKOR QILINGAN nomzodlik (joriy holat `CANCELLED`) "fikr yo'q"
+    ga ham, foiz denominatoriga ham KIRMAYDI — `bekor_qilingan` da alohida.
+    Ish joyi uni kutmaydi (u faqat `SHARED` holatni ko'radi); bu yerda esa u
+    "fikrsiz" bo'lib abadiy turardi va xodim tuzata olmaydigan son bo'lardi.
     """
     shared = _within(
-        select(Application.id, Application.student_id).where(_reached(CandidacyStatus.SHARED)),
+        select(Application.id, Application.candidacy_status)
+        .where(_reached(CandidacyStatus.SHARED)),
         Application.shared_at,
         start,
         end,
@@ -754,15 +775,11 @@ async def _employer_feedback(db: AsyncSession, start, end) -> dict:
             ),
         )
     )
-    interest = exists(
-        select(EmployerAccessLog.id).where(
-            EmployerAccessLog.action == AccessAction.INTEREST,
-            EmployerAccessLog.target_id == func.cast(shared.c.student_id, String),
-        )
-    )
+    interest = interest_shown(shared.c.id)
     feedback = exists(
         select(EmployerFeedback.id).where(EmployerFeedback.application_id == shared.c.id)
     )
+    answered = after_shared | interest | feedback
     row = (
         await db.execute(
             select(
@@ -770,10 +787,14 @@ async def _employer_feedback(db: AsyncSession, start, end) -> dict:
                 func.count().filter(after_shared).label("stage_moved"),
                 func.count().filter(interest).label("interest_clicked"),
                 func.count().filter(feedback).label("feedback_sent"),
-                func.count().filter(after_shared | interest | feedback).label("any_feedback"),
+                func.count().filter(answered).label("any_feedback"),
+                func.count().filter(
+                    ~answered, shared.c.candidacy_status == CandidacyStatus.CANCELLED
+                ).label("cancelled"),
             ).select_from(shared)
         )
     ).one()
+    expected = row.shared - row.cancelled
     return {
         "manba": "status_events (SHARED dan keyingi bosqich) + employer_access_logs (INTEREST)"
                  " + employer_feedback",
@@ -782,18 +803,23 @@ async def _employer_feedback(db: AsyncSession, start, end) -> dict:
         "qiziqish_bosilgan": row.interest_clicked,
         "havola_fikri": row.feedback_sent,
         "fikr_bor": row.any_feedback,
+        # Korxona javobidan OLDIN bekor qilingan — javob kutilmaydi.
+        "bekor_qilingan": row.cancelled,
         # Fikrsiz qolganlar — ALOHIDA (qabul mezoni: noma'lum natijalar alohida).
-        "fikr_yo_q": row.shared - row.any_feedback,
-        "foiz": _pct(row.any_feedback, row.shared),
+        "fikr_yo_q": expected - row.any_feedback,
+        # Denominator — javob KUTILGAN nomzodliklar (bekor qilinganlarsiz).
+        "foiz": _pct(row.any_feedback, expected),
     }
 
 
 async def _consent_integrity(db: AsyncSession, start, end) -> dict:
     """ROZILIKSIZ hujjat ochilishi — nol bo'lishi SHART.
 
-    Har MUVAFFAQIYATLI yuklab olish (`outcome IS NULL`) uchun tekshiriladi:
-    o'sha hujjat ID'si biror KUCHDAGI rozilikning `allowed_document_ids`
-    ro'yxatida bormi.
+    Har MUVAFFAQIYATLI yuklab olish uchun tekshiriladi: o'sha hujjat ID'si
+    ochilish PAYTIDA kuchda bo'lgan va havola ro'yxatining korxonasiga
+    tegishli rozilikning `allowed_document_ids` ro'yxatida bormi
+    (`employer_link_service.DOWNLOAD_CONSENTED`). Bekor qilingandan keyingi
+    ochilish — roziliksiz.
 
     Rad etilgan urinishlar ham sanaladi — ular qo'riqchi ISHLAYOTGANINING
     dalili. Nol rad etish "hammasi joyida" degani emas: hech kim
@@ -802,17 +828,6 @@ async def _consent_integrity(db: AsyncSession, start, end) -> dict:
     ok_downloads = select(func.count()).select_from(EmployerAccessLog).where(
         EmployerAccessLog.action == AccessAction.DOWNLOAD,
         SUCCEEDED,
-    )
-    # `allowed_document_ids` — JSONB MASSIV (PG massiv emas), shuning uchun
-    # tegishlilik `@>` bilan tekshiriladi: ro'yxat shu ID'ni o'z ichiga
-    # oladimi. `target_id` matn ustuni, `jsonb_build_array` uni solishtirsa
-    # bo'ladigan JSONB qiymatga o'giradi.
-    covered = exists(
-        select(ConsentRecord.id).where(
-            ConsentRecord.allowed_document_ids.op("@>")(
-                func.jsonb_build_array(EmployerAccessLog.target_id)
-            )
-        )
     )
     total = (await db.execute(_within(ok_downloads, EmployerAccessLog.created_at, start, end))).scalar_one()
     uncovered = (
@@ -823,7 +838,7 @@ async def _consent_integrity(db: AsyncSession, start, end) -> dict:
                 .where(
                     EmployerAccessLog.action == AccessAction.DOWNLOAD,
                     SUCCEEDED,
-                    ~covered,
+                    ~DOWNLOAD_CONSENTED,
                 ),
                 EmployerAccessLog.created_at,
                 start,
@@ -849,7 +864,8 @@ async def _consent_integrity(db: AsyncSession, start, end) -> dict:
         ).all()
     )
     return {
-        "manba": "employer_access_logs (DOWNLOAD) x consent_records.allowed_document_ids",
+        "manba": "employer_access_logs (DOWNLOAD) x consent_records (ochilish paytida kuchda,"
+                 " ro'yxat korxonasi doirasida, allowed_document_ids)",
         "muvaffaqiyatli_ochilish": total,
         "roziliksiz_ochilish": uncovered,
         "rad_etilgan": denied,
@@ -1030,10 +1046,16 @@ async def summary_report(
     ilgari buning uchun yettita hisobotni alohida ochib, sonlarni qo'lda
     yig'ish kerak edi.
 
-    Voronka va bandlik sonlari O'SHA hisobot funksiyalaridan olinadi
-    (alohida SQL emas) — umumiy jadval batafsil hisobotlardan chetga
-    chiqmaydi. Har qator: bo'lim, ko'rsatkich kodi, yorliq (so'rov tilida),
-    qiymat. "Hozir" ko'rsatkichlari sanaga bog'liq emas va yorlig'ida aytiladi.
+    Har qator: bo'lim, ko'rsatkich kodi, yorliq (so'rov tilida), qiymat.
+    "Hozir" ko'rsatkichlari sanaga bog'liq emas va yorlig'ida aytiladi.
+
+    NOMZODLIKLAR — DAVR HODISALARI, voronka kogortasi EMAS: "shu oyda nima
+    bo'ldi" degan savol. Taklif (`invited_at`) va ish boshlash (`started_on`)
+    `unique_counts` dan; taqdim etish, suhbat va taklif — shu bosqichga
+    davrda O'TGAN nomzodliklar (`status_events.created_at`). Ilgari bu
+    qatorlar voronkadan (shu davrda TAKLIF QILINGANLAR kogortasi) olinardi:
+    aprelda taklif qilinib mayda ishga kirgan talaba may hisobotida "Ish
+    boshlagan = 0" bo'lib chiqardi. Bandlik — `students_report` dan.
     """
     start, end = _range(date_from, date_to)
     now = datetime.now(UTC)
@@ -1058,8 +1080,18 @@ async def summary_report(
         ).select_from(req).where(open_req)
     )).one()
 
-    funnel = await funnel_report(db, date_from=date_from, date_to=date_to)
-    stage = {s["stage"]: s["count"] for s in funnel.get("stages", [])}
+    counts = await unique_counts(db, date_from=date_from, date_to=date_to)
+    # Bosqichga davrda O'TGAN nomzodliklar: qayta urinishda bir nomzodlikda
+    # ikki hodisa bo'lishi mumkin — nomzodlik BIR marta sanaladi.
+    moved = dict((await db.execute(_within(
+        select(StatusEvent.new_status, func.count(func.distinct(StatusEvent.entity_id)))
+        .where(
+            StatusEvent.entity_type == "application",
+            StatusEvent.new_status.in_(("SHARED", "INTERVIEW", "OFFERED")),
+        )
+        .group_by(StatusEvent.new_status),
+        StatusEvent.created_at, start, end,
+    ))).all())
     students = await students_report(db, group_by="program")
     total_students = sum(r["students"] for r in students["rows"])
     employed = sum(r["employed"] for r in students["rows"])
@@ -1105,11 +1137,11 @@ async def summary_report(
         ("requests", "avg_close_hours", hours(close_secs)),
         ("requests", "open_now", open_now),
         ("requests", "overdue_now", overdue_now),
-        ("candidacies", "invited", stage.get("INVITED", 0)),
-        ("candidacies", "shared", stage.get("SHARED", 0)),
-        ("candidacies", "interview", stage.get("INTERVIEW", 0)),
-        ("candidacies", "offered", stage.get("OFFERED", 0)),
-        ("candidacies", "started", stage.get("STARTED", 0)),
+        ("candidacies", "invited", counts["candidacies"]),
+        ("candidacies", "shared", moved.get("SHARED", 0)),
+        ("candidacies", "interview", moved.get("INTERVIEW", 0)),
+        ("candidacies", "offered", moved.get("OFFERED", 0)),
+        ("candidacies", "started", counts["start_events"]),
         ("candidacies", "lists_shared", lists_shared),
         ("employment", "students_now", total_students),
         ("employment", "employed_now", employed),
@@ -1124,10 +1156,10 @@ async def summary_report(
         ("staff", "seen_30d", staff_seen),
     ]
     return {
+        # Kalit ham ekranda chiqadi — u ham so'rov tilida (bo'lim nomi).
         "date_field": {
-            "arizalar": "submitted_at / closed_at",
-            "nomzodliklar": "status_events (voronka bilan bir xil)",
-            "tasdiqlar": "approvals.created_at / decided_at",
+            t(f"summary.section_{sec}"): t(f"summary.date_{sec}")
+            for sec in ("requests", "candidacies", "approvals")
         },
         "denominator": t("summary.denominator"),
         "rows": [

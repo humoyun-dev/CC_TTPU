@@ -60,7 +60,6 @@ from app.schemas.job import (
     JobStaffOut,
     JobUpdate,
     OutcomeIn,
-    PipelineJob,
     ShortlistResult,
     StudentSearchRow,
 )
@@ -88,7 +87,6 @@ JobWriter = Annotated[User, Depends(require_perm(Perm.JOB_WRITE))]
 CandidateReader = Annotated[User, Depends(require_perm(Perm.CANDIDATE_READ))]
 Shortlister = Annotated[User, Depends(require_perm(Perm.SHORTLIST_RUN))]
 DocReviewer = Annotated[User, Depends(require_perm(Perm.DOCUMENT_REVIEW))]
-ReportReader = Annotated[User, Depends(require_perm(Perm.REPORT_READ))]
 RequestReviewer = Annotated[User, Depends(require_perm(Perm.REQUEST_REVIEW))]
 # Navbatni O'QISH — ko'rib chiquvchi YOKI tayinlovchi. Rahbarda `REQUEST_REVIEW`
 # yo'q (qaror R: arizani o'ziga olish officer ishi), lekin `STAFF_TASK_ASSIGN`
@@ -125,6 +123,12 @@ async def list_jobs(
             company_id=company_id, limit=pg.limit, offset=pg.offset,
         )
     )
+
+
+@router.get("/jobs/attention")
+async def jobs_attention(officer: CandidateReader, db: DB) -> dict:
+    """Yon ustun soni: faol vakansiyalarda xodimdan amal kutayotgan ishlar."""
+    return await job_service.attention(db, officer)
 
 
 @router.post("/jobs", response_model=JobStaffOut, status_code=201)
@@ -605,11 +609,6 @@ async def fill_registration(
     return await registration_service.save_answer(db, user, payload.step, payload.value, actor=officer)
 
 
-@router.get("/pipeline", response_model=list[PipelineJob])
-async def pipeline(officer: ReportReader, db: DB, pg: Paginate) -> list[PipelineJob]:
-    return await job_service.pipeline(db, limit=pg.limit, offset=pg.offset)
-
-
 @router.get("/documents/review-queue", response_model=list[ReviewQueueRow])
 async def review_queue(officer: DocReviewer, db: DB, pg: Paginate) -> list[ReviewQueueRow]:
     return await document_service.review_queue(db, limit=pg.limit, offset=pg.offset)
@@ -687,14 +686,46 @@ async def audit_log(
 # ── Bandlik arizalari navbati (reja §6) ────────────────────────────────────
 
 
-def _staff_out(request, pending=None) -> RequestStaffOut:
+async def _extras(db: AsyncSession, requests: list) -> tuple[dict, dict, set]:
+    """Navbat qatorlari uchun qo'shimcha — mas'ul ismi, hudud, Telegram —
+    sahifa uchun UCHTA so'rovda (qator boshiga emas)."""
+    from app.models.catalog import CatalogItem
+
+    users = {r.assigned_to for r in requests if r.assigned_to}
+    regions = {r.preferred_region_id for r in requests if r.preferred_region_id}
+    students = {r.student_id for r in requests}
+    names = dict((await db.execute(
+        select(User.id, func.coalesce(User.full_name, User.username, User.corporate_email))
+        .where(User.id.in_(users))
+    )).all()) if users else {}
+    region_items = {c.id: c for c in (await db.execute(
+        select(CatalogItem).where(CatalogItem.id.in_(regions))
+    )).scalars()} if regions else {}
+    telegram = set((await db.execute(
+        select(Student.id).join(User, User.id == Student.user_id)
+        .where(Student.id.in_(students), User.telegram_id.is_not(None))
+    )).scalars()) if students else set()
+    return names, region_items, telegram
+
+
+def _staff_out(request, pending=None, extras: tuple | None = None) -> RequestStaffOut:
     """Xodim ko'rinishi — talaba ma'lumotlari bilan yassilanadi.
 
     `pending` — kutilayotgan yopish so'rovi (0025); navbat uni bitta so'rovda
-    oladi (`approval_service.pending_map`), qator boshiga emas.
+    oladi (`approval_service.pending_map`), qator boshiga emas. `extras` —
+    `_extras` natijasi (mas'ul ismi, hudud, Telegram).
     """
+    names, regions, telegram = extras or ({}, {}, set())
     student = request.student
     return RequestStaffOut(
+        course_year=student.course_year if student else None,
+        current_gpa=float(student.current_gpa) if student and student.current_gpa is not None else None,
+        phone_number=student.phone_number if student else None,
+        language_level=student.language_level.value if student and student.language_level else None,
+        registry_verified=bool(student and student.registry_matched_at),
+        has_telegram=request.student_id in telegram,
+        assignee_name=names.get(request.assigned_to),
+        preferred_region=regions.get(request.preferred_region_id),
         id=request.id,
         student_id=request.student_id,
         student_name=f"{student.first_name} {student.last_name}" if student else None,
@@ -719,9 +750,12 @@ def _staff_out(request, pending=None) -> RequestStaffOut:
     )
 
 
-async def _staff_out_one(db: AsyncSession, request) -> RequestStaffOut:
-    pending = await approval_service.pending_map(db, ApprovalKind.REQUEST_CLOSURE, [request.id])
-    return _staff_out(request, pending.get(request.id))
+async def _staff_out_one(db: AsyncSession, request, pending=None) -> RequestStaffOut:
+    if pending is None:
+        pending = (
+            await approval_service.pending_map(db, ApprovalKind.REQUEST_CLOSURE, [request.id])
+        ).get(request.id)
+    return _staff_out(request, pending, await _extras(db, [request]))
 
 
 @router.get("/requests", response_model=list[RequestStaffOut])
@@ -733,6 +767,7 @@ async def request_queue(
     assigned_to: Annotated[uuid.UUID | None, Query()] = None,
     type: Annotated[RequestType | None, Query()] = None,
     mine: Annotated[bool, Query(description="faqat menga biriktirilganlar")] = False,
+    q: Annotated[str | None, Query(max_length=100, description="ism yoki talaba ID")] = None,
 ) -> list[RequestStaffOut]:
     """Filtrlangan navbat. Qoralamalar CHIQMAYDI — ular hali yuborilmagan."""
     rows = await request_service.staff_queue(
@@ -740,13 +775,15 @@ async def request_queue(
         status=status,
         assigned_to=officer.id if mine else assigned_to,
         req_type=type,
+        search=q,
         limit=pg.limit,
         offset=pg.offset,
     )
     pending = await approval_service.pending_map(
         db, ApprovalKind.REQUEST_CLOSURE, [r.id for r in rows]
     )
-    return [_staff_out(r, pending.get(r.id)) for r in rows]
+    extras = await _extras(db, rows)
+    return [_staff_out(r, pending.get(r.id), extras) for r in rows]
 
 
 @router.get("/requests/{request_id}", response_model=RequestStaffOut)
@@ -799,6 +836,10 @@ async def assign_request(
 ) -> RequestStaffOut:
     """Arizani BOSHQA xodimga biriktirish — faqat bo'lim rahbari (qaror R)."""
     request = await request_service.get_or_404(db, request_id)
+    if request.status in (RequestStatus.CLOSED, RequestStatus.DRAFT):
+        # `assign_to_self` qoidasi: yopilgan ariza tarix (biriktirish yopish
+        # kreditini hisobotda boshqa xodimga ko'chirardi), qoralama — talabaniki.
+        raise HTTPException(status_code=409, detail=t("request.not_open"))
     target = (
         await db.execute(select(User).where(User.id == payload.assigned_to))
     ).scalar_one_or_none()
@@ -811,6 +852,9 @@ async def assign_request(
         )
     request.assigned_to = target.id
     await db.flush()
+    # `updated_at` flushdan keyin ESKIRGAN (`onupdate`); javobni yig'ish uni
+    # sinxron o'qib MissingGreenlet -> 500 berardi (`_return_fresh` izohi).
+    await db.refresh(request, ["created_at", "updated_at"])
     audit.record(
         db, action="request.assign", actor=head, target_type="employment_request",
         target_id=request_id, meta={"assigned_to": str(target.id)}, ip=ip,
@@ -844,7 +888,7 @@ async def review_request(
         approval = await approval_service.request_closure(
             db, request, payload, actor=officer, ip=ip
         )
-        return _staff_out(request, approval)
+        return await _staff_out_one(db, request, pending=approval)
     request = await request_service.staff_review(db, request, payload, actor=officer)
     audit.record(
         db, action="request.review", actor=officer, target_type="employment_request",

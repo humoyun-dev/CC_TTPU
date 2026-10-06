@@ -149,7 +149,10 @@ export function PilotPanel({ data, params }: { data: ReportPayload; params: Reco
           <MetricBlock
             title={t("pilot.feedback")}
             source={f.manba}
+            // `bekor_qilingan` — javobgacha bekor bo'lganlar: "fikr yo'q" ga ham,
+            // foiz maxrajiga ham kirmaydi (fikr_bor + fikr_yo_q + bekor = taqdim etilgan).
             lines={[["foiz", f.foiz], ["fikr_bor", f.fikr_bor], ["fikr_yo_q", f.fikr_yo_q],
+                    ["bekor_qilingan", f.bekor_qilingan],
                     ["havola_fikri", f.havola_fikri], ["taqdim_etilgan", f.taqdim_etilgan]]}
             drill="fikr_yo_q"
             params={params}

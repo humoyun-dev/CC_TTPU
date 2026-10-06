@@ -19,7 +19,6 @@ const page = <K extends string>(load: () => Promise<Record<K, ComponentType>>, n
   lazy(() => load().then((m) => ({ default: m[name] })));
 const Jobs = page(() => import("@/pages/Jobs"), "Jobs");
 const Workbench = page(() => import("@/pages/Workbench"), "Workbench");
-const Pipeline = page(() => import("@/pages/Pipeline"), "Pipeline");
 const Candidates = page(() => import("@/pages/Candidates"), "Candidates");
 const Review = page(() => import("@/pages/Review"), "Review");
 const Requests = page(() => import("@/pages/Requests"), "Requests");
@@ -88,7 +87,6 @@ function Shell() {
       <Suspense fallback={<SkeletonRows rows={6} />}>
       <Routes>
         <Route path="/workbench" element={<Workbench />} />
-        <Route path="/pipeline" element={<Pipeline />} />
         <Route path="/jobs" element={<Jobs />} />
         <Route path="/jobs/:jobId/candidates" element={<Candidates />} />
         <Route path="/companies" element={<Companies />} />

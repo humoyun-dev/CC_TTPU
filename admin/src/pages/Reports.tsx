@@ -91,6 +91,7 @@ export function Reports() {
               type="date"
               className="w-40"
               value={from}
+              max={to || undefined}
               onChange={(e) => setFrom(e.target.value)}
             />
           </div>
@@ -100,6 +101,7 @@ export function Reports() {
               type="date"
               className="w-40"
               value={to}
+              min={from || undefined}
               onChange={(e) => setTo(e.target.value)}
             />
           </div>
@@ -259,7 +261,7 @@ function ReportBody({ name, data }: { name: string; data: ReportPayload }) {
               {t("reports.candidacies")}: {String(data.candidacies ?? "—")}
             </Badge>
             <Badge>
-              {t("reports.startEvents")}: {String(data.start_events ?? "—")}
+              {t("reports.startEvents")}: {String(data.cohort_started ?? "—")}
             </Badge>
           </CardTitle>
         </CardHeader>
@@ -374,7 +376,8 @@ function ReportBody({ name, data }: { name: string; data: ReportPayload }) {
                 {Object.entries(v as Record<string, unknown>).map(([kk, vv]) => (
                   <Badge key={kk}>
                     {/* Ichma-ich obyekt bo'lsa ham qulamasin (React obyektni chiza olmaydi). */}
-                    {kk}: {vv !== null && typeof vv === "object" ? JSON.stringify(vv) : String(vv ?? "—")}
+                    {k === "by_status" ? t(`requests.status_${kk}`, { defaultValue: kk }) : kk}:{" "}
+                    {vv !== null && typeof vv === "object" ? JSON.stringify(vv) : String(vv ?? "—")}
                   </Badge>
                 ))}
               </div>

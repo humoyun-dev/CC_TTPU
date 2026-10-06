@@ -327,7 +327,12 @@ async def workbench_feedback(db: AsyncSession, officer_id, limit: int) -> dict:
 
 
 async def workbench_interviews(db: AsyncSession, officer_id, now: datetime, limit: int) -> dict:
-    """Kelgusi 7 kundagi suhbatlar — mas'ul xodimniki."""
+    """Kelgusi 7 kundagi va natijasi yozilmagan O'TGAN suhbatlar — mas'ul xodimniki.
+
+    Pastki chegara YO'Q: ilgari `now - 12 soat` edi va natijasi yozilmagan
+    suhbat 12 soatdan keyin ish joyidan ham, kechikkanlar sonidan ham jimgina
+    yo'qolardi. `SCHEDULED` qolgan o'tgan suhbat — yopilmagan ish.
+    """
     from app.services.workbench_service import count_all
 
     responsible = func.coalesce(Job.owner_id, Job.created_by)
@@ -337,7 +342,6 @@ async def workbench_interviews(db: AsyncSession, officer_id, now: datetime, limi
         .join(Job, Job.id == Application.job_id)
         .where(
             Interview.status == "SCHEDULED",
-            Interview.scheduled_at >= now - timedelta(hours=12),
             Interview.scheduled_at <= now + timedelta(days=7),
             responsible == officer_id,
         )

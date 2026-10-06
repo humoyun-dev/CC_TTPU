@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   api,
   catalogLabel,
   REQUEST_STATUSES,
+  REQUEST_TYPES,
   type StaffRequest,
   errorText,
 } from "@/lib/api";
+import { courseLabel } from "@/lib/course";
+import { cn, fmtDate } from "@/lib/utils";
 import { approvalsApi } from "@/lib/apiApprovals";
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
@@ -15,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { RefreshCw } from "lucide-react";
+import { ExternalLink, RefreshCw, Search } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   Dialog,
@@ -44,10 +47,18 @@ export function Requests() {
   // koordinator arizani ism bo'yicha qayta qidirardi.
   const [params, setParams] = useSearchParams();
   const [status, setStatus] = useState("");
+  const [type, setType] = useState("");
   const [mine, setMine] = useState(params.get("mine") === "1");
+  // Qidiruv — ism yoki talaba ID; har harfda so'rov ketmasin.
+  const [search, setSearch] = useState("");
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    const id = setTimeout(() => setQ(search), 300);
+    return () => clearTimeout(id);
+  }, [search]);
   const { data, loading, error, reload } = useApi(
-    () => api.requests({ status: status || undefined, mine }),
-    [status, mine],
+    () => api.requests({ status: status || undefined, type: type || undefined, mine, q }),
+    [status, type, mine, q],
   );
   const [open, setOpen] = useState<StaffRequest | null>(null);
   const focusId = params.get("id");
@@ -73,6 +84,34 @@ export function Requests() {
 
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3">
+          <div className="min-w-56 flex-1">
+            <Label htmlFor="req-search">{t("requests.search")}</Label>
+            <div className="relative">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              />
+              <Input
+                id="req-search"
+                type="search"
+                className="pl-8"
+                placeholder={t("requests.searchPlaceholder")}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+          </div>
+          <div className="w-44">
+            <Label>{t("requests.type")}</Label>
+            <SelectField
+              value={type || "ALL"}
+              onValueChange={(v) => setType(v === "ALL" ? "" : v)}
+              options={[
+                { value: "ALL", label: t("requests.allTypes") },
+                ...REQUEST_TYPES.map((x) => ({ value: x, label: t(`requests.type_${x}`) })),
+              ]}
+            />
+          </div>
           <div className="w-52">
             <Label>{t("requests.status")}</Label>
             <SelectField
@@ -117,12 +156,27 @@ export function Requests() {
         <Register>
           {data.map((r) => (
             <RegisterRow key={r.id} className="space-y-2 text-sm">
+              {/* 1-qator: KIM — ism profilga havola, kurs, yo'nalish, GPA, reestr. */}
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="font-semibold text-foreground">{r.student_name ?? "—"}</span>
-                <span className="text-xs text-muted-foreground">{r.student_id_number}</span>
+                <Link
+                  to={`/students/${r.student_id}`}
+                  className="font-semibold text-foreground underline-offset-4 hover:text-brand-700 hover:underline"
+                >
+                  {r.student_name ?? "—"}
+                </Link>
+                <span className="text-xs tabular-nums text-muted-foreground">{r.student_id_number}</span>
+                <span className="text-xs text-muted-foreground">{courseLabel(t, r.course_year)}</span>
                 <span className="text-xs text-muted-foreground">
                   {catalogLabel(r.program, i18n.language)}
                 </span>
+                {r.current_gpa != null && (
+                  <span className="text-xs tabular-nums text-muted-foreground">GPA {r.current_gpa.toFixed(2)}</span>
+                )}
+                {r.registry_verified ? (
+                  <Badge variant="success">{t("requests.verified")}</Badge>
+                ) : (
+                  <Badge variant="warning">{t("requests.notVerified")}</Badge>
+                )}
                 {/* Yopish rahbar tasdig'ini kutmoqda (0025) — xato emas, kutish. */}
                 {r.pending_approval && (
                   <Badge variant="warning" className="ml-auto">
@@ -133,13 +187,31 @@ export function Requests() {
                   {t(`requests.status_${r.status}`)}
                 </Badge>
               </div>
+              {/* 2-qator: NIMA va QACHON — tur, sharoit, sanalar, mas'ul. */}
               <p className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
-                <span>{t(`requests.type_${r.type}`)}</span>
+                <span className="font-medium text-foreground">{t(`requests.type_${r.type}`)}</span>
                 {r.work_mode && <span>{t(`requests.mode_${r.work_mode}`)}</span>}
-                {r.available_from && <span>{r.available_from}</span>}
+                {r.preferred_region && <span>{catalogLabel(r.preferred_region, i18n.language)}</span>}
+                {r.available_from && (
+                  <span>
+                    {t("requests.availableFrom")}: {fmtDate(r.available_from)}
+                  </span>
+                )}
+                {r.submitted_at && (
+                  <span className="tabular-nums">
+                    {t("requests.submitted")}: {fmtDate(r.submitted_at)}
+                  </span>
+                )}
+                <DueMark r={r} />
+                <span>
+                  {t("requests.assignee")}:{" "}
+                  <span className={cn("font-medium", r.assignee_name ? "text-foreground" : "")}>
+                    {r.assignee_name ?? t("requests.unassigned")}
+                  </span>
+                </span>
               </p>
-              {r.interests && <p>{r.interests}</p>}
-              {r.note && <p className="text-muted-foreground">{r.note}</p>}
+              {r.interests && <p className="line-clamp-2">{r.interests}</p>}
+              {r.note && <p className="line-clamp-2 text-muted-foreground">{r.note}</p>}
               {r.internal_notes && (
                 <p className="rounded-sm border border-border bg-muted px-2 py-1.5 text-xs text-muted-foreground">
                   {t("requests.internal")}: {r.internal_notes}
@@ -165,6 +237,9 @@ export function Requests() {
                 )}
                 <Button size="sm" onClick={() => setOpen(r)}>
                   {t("requests.review")}
+                </Button>
+                <Button size="sm" variant="ghost" asChild>
+                  <Link to={`/students/${r.student_id}`}>{t("requests.openProfile")}</Link>
                 </Button>
                 {r.pending_approval && (
                   <Button
@@ -200,7 +275,7 @@ export function Requests() {
           qo'shilardi: unga yetish uchun aylantirish kerak edi va u qaysi
           arizaga tegishli ekani ko'rinmasdi. */}
       <Dialog open={open !== null} onOpenChange={(v) => !v && setOpen(null)}>
-        <DialogContent className="max-w-xl">
+        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
           {open && (
             <ReviewForm
               request={open}
@@ -239,7 +314,11 @@ export function ReviewForm({
   const [status, setStatus] = useState(request.status);
   const [reply, setReply] = useState(request.staff_reply ?? "");
   const [notes, setNotes] = useState(request.internal_notes ?? "");
-  const [closure, setClosure] = useState("");
+  // Yopilgan arizani tahrirlash: sabab o'zidan to'ldiriladi — xodim imloni
+  // tuzatish uchun sababni qayta yozishga majbur bo'lmasin (server ham endi
+  // yopilgan arizani qayta YOPMAYDI: `closed_at` va tarix o'zgarmaydi).
+  const wasClosed = request.status === "CLOSED";
+  const [closure, setClosure] = useState(wasClosed ? (request.closure_reason ?? "") : "");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -260,6 +339,8 @@ export function ReviewForm({
           </DialogDescription>
         </DialogHeader>
       )}
+      {/* Profilda talaba allaqachon ko'rinib turadi — u yerda takrorlanmaydi. */}
+      {!embedded && <RequestSummary r={detail ?? request} />}
       <div className="space-y-3">
         <div>
           <Label>{t("requests.status")}</Label>
@@ -341,7 +422,7 @@ export function ReviewForm({
           <Button variant="outline">{t("common.cancel")}</Button>
         </DialogClose>
         <Button
-          disabled={busy || closeWaits || (needsReason && !closure.trim())}
+          disabled={busy || closeWaits || (needsReason && !wasClosed && !closure.trim())}
           onClick={async () => {
             setBusy(true);
             setErr("");
@@ -371,5 +452,93 @@ export function ReviewForm({
         </Button>
       </DialogFooter>
     </>
+  );
+}
+
+/** Muddat: ochiq arizada o'tib ketgan bo'lsa — signal (amal kutilmoqda). */
+function DueMark({ r }: { r: StaffRequest }) {
+  const { t } = useTranslation();
+  if (!r.due_at || r.status === "CLOSED") return null;
+  const late = new Date(r.due_at).getTime() < Date.now();
+  return late ? (
+    <Badge variant="signal" className="tabular-nums">
+      {t("requests.overdue")}: {fmtDate(r.due_at)}
+    </Badge>
+  ) : (
+    <span className="tabular-nums">
+      {t("requests.due")}: {fmtDate(r.due_at)}
+    </span>
+  );
+}
+
+/**
+ * Ko'rib chiqish oynasi tepasi — talaba va ariza haqida HAMMASI bir joyda.
+ *
+ * Egasi (2026-10-06): oynada faqat ism va ID bor edi, talabaning o'zini
+ * ochib bo'lmasdi — kurs, GPA, aloqa yoki to'liq profil uchun navbatdan
+ * chiqib, talabani qayta qidirish kerak edi.
+ */
+function RequestSummary({ r }: { r: StaffRequest }) {
+  const { t, i18n } = useTranslation();
+  const fact = (label: string, value: React.ReactNode) => (
+    <div className="min-w-0">
+      <dt className="text-[11px] text-muted-foreground">{label}</dt>
+      <dd className="truncate text-[13px] font-medium">{value ?? "—"}</dd>
+    </div>
+  );
+  return (
+    <div className="space-y-3 rounded-lg border bg-muted/40 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-semibold">{r.student_name ?? "—"}</p>
+        <Button size="sm" variant="outline" asChild>
+          <Link to={`/students/${r.student_id}`}>
+            {t("requests.openProfile")}
+            <ExternalLink aria-hidden="true" />
+          </Link>
+        </Button>
+      </div>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
+        {fact(t("requests.studentId"), <span className="tabular-nums">{r.student_id_number}</span>)}
+        {fact(t("requests.course"), courseLabel(t, r.course_year))}
+        {fact(t("requests.program"), catalogLabel(r.program, i18n.language))}
+        {fact("GPA", r.current_gpa != null ? <span className="tabular-nums">{r.current_gpa.toFixed(2)}</span> : null)}
+        {fact(
+          t("requests.phone"),
+          r.phone_number ? (
+            <a className="tabular-nums text-brand-700 hover:underline" href={`tel:${r.phone_number}`}>
+              {r.phone_number}
+            </a>
+          ) : null,
+        )}
+        {fact(t("requests.telegram"), r.has_telegram ? t("requests.telegramYes") : t("requests.telegramNo"))}
+        {fact(t("requests.language"), r.language_level)}
+        {fact(t("requests.registry"), r.registry_verified ? t("requests.verified") : t("requests.notVerified"))}
+      </dl>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 border-t pt-2 sm:grid-cols-4">
+        {fact(t("requests.type"), t(`requests.type_${r.type}`))}
+        {fact(t("requests.workMode"), r.work_mode ? t(`requests.mode_${r.work_mode}`) : null)}
+        {fact(t("requests.region"), r.preferred_region ? catalogLabel(r.preferred_region, i18n.language) : null)}
+        {fact(t("requests.availableFrom"), r.available_from ? fmtDate(r.available_from) : null)}
+        {fact(t("requests.submitted"), r.submitted_at ? fmtDate(r.submitted_at) : null)}
+        {fact(t("requests.due"), r.due_at ? <DueMark r={r} /> : null)}
+        {fact(t("requests.assignee"), r.assignee_name ?? t("requests.unassigned"))}
+      </dl>
+      {(r.interests || r.note) && (
+        <div className="space-y-1 border-t pt-2 text-[13px]">
+          {r.interests && (
+            <p>
+              <span className="text-muted-foreground">{t("requests.interests")}: </span>
+              {r.interests}
+            </p>
+          )}
+          {r.note && (
+            <p>
+              <span className="text-muted-foreground">{t("requests.note")}: </span>
+              {r.note}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

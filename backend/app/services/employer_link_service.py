@@ -33,7 +33,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import func, or_, select
+from sqlalchemy import String, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -42,7 +42,7 @@ from app.core.config import settings
 from app.models.company import EmployerAccessLink, EmployerAccessLog
 from app.models.document import StudentDocument
 from app.models.enums import AccessAction, CandidacyStatus, DocStatus, DocType, ListStatus
-from app.models.placement import CandidateList, CandidateListMember
+from app.models.placement import CandidateList, CandidateListMember, ConsentRecord
 from app.models.student import Student
 from app.models.user import User
 from app.services import candidate_list_service, consent_service
@@ -66,6 +66,57 @@ OUTCOME_OK = "ok"
 # bo'lib sanalar, "roziliksiz ochilish" KPI'si esa HAR DOIM 0 edi (E2E, 2026-09-30).
 # NULL — eski qatorlar uchun.
 SUCCEEDED = or_(EmployerAccessLog.outcome.is_(None), EmployerAccessLog.outcome == OUTCOME_OK)
+
+
+def interest_shown(application_id):
+    """Korxona AYNAN SHU nomzodlikka qiziqish bildirganmi — hisobotlar va ish
+    joyi uchun YAGONA shart (`application_id` — tashqi so'rov ustuni).
+
+    Ilgari uch joyda faqat talaba ID'si solishtirilardi: rad etilgan urinish
+    (`no_active_consent` va h.k. ham jurnalga yoziladi) va talaba taqdim
+    etilgan BOSHQA korxonaning bosishi ham shu nomzodlikka "javob" bo'lib
+    sanalardi. Endi: muvaffaqiyatli `INTEREST`, va havola shu nomzodlik a'zo
+    bo'lgan ro'yxatniki.
+    """
+    return exists(
+        select(EmployerAccessLog.id)
+        .join(EmployerAccessLink, EmployerAccessLink.id == EmployerAccessLog.access_link_id)
+        .join(
+            CandidateListMember,
+            CandidateListMember.candidate_list_id == EmployerAccessLink.candidate_list_id,
+        )
+        .where(
+            EmployerAccessLog.action == AccessAction.INTEREST,
+            SUCCEEDED,
+            CandidateListMember.candidacy_id == application_id,
+            EmployerAccessLog.target_id == func.cast(CandidateListMember.student_id, String),
+        )
+    )
+
+
+# Yuklab olingan hujjat (`EmployerAccessLog`, tashqi so'rovda) ochilish PAYTIDA
+# va havola ro'yxatining KORXONASI uchun kuchda bo'lgan rozilik bilan
+# qoplanganmi. Ilgari istalgan rozilik qatori yetardi — bekor qilingandan
+# keyingi yoki boshqa korxonaga berilgan rozilik ham "roziliksiz ochilish"
+# ni yashirardi. Doira — `consent_service.active_for` bilan bir xil (qaror U).
+DOWNLOAD_CONSENTED = exists(
+    select(ConsentRecord.id)
+    .select_from(EmployerAccessLink)
+    .join(CandidateList, CandidateList.id == EmployerAccessLink.candidate_list_id)
+    .where(
+        EmployerAccessLink.id == EmployerAccessLog.access_link_id,
+        # `allowed_document_ids` — JSONB massiv: `@>` "shu ID ro'yxatda bormi".
+        ConsentRecord.allowed_document_ids.op("@>")(
+            func.jsonb_build_array(EmployerAccessLog.target_id)
+        ),
+        ConsentRecord.granted_at <= EmployerAccessLog.created_at,
+        or_(
+            ConsentRecord.revoked_at.is_(None),
+            ConsentRecord.revoked_at > EmployerAccessLog.created_at,
+        ),
+        consent_service._scope_filter(CandidateList.company_id, CandidateList.job_id),
+    )
+)
 
 # Rad etish sabablari — jurnalga yoziladi (`EmployerAccessLog.outcome`).
 # Bloklangan urinish ham hodisa: "kim nimaga urindi" savoliga javob kerak.

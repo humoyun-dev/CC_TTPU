@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -24,7 +24,6 @@ import {
   Users,
 } from "lucide-react";
 import { api, type ReportPayload } from "@/lib/api";
-import { courseLabel } from "@/lib/course";
 import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
 import { PageHeader } from "@/components/AppShell";
@@ -44,6 +43,7 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart";
 import { cn, localIsoDate } from "@/lib/utils";
+import { RequestsCoverage } from "@/components/RequestsCoverage";
 
 /**
  * Bosh sahifa — koordinator va rahbar uchun YAGONA panel.
@@ -58,9 +58,13 @@ import { cn, localIsoDate } from "@/lib/utils";
  * ishlar SONI endi yon ustunda o'z bo'limi yonida (`useNavItems`), ish
  * esa o'sha bo'lim sahifasida bajariladi.
  *
- *   1. O'LCHOVLAR — davr bo'yicha asosiy sonlar va OLDINGI teng davrga
+ *   1. ARIZALAR QAMROVI — "So'rovnoma tahlili" namunasi tartibida: jami
+ *      talabalar, ariza berganlar, qamrov; kurslar va yo'nalishlar kesimi;
+ *      AI xulosa (`RequestsCoverage`, o'quv yili bo'yicha);
+ *   2. O'LCHOVLAR — davr bo'yicha asosiy sonlar va OLDINGI teng davrga
  *      nisbatan o'zgarish (delta HAQIQIY: ikkinchi so'rov bilan olinadi);
- *   2. DIAGRAMMALAR — voronka, arizalar holati, yo'nalish va kurs kesimi.
+ *   3. DIAGRAMMALAR — voronka, arizalar holati, yo'nalish kesimi. Kurs
+ *      kesimi diagrammasi olib tashlandi: kurslar kartalari uni takrorlardi.
  *
  * Har bo'lim RUXSAT bilan qo'riqlanadi: koordinatorda `AUDIT_READ` yo'q
  * (tizim holati ko'rinmaydi). Bo'lim yashirinadi, xato chiqmaydi.
@@ -81,19 +85,27 @@ function iso(d: Date) {
   return localIsoDate(d);
 }
 
-/** Joriy va OLDINGI teng davr oralig'i — delta shu ikkisidan hisoblanadi. */
+/**
+ * Joriy va OLDINGI teng davr — delta shu ikkisidan hisoblanadi.
+ *
+ * Ikkalasi ham ROPPA-ROSA `days` kun: backend `date_to` ni KIRITADI, ya'ni
+ * ilgari "7 kun" sakkiz kunni qamrardi (bugun − 7 … bugun). Oraliq har
+ * so'rovda QAYTA hisoblanadi: tab tun bo'yi ochiq qolsa ham "Yangilash"
+ * kechagi oynani so'ramaydi.
+ */
 function windows(days: number | null): {
   cur: Record<string, string>;
   prev: Record<string, string> | null;
 } {
   if (days === null) return { cur: {}, prev: null };
-  const today = new Date();
-  const from = new Date(today.getTime() - days * 864e5);
-  const prevTo = new Date(from.getTime() - 864e5);
-  const prevFrom = new Date(prevTo.getTime() - days * 864e5);
+  const ago = (n: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() - n);
+    return iso(d);
+  };
   return {
-    cur: { date_from: iso(from), date_to: iso(today) },
-    prev: { date_from: iso(prevFrom), date_to: iso(prevTo) },
+    cur: { date_from: ago(days - 1), date_to: ago(0) },
+    prev: { date_from: ago(2 * days - 1), date_to: ago(days) },
   };
 }
 
@@ -110,25 +122,28 @@ export function Workbench() {
 
   const [period, setPeriod] = useState("30");
   const days = PERIODS.find((p) => p.key === period)?.days ?? null;
-  const { cur, prev } = useMemo(() => windows(days), [days]);
+  // Bosh sahifadagi "Yangilash" qamrov bo'limini ham yangilasin.
+  const [refresh, setRefresh] = useState(0);
 
   // Har so'rov O'Z ruxsatiga bog'langan: ruxsat bo'lmasa umuman
   // yuborilmaydi (bo'sh javob qaytadi), ya'ni panel 403 ko'rsatmaydi.
   const funnel = useApi(
-    () => (canReport ? api.report("funnel", cur) : Promise.resolve(null)),
+    () => (canReport ? api.report("funnel", windows(days).cur) : Promise.resolve(null)),
     [canReport, period],
   );
   const counts = useApi(
-    () => (canReport ? api.report("unique-counts", cur) : Promise.resolve(null)),
+    () => (canReport ? api.report("unique-counts", windows(days).cur) : Promise.resolve(null)),
     [canReport, period],
   );
   const countsPrev = useApi(
-    () =>
-      canReport && prev ? api.report("unique-counts", prev) : Promise.resolve(null),
+    () => {
+      const prev = windows(days).prev;
+      return canReport && prev ? api.report("unique-counts", prev) : Promise.resolve(null);
+    },
     [canReport, period],
   );
   const requests = useApi(
-    () => (canReport ? api.report("requests", cur) : Promise.resolve(null)),
+    () => (canReport ? api.report("requests", windows(days).cur) : Promise.resolve(null)),
     [canReport, period],
   );
   const students = useApi(
@@ -138,26 +153,18 @@ export function Workbench() {
         : Promise.resolve(null),
     [canReport],
   );
-  // Kurslar bo'yicha (0023): kurs serverda HISOBLANADI — har 1-sentabrda o'zi oshadi.
-  const byCourse = useApi(
-    () =>
-      canReport
-        ? api.report("students", { group_by: "course_year" })
-        : Promise.resolve(null),
-    [canReport],
-  );
   const health = useApi(
     () => (canAudit ? api.opsHealth() : Promise.resolve(null)),
     [canAudit],
   );
 
   const reloadAll = () => {
+    setRefresh((n) => n + 1);
     funnel.reload();
     counts.reload();
     countsPrev.reload();
     requests.reload();
     students.reload();
-    byCourse.reload();
     health.reload();
   };
 
@@ -186,6 +193,8 @@ export function Workbench() {
           </Button>
         }
       />
+
+      {canReport && <RequestsCoverage refresh={refresh} />}
 
       {canReport && (
         // Davr tanlovi FAQAT shu bo'limga ta'sir qiladi — shuning uchun u
@@ -246,21 +255,7 @@ export function Workbench() {
       )}
 
       {/* Davrga bog'liq EMAS kesimlar — bo'lim tashqarisida. */}
-      {canReport && (
-        <div className="grid gap-4 lg:grid-cols-3">
-          <ProgrammeChart q={students} />
-          <ProgrammeChart
-            q={byCourse}
-            title={t("dash.byCourse")}
-            tip={t("students.courseRule")}
-            narrow
-            // Serverdagi yorliq "1".."5"/"—" — ko'rinishi: "1-kurs" … "Bitirgan".
-            label={(v) => courseLabel(t, v)}
-            // Tartib: 1-kurs → 4-kurs → bitirgan → noma'lum (hajm bo'yicha emas).
-            sort={(a, b) => (Number(a) || 99) - (Number(b) || 99)}
-          />
-        </div>
-      )}
+      {canReport && <ProgrammeChart q={students} />}
       {canAudit && (
         <div className="grid gap-4 lg:grid-cols-3">
           <HealthStrip q={health} />
@@ -527,21 +522,7 @@ function RequestsChart({ q }: { q: Q<ReportPayload> }) {
 
 /* ── Yo'nalishlar kesimi ─────────────────────────────────────────────── */
 
-function ProgrammeChart({
-  q,
-  title,
-  tip,
-  narrow = false,
-  label = (v) => v,
-  sort,
-}: {
-  q: Q<ReportPayload>;
-  title?: string;
-  tip?: string;
-  narrow?: boolean;
-  label?: (raw: string) => string;
-  sort?: (a: string, b: string) => number;
-}) {
+function ProgrammeChart({ q }: { q: Q<ReportPayload> }) {
   const { t } = useTranslation();
   const data = q.data;
   const config: ChartConfig = {
@@ -549,10 +530,8 @@ function ProgrammeChart({
     employed_self_reported: { label: t("dash.selfReported"), color: "var(--brand-400)" },
     seeking: { label: t("dash.seeking"), color: "var(--brand-300)" },
   };
-  const raw = [...(data?.rows ?? [])];
-  if (sort) raw.sort((a, b) => sort(String(a.label ?? "—"), String(b.label ?? "—")));
-  const rows = raw.map((r) => ({
-    label: label(String(r.label ?? "—")),
+  const rows = (data?.rows ?? []).map((r) => ({
+    label: String(r.label ?? "—"),
     employed_confirmed: num(r.employed_confirmed),
     employed_self_reported: num(r.employed_self_reported),
     seeking: num(r.seeking),
@@ -564,21 +543,13 @@ function ProgrammeChart({
     );
 
   return (
-    <Card className={narrow ? "lg:col-span-1" : "lg:col-span-2"}>
+    <Card>
       <CardHeader className="border-b">
         <CardTitle className="flex items-center gap-1.5">
-          {title ?? t("dash.byProgramme")}
+          {t("dash.byProgramme")}
           {/* Manba ajratmasi MUHIM: "markaz tasdiqlagan" va "talaba
-              o'zi aytgan" bandlik bir xil emas (reja §12). Qo'shimcha izoh
-              (masalan kurs qoidasi) — O'SHA bitta belgida, ikkita "?" emas. */}
-          {(tip || data?.source_split) && (
-            <InfoTip>
-              {tip}
-              {tip && data?.source_split ? <br /> : null}
-              {tip && data?.source_split ? <br /> : null}
-              {data?.source_split}
-            </InfoTip>
-          )}
+              o'zi aytgan" bandlik bir xil emas (reja §12). */}
+          {data?.source_split && <InfoTip>{data.source_split}</InfoTip>}
         </CardTitle>
       </CardHeader>
       <CardContent>
@@ -600,7 +571,7 @@ function ProgrammeChart({
                 axisLine={false}
                 interval={0}
                 height={48}
-                tick={<WrapTick small={narrow} />}
+                tick={<WrapTick />}
               />
               <YAxis tickLine={false} axisLine={false} allowDecimals={false} width={28} />
               <ChartTooltip content={<ChartTooltipContent labelKey="label" />} />
@@ -652,14 +623,12 @@ function WrapTick({
   payload,
   textAnchor = "middle",
   max = 14,
-  small = false,
 }: {
   x?: number;
   y?: number;
   payload?: { value?: unknown };
   textAnchor?: "start" | "middle" | "end";
   max?: number;
-  small?: boolean;
 }) {
   const text = String(payload?.value ?? "");
   // Sig'sa — bitta qator; sig'masa o'rtaga eng yaqin bo'shliqdan ikkiga
@@ -675,13 +644,12 @@ function WrapTick({
     }
   }
   lines = lines.map((l) => (l.length > max ? `${l.slice(0, max - 1)}…` : l));
-  const lh = small ? 13 : 14;
   // Y o'qida yorliq ustun o'rtasiga: bitta qator +4, ikki qator -3 dan boshlanadi.
   const first = textAnchor === "end" ? (lines.length > 1 ? -3 : 4) : 12;
   return (
-    <text x={x} y={y} textAnchor={textAnchor} fontSize={small ? 11 : undefined}>
+    <text x={x} y={y} textAnchor={textAnchor}>
       {lines.map((l, i) => (
-        <tspan key={i} x={x} dy={i === 0 ? first : lh}>
+        <tspan key={i} x={x} dy={i === 0 ? first : 14}>
           {l}
         </tspan>
       ))}

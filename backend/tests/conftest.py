@@ -53,6 +53,7 @@ AI_CALL_SITES = (
     "app.services.job_service",
     "app.services.assistant_service",
     "app.services.career_service",
+    "app.services.coverage_service",
     "app.workers.verification_tasks",
     "app.workers.shortlisting_tasks",
 )

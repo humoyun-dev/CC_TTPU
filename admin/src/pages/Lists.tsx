@@ -183,6 +183,7 @@ function ListCard({
   const [busy, setBusy] = useState(false);
   const active = list.members.filter((m) => !m.removed_at);
   const consented = active.filter((m) => m.has_active_consent).length;
+  const awaiting = active.filter((m) => m.awaiting_employer).length;
 
   const act = (fn: () => Promise<unknown>, done?: (r: unknown) => string) => async () => {
     setBusy(true);
@@ -220,6 +221,12 @@ function ListCard({
           <Badge>
             {consented}/{active.length} {t("lists.consented")}
           </Badge>
+          {/* Yon ustundagi son shu a'zolardan — ro'yxat yopiq ko'rinishda ham ajralsin. */}
+          {awaiting > 0 && (
+            <Badge variant="signal" className="tabular-nums">
+              {awaiting} · {t("lists.awaitingEmployer")}
+            </Badge>
+          )}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
@@ -244,6 +251,7 @@ function ListCard({
               {m.candidacy_status && (
                 <Badge>{t(`candidacy.${m.candidacy_status}`, { defaultValue: m.candidacy_status })}</Badge>
               )}
+              {m.awaiting_employer && <Badge variant="signal">{t("lists.awaitingEmployer")}</Badge>}
               {m.has_active_consent ? (
                 <Badge variant="success">{t("lists.consentActive")}</Badge>
               ) : (

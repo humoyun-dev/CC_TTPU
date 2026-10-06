@@ -411,6 +411,9 @@ async def share(
 
     shared = 0
     blocked: list[str] = []
+    # Bitta "hozir" butun amal uchun: ro'yxat va shu chaqiruvda ulashilgan
+    # nomzodliklar bir xil vaqtni oladi.
+    now = datetime.now(UTC)
     for member in members:
         consent = consents.get(member.student_id)
         if consent is None:
@@ -435,7 +438,11 @@ async def share(
             # kuzatuvi aynan shundan boshlanadi. Ya'ni "taqdim etilgan
             # nomzodlar" hisoboti YANGI qatorlarni umuman ko'rmasdi —
             # faqat migratsiyadan kelgan eskilarini.
-            candidacy.shared_at = clist.shared_at or datetime.now(UTC)
+            #
+            # Vaqt — SHU chaqiruvniki, ro'yxatniki EMAS: qayta ulashishda
+            # qo'shilgan a'zo birinchi ulashish vaqtini olardi (u payt hali
+            # rozilik ham bermagan edi) va boshqa voronka kogortasiga tushardi.
+            candidacy.shared_at = now
             audit.status_event(
                 db, entity_type="application", entity_id=candidacy.id,
                 old_status=old, new_status=CandidacyStatus.SHARED.value,
@@ -466,14 +473,17 @@ async def share(
                    "tekshirildi) — avval rozilik so'rang",
         )
 
-    old_status = clist.status.value
+    # Ro'yxat BIRINCHI marta ulashilgan payt saqlanadi; qayta ulashish holat
+    # o'zgarishi emas — SHARED -> SHARED hodisasi yozilmaydi (amal
+    # `list.share` auditida baribir qoladi).
+    if clist.status is not ListStatus.SHARED:
+        audit.status_event(
+            db, entity_type="candidate_list", entity_id=clist.id,
+            old_status=clist.status.value, new_status=ListStatus.SHARED.value,
+            source="web", actor=officer, meta={"shared": shared, "blocked": len(blocked)},
+        )
     clist.status = ListStatus.SHARED
-    clist.shared_at = datetime.now(UTC)
-    audit.status_event(
-        db, entity_type="candidate_list", entity_id=clist.id,
-        old_status=old_status, new_status=ListStatus.SHARED.value,
-        source="web", actor=officer, meta={"shared": shared, "blocked": len(blocked)},
-    )
+    clist.shared_at = clist.shared_at or now
     await db.flush()
     audit.record(
         db, action="list.share", actor=officer, target_type="candidate_list",

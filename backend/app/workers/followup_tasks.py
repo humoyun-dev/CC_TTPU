@@ -227,9 +227,12 @@ async def _escalate_overdue(now: datetime) -> dict:
             if task is None:
                 break
 
-            if task.assigned_to is not None:
-                owner = await db.get(User, task.assigned_to)
-                targets = [owner] if owner is not None else []
+            # Hisobi o'chgan ega — EGASIZ bilan bir xil: xabar uni kutayotgan
+            # odamga emas, hech kim o'qimaydigan hisobga ketardi.
+            owner = await db.get(User, task.assigned_to) if task.assigned_to else None
+            has_owner = owner is not None and owner.is_active
+            if has_owner:
+                targets = [owner]
             else:
                 if heads is None:
                     heads = list(
@@ -270,7 +273,7 @@ async def _escalate_overdue(now: datetime) -> dict:
             # hisoblanadi) va bu yerda ogohlantirish logga tushadi.
             task.escalated_at = now
             if targets:
-                if task.assigned_to is not None:
+                if has_owner:
                     with_owner += 1
                 else:
                     ownerless += 1

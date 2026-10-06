@@ -81,6 +81,9 @@ async def _out(
         db, [m.student_id for m in members],
         company_id=clist.company_id, job_id=clist.job_id,
     )
+    from app.services.workbench_service import awaiting_employer_ids
+
+    awaiting = await awaiting_employer_ids(db, [m.candidacy_id for m in members if m.candidacy_id])
     return CandidateListOut(
         id=clist.id,
         company_id=clist.company_id,
@@ -104,6 +107,7 @@ async def _out(
                 candidacy_id=m.candidacy_id,
                 candidacy_status=m.candidacy.candidacy_status if m.candidacy else None,
                 has_active_consent=m.student_id in consents,
+                awaiting_employer=m.candidacy_id in awaiting,
                 removed_at=m.removed_at,
                 removal_reason=m.removal_reason,
             )

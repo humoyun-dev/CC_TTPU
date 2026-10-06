@@ -1,6 +1,6 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState, type Ref } from "react";
 import { useTranslation } from "react-i18next";
-import { Copy, Download } from "lucide-react";
+import { Copy, Download, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { ApiError, errorText } from "@/lib/api";
 import { apiMfa, type MfaSetupData } from "@/lib/apiMfa";
@@ -29,7 +29,8 @@ async function copyText(text: string, okMsg: string, failMsg: string) {
 /**
  * 6 xonali kod maydoni: raqamdan boshqasi kiritilmaydi, 6-raqamda o'zi yuboriladi.
  * So'rov paytida O'CHIRILMAYDI — aks holda xato koddan keyin fokus yo'qolardi
- * (takroriy yuborishni chaqiruvchidagi `busy` to'xtatadi).
+ * (takroriy yuborishni chaqiruvchidagi `busy` to'xtatadi). `inputRef` — xatodan
+ * keyin chaqiruvchi fokusni shu yerga qaytaradi.
  */
 export function CodeField({
   label,
@@ -37,18 +38,25 @@ export function CodeField({
   onChange,
   onComplete,
   autoFocus,
+  invalid,
+  inputRef,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   onComplete?: (v: string) => void;
   autoFocus?: boolean;
+  invalid?: boolean;
+  inputRef?: Ref<HTMLInputElement>;
 }) {
+  const { t } = useTranslation();
   const id = useId();
   return (
     <div>
       <Label htmlFor={id}>{label}</Label>
       <Input
+        ref={inputRef}
+        aria-invalid={invalid || undefined}
         id={id}
         value={value}
         onChange={(e) => {
@@ -63,7 +71,25 @@ export function CodeField({
         autoFocus={autoFocus}
         className="h-10 text-center text-lg tracking-[0.4em]"
       />
+      <p className="mt-1 text-[11px] text-muted-foreground">{t("mfa.codeHint")}</p>
     </div>
+  );
+}
+
+/**
+ * Kod xatosi — tugma ostidagi mayda qizil satr EMAS, ko'zga tashlanadigan blok.
+ * Egasi (2026-10-06): xato kod maydonni tozalar, "Tasdiqlash" o'chib qolar va
+ * mayda yozuv ko'rinmay, tugma "ishlamayapti" bo'lib tuyulardi.
+ */
+export function CodeError({ message, action }: { message: string; action?: React.ReactNode }) {
+  return (
+    <Alert variant="destructive" role="alert">
+      <TriangleAlert />
+      <AlertDescription>
+        <p>{message}</p>
+        {action}
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -156,6 +182,7 @@ export function MfaSetup({
   const [codes, setCodes] = useState<{ list: string[]; token: string | null } | null>(null);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const codeRef = useRef<HTMLInputElement>(null);
 
   const fail = (e: unknown) => {
     if (onFatal && e instanceof ApiError && (e.status === 401 || e.status === 429)) {
@@ -167,6 +194,7 @@ export function MfaSetup({
 
   const load = async () => {
     setMsg("");
+    setCode("");
     try {
       setData(await apiMfa.setup(mfaToken));
     } catch (e) {
@@ -180,7 +208,13 @@ export function MfaSetup({
   }, []);
 
   const enable = async (value = code) => {
-    if (busy || value.length !== 6) return;
+    if (busy) return;
+    // Tugma jimgina o'chib turmaydi: to'liq bo'lmagan kodda sababi aytiladi.
+    if (value.length !== 6) {
+      setMsg(t("mfa.needSix"));
+      codeRef.current?.focus();
+      return;
+    }
     setBusy(true);
     setMsg("");
     try {
@@ -189,6 +223,7 @@ export function MfaSetup({
     } catch (e) {
       setCode("");
       fail(e);
+      codeRef.current?.focus();
     } finally {
       setBusy(false);
     }
@@ -242,13 +277,34 @@ export function MfaSetup({
       <CodeField
         label={t("mfa.enterCode")}
         value={code}
-        onChange={setCode}
+        onChange={(v) => {
+          setCode(v);
+          if (v) setMsg("");
+        }}
         onComplete={enable}
+        invalid={Boolean(msg)}
+        inputRef={codeRef}
       />
-      <Button className="w-full" onClick={() => enable()} disabled={busy || code.length !== 6}>
-        {t("mfa.confirm")}
+      {msg && (
+        <CodeError
+          message={msg}
+          // Sir muddati o'tgan yoki ilovaga noto'g'ri qo'shilgan bo'lsa —
+          // yangi QR. Eski yozuvni ilovadan o'chirish kerakligi aytiladi.
+          action={
+            <Button
+              variant="link"
+              size="sm"
+              className="h-auto whitespace-normal px-0 text-left"
+              onClick={load}
+            >
+              {t("mfa.newQr")}
+            </Button>
+          }
+        />
+      )}
+      <Button className="w-full" onClick={() => enable()} disabled={busy}>
+        {busy ? t("mfa.checking") : t("mfa.confirm")}
       </Button>
-      {msg && <p role="alert" className="text-xs text-destructive">{msg}</p>}
       {onCancel && (
         <Button variant="link" size="sm" className="h-auto px-0" onClick={onCancel}>
           {cancelLabel}

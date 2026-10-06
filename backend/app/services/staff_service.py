@@ -29,7 +29,7 @@ from app.core.security import revoke_sessions
 from app.models.application import Application
 from app.models.document import StudentDocument
 from app.models.enums import NotificationChannel, RequestStatus, UserLanguage, UserRole
-from app.models.placement import EmploymentRequest
+from app.models.placement import EmploymentRequest, FollowUpTask
 from app.models.user import User
 from app.schemas.staff import (
     SetupLinkOut,
@@ -336,6 +336,8 @@ async def update(
         from app.services import approval_service
 
         await approval_service.cancel_for_requester(db, target, actor=actor)
+    if deactivated or (role_changed and not has_perm(new_role, Perm.REQUEST_REVIEW)):
+        await _release_work(db, target, actor=actor, ip=ip)
     await _flush(db, "staff.email_taken")
     if changed:
         audit.record(
@@ -391,6 +393,52 @@ async def logout(
 
 # ── Ishni o'tkazish (STAFF_TASK_ASSIGN, qaror R) ───────────────────────────
 
+def _open_tasks_of(user_id: uuid.UUID):
+    """Xodimga o'tgan, hali yopilmagan kuzatuv vazifalari (`staff_queue` qoidasi)."""
+    return (
+        FollowUpTask.assigned_to == user_id,
+        FollowUpTask.flagged_for_staff.is_(True),
+        FollowUpTask.stopped_at.is_(None),
+    )
+
+
+async def _release_work(
+    db: AsyncSession, user: User, *, actor: User, ip: str | None = None
+) -> None:
+    """Hisobi o'chgan yoki ariza ko'rish vakolatini yo'qotgan xodimning OCHIQ
+    ishi egasiz navbatga qaytadi.
+
+    Busiz uning arizalari hech kimning navbatida ko'rinmasdi: "meniki" ni u
+    ocholmaydi, "egasiz" blokiga esa `assigned_to` to'la bo'lgani uchun
+    tushmasdi. Yopilgan ariza tegilmaydi — u tarix va hisobotdagi kredit.
+    Vazifaning `escalated_at` i tozalanadi: kechikkan bo'lsa endi RAHBARLARGA
+    eskalatsiya qilinadi (avvalgi xabar ketgan odam endi yo'q).
+    """
+    requests = list((await db.execute(
+        sql_update(EmploymentRequest)
+        .where(EmploymentRequest.assigned_to == user.id, EmploymentRequest.status.notin_(_NOT_OPEN))
+        .values(assigned_to=None)
+        .returning(EmploymentRequest.id)
+        .execution_options(synchronize_session=False)
+    )).scalars())
+    tasks = list((await db.execute(
+        sql_update(FollowUpTask)
+        .where(*_open_tasks_of(user.id))
+        .values(assigned_to=None, escalated_at=None)
+        .returning(FollowUpTask.id)
+        .execution_options(synchronize_session=False)
+    )).scalars())
+    if requests or tasks:
+        audit.record(
+            db, action="staff.unassign", actor=actor, target_type="user", target_id=user.id,
+            meta={
+                "request_ids": [str(i) for i in requests],
+                "followup_task_ids": [str(i) for i in tasks],
+            },
+            ip=ip,
+        )
+
+
 async def reassign(
     db: AsyncSession, source: User, to_user_id: uuid.UUID, *, actor: User,
     ip: str | None = None,
@@ -418,10 +466,23 @@ async def reassign(
         .returning(EmploymentRequest.id)
         .execution_options(synchronize_session=False)
     )).scalars())
-    # Bitta yig'ma yozuv: kimdan, kimga, qaysi arizalar.
+    # Kuzatuv vazifalari ham (reja §11): ular ham shu xodimning navbatida —
+    # qolib ketsa ta'tildagi odamga eskalatsiya qilinardi.
+    tasks = list((await db.execute(
+        sql_update(FollowUpTask)
+        .where(*_open_tasks_of(source.id))
+        .values(assigned_to=target.id)
+        .returning(FollowUpTask.id)
+        .execution_options(synchronize_session=False)
+    )).scalars())
+    # Bitta yig'ma yozuv: kimdan, kimga, qaysi arizalar va vazifalar.
     audit.record(
         db, action="staff.reassign", actor=actor, target_type="user", target_id=source.id,
-        meta={"to": str(target.id), "moved": len(moved), "request_ids": [str(i) for i in moved]},
+        meta={
+            "to": str(target.id), "moved": len(moved), "request_ids": [str(i) for i in moved],
+            "followup_task_ids": [str(i) for i in tasks],
+        },
         ip=ip,
     )
+    # Javobdagi son — ARIZALAR (UI: "{n} ta ariza o'tkazildi"); vazifalar auditda.
     return len(moved)

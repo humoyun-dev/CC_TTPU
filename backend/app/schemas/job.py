@@ -168,6 +168,12 @@ class JobStaffOut(ORMModel):
     # asosda tugmani yoqadi yoki "joylangan" deb ko'rsatadi.
     channel_message_id: str | None = None
     channel_posted_at: datetime | None = None
+    # Nomzodlik bosqichlari soni (`CandidacyStatus.value -> soni`, nollarsiz).
+    # Faqat ro'yxatda to'ldiriladi — alohida "konveyer" sahifasi o'rniga.
+    stage_counts: dict[str, int] = {}
+    # Signal: ko'rilmagan korxona fikri va natijasi yozilmagan o'tgan suhbat.
+    feedback_new: int = 0
+    interviews_overdue: int = 0
 
 
 class ApplicationOut(TimestampedOut):
@@ -304,13 +310,3 @@ class StudentSearchRow(BaseModel):
     # buni ko'rishi kerak.
     registry_verified: bool = False
 
-
-class PipelineJob(BaseModel):
-    """Kanban ustuni — bitta vakansiya bo'yicha ariza holatlari soni."""
-
-    job_id: uuid.UUID
-    title: str
-    company_name: str
-    status: JobStatus
-    counts: dict[str, int]  # CandidacyStatus.value -> soni
-    total: int

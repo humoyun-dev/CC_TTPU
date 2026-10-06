@@ -109,7 +109,7 @@ async def _audit_failure(db: AsyncSession | None, user: User, action: str) -> No
     await db.commit()
 
 
-async def _attempt(user: User, mfa_token: str | None, db: AsyncSession | None = None) -> None:
+async def _attempt(user: User, mfa_token: str | None, db: AsyncSession | None = None) -> int:
     """INCR BIRINCHI (`tokens.verify_code` kabi): parallel taxminlar
     chegarani birga o'tib keta olmaydi. Muvaffaqiyatda `_clear_attempts`."""
     r = tokens.client()
@@ -123,6 +123,27 @@ async def _attempt(user: User, mfa_token: str | None, db: AsyncSession | None = 
             await tokens.consume(PURPOSE_MFA, mfa_token)
         await _audit_failure(db, user, "auth.2fa_locked")
         raise HTTPException(status_code=429, detail=t("auth.mfa_too_many"))
+    return n
+
+
+async def _reject(db: AsyncSession | None, user: User, secret: str | None, code: str, n: int):
+    """Noto'g'ri kod: jurnal + TUSHUNARLI 400.
+
+    Kod boshqa vaqt qadamida to'g'ri bo'lsa — telefon va server soati farqi
+    aytiladi (kod baribir qabul qilinmaydi); aks holda qolgan urinishlar.
+    Ilgari har safar bir xil "kod noto'g'ri" chiqardi va xodim beshinchi
+    urinishdan keyin qulflanib qolardi (egasi, 2026-10-06).
+    """
+    await _audit_failure(db, user, "auth.2fa_failed")
+    skew = totp.skew_steps(secret, code) if secret else None
+    if skew is not None:
+        minutes = max(1, round(abs(skew) * totp.STEP_SECONDS / 60))
+        raise HTTPException(status_code=400, detail=t("auth.mfa_clock_skew", minutes=minutes))
+    left = max(0, settings.MFA_MAX_ATTEMPTS - n)
+    raise HTTPException(
+        status_code=400,
+        detail=f"{t('auth.mfa_code_invalid')} {t('auth.mfa_attempts_left', left=left)}",
+    )
 
 
 async def _clear_attempts(user: User) -> None:
@@ -138,10 +159,11 @@ async def _check_code(
     kodi) bilan parallel kelgan ikki so'rov ketma-ket bajariladi va ikkinchisi
     birinchisi yozgan `totp_last_step` / qisqargan ro'yxatni ko'radi.
     """
-    await _attempt(user, mfa_token, db)
+    n = await _attempt(user, mfa_token, db)
     await db.refresh(user, with_for_update=True)
     code = "".join(code.split())
     used_recovery = False
+    secret = None
     if len(code) == totp.DIGITS and code.isdigit():
         secret = totp.decrypt(user.totp_secret) if user.totp_secret else None
         step = totp.verify(secret, code, user.totp_last_step) if secret else None
@@ -154,8 +176,7 @@ async def _check_code(
         if ok:
             user.recovery_codes = [x for x in user.recovery_codes if x != h]
     if not ok:
-        await _audit_failure(db, user, "auth.2fa_failed")
-        raise HTTPException(status_code=400, detail=t("auth.mfa_code_invalid"))
+        await _reject(db, user, secret, code, n)
     await _clear_attempts(user)
     return used_recovery
 
@@ -219,14 +240,14 @@ async def enable(
     await db.refresh(user, with_for_update=True)  # parallel ikki yoqish ketma-ket
     if enabled(user):
         raise HTTPException(status_code=409, detail=t("auth.mfa_already_enabled"))
-    await _attempt(user, mfa_token)
+    n = await _attempt(user, mfa_token, db)
     pending = await tokens.peek(PURPOSE_MFA_PENDING, str(user.id))
     secret = totp.decrypt(pending) if pending else None
     if secret is None:
         raise HTTPException(status_code=400, detail=t("auth.mfa_setup_expired"))
     step = totp.verify(secret, code, None)
     if step is None:
-        raise HTTPException(status_code=400, detail=t("auth.mfa_code_invalid"))
+        await _reject(db, user, secret, code, n)
     if mfa_token and await tokens.consume(PURPOSE_MFA, mfa_token) is None:
         raise HTTPException(status_code=401, detail=t("auth.mfa_session_expired"))
     await tokens.consume(PURPOSE_MFA_PENDING, str(user.id))

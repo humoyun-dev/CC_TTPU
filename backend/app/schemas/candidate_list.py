@@ -53,6 +53,9 @@ class MemberOut(ORMModel):
     # nomzodlik `CONSENTED` bo'lib, rozilik keyin bekor qilingan bo'lishi
     # mumkin — xodim aynan shu nomuvofiqlikni ko'rishi kerak.
     has_active_consent: bool = False
+    # Korxonaga yuborilganiga 7+ kun bo'ldi, javob yo'q — yon ustundagi
+    # "Nomzod ro'yxatlari" soni aynan shu a'zolar (`workbench_service`).
+    awaiting_employer: bool = False
     removed_at: datetime | None = None
     removal_reason: str | None = None
 

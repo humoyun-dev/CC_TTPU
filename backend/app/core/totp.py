@@ -68,6 +68,23 @@ def verify(secret: str, code: str, last_step: int | None) -> int | None:
     return None
 
 
+def skew_steps(secret: str, code: str, window: int = 10) -> int | None:
+    """Kod ±1 oynada emas, lekin ±`window` qadam ichida to'g'ri bo'lsa — farq
+    (qadamlarda, ishorasi bilan). Faqat TASHXIS: kod QABUL QILINMAYDI.
+
+    Egasi besh marta "kod noto'g'ri" olib, nima qilishini bilmadi (2026-10-06):
+    telefon va server soati farq qilsa, xodimga aynan shuni aytish kerak.
+    """
+    code = "".join(code.split())
+    if len(code) != DIGITS or not code.isdigit():
+        return None
+    now = current_step()
+    for delta in sorted(range(-window, window + 1), key=abs):
+        if abs(delta) > 1 and hmac.compare_digest(totp(secret, now + delta), code):
+            return delta
+    return None
+
+
 def otpauth_uri(secret: str, account: str, issuer: str) -> str:
     """Autentifikator ilovasi QR kodidan o'qiydigan URI (Key Uri Format)."""
     label = f"{quote(issuer)}:{quote(account)}"
