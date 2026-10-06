@@ -200,10 +200,16 @@ def revoke_sessions(user: User) -> None:
 # endpoint EMAS — mavjud endpointlarга `Authorization: Bearer <TELEGRAM_BOT_TOKEN>`
 # bilan murojaat qiladi; kim ekanini `X-Telegram-Id` sarlavhasi bildiradi.
 
+def _is_bot_token(value: str) -> bool:
+    """Doimiy vaqtli solishtirish BAYTLARDA: `str` bilan ASCII bo'lmagan
+    sarlavha (`Bearer tokén`) `compare_digest` da TypeError -> 500 berardi."""
+    return hmac.compare_digest(value.encode(), settings.TELEGRAM_BOT_TOKEN.encode())
+
+
 async def require_bot_service(
     creds: Annotated[HTTPAuthorizationCredentials, Depends(_bearer)],
 ) -> None:
-    if not hmac.compare_digest(creds.credentials, settings.TELEGRAM_BOT_TOKEN):
+    if not _is_bot_token(creds.credentials):
         raise HTTPException(status_code=403, detail="Bot xizmati tokeni noto'g'ri")
 
 
@@ -226,7 +232,7 @@ async def get_acting_user(
       - oddiy foydalanuvchi JWT (Web / TWA)
       - `Bearer <TELEGRAM_BOT_TOKEN>` + `X-Telegram-Id: <id>` (bot foydalanuvchi nomidan)
     """
-    if hmac.compare_digest(creds.credentials, settings.TELEGRAM_BOT_TOKEN):
+    if _is_bot_token(creds.credentials):
         if x_telegram_id is None:
             raise HTTPException(status_code=400, detail="X-Telegram-Id sarlavhasi kerak")
         return await user_from_telegram_id(db, x_telegram_id)

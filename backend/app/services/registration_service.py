@@ -53,7 +53,7 @@ from app.models.registration import RegistrationDraft
 from app.models.student import Student
 from app.models.user import User
 from app.schemas.survey import SurveyIn
-from app.services import outbox_service, registry_service, student_service, survey_service
+from app.services import outbox_service, registry_service, request_service, student_service, survey_service
 
 logger = logging.getLogger("ttpu.registration")
 
@@ -195,7 +195,11 @@ async def _validate(
             raise _bad(lang, step)
         taken = (
             await db.execute(
-                select(Student.user_id).where(Student.student_id_number == sid)
+                select(Student.user_id)
+                .where(registry_service.same_id(Student.student_id_number, sid))
+                # Bazada eski ikki shakl bo'lsa ham bittasi yetarli (500 emas).
+                .order_by(Student.user_id == user.id)
+                .limit(1)
             )
         ).scalar_one_or_none()
         if taken is not None and taken != user.id:
@@ -388,7 +392,11 @@ async def _create_student(db: AsyncSession, user: User, a: dict[str, Any]) -> St
     """Profil qatori — yo'nalish tanlanganda. Reestr tekshiruvi SHU YERDA ham
     (ism yoki sana xodim tomonidan keyin to'g'rilangan bo'lishi mumkin)."""
     dup = (
-        await db.execute(select(Student.id).where(Student.student_id_number == a["student_id_number"]))
+        await db.execute(
+            select(Student.id)
+            .where(registry_service.same_id(Student.student_id_number, a["student_id_number"]))
+            .limit(1)
+        )
     ).scalar_one_or_none()
     if dup is not None:
         raise HTTPException(status_code=409, detail=t("regflow.student_id_taken", user.language.value))
@@ -469,10 +477,22 @@ async def _open_help_request(db: AsyncSession, user: User, student: Student) -> 
     xodim uni ko'rib, markazga chaqirgani yaxshi.
     """
     key = f"{student.id}:{RequestType.JOB.value}"
-    exists = (
-        await db.execute(select(EmploymentRequest.id).where(EmploymentRequest.idempotency_key == key))
-    ).scalar_one_or_none()
-    if exists is not None:
+    # Har qanday OCHIQ JOB arizasi (web qoralamasi ham): qismli UNIQUE indeks
+    # talabada tur bo'yicha bittasiga ruxsat beradi — ilgari faqat
+    # `idempotency_key` qaralar va web qoralamasi bo'lsa anketa 500 berardi.
+    open_req = await request_service._find_open(db, student.id, RequestType.JOB)
+    if open_req is not None:
+        if open_req.status is RequestStatus.DRAFT:
+            # Qoralama xodim navbatiga chiqadi — talaba yordam so'radi.
+            open_req.status = RequestStatus.SUBMITTED
+            open_req.submitted_at = datetime.now(UTC)
+            open_req.idempotency_key = key
+            await db.flush()
+            audit.status_event(
+                db, entity_type="employment_request", entity_id=open_req.id,
+                old_status=RequestStatus.DRAFT.value, new_status=RequestStatus.SUBMITTED.value,
+                source="bot", actor=user,
+            )
         return
     request = EmploymentRequest(
         student_id=student.id, type=RequestType.JOB, status=RequestStatus.SUBMITTED,

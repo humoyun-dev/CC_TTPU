@@ -65,13 +65,14 @@ export function useNavItems(): NavItem[] {
  * halqa ichiga solish takror bezak edi.
  */
 function Brand({ compact = false }: { compact?: boolean }) {
+  const { t } = useTranslation();
   return (
     <div className="flex items-center gap-2.5">
       <img src="/logo-mark.png" alt="TTPU" className="size-8 shrink-0 object-contain" />
       {!compact && (
         <span className="flex flex-col justify-center border-l pl-2.5 leading-tight">
           <span className="text-[13px] font-semibold">TTPU</span>
-          <span className="text-[11px] text-muted-foreground">Talabalar bandligi</span>
+          <span className="text-[11px] text-muted-foreground">{t("app.brand")}</span>
         </span>
       )}
     </div>
@@ -154,6 +155,7 @@ function AccountMenu({ label, onLogout }: { label?: string | null; onLogout: () 
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
   const { me, logout } = useAuth();
   const items = useNavItems();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -187,7 +189,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b bg-card/95 px-3 py-2 backdrop-blur md:hidden">
           <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
             <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="menu">
+              <Button variant="ghost" size="icon" aria-label={t("nav.menu")}>
                 <Menu />
               </Button>
             </SheetTrigger>
@@ -213,7 +215,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </SheetContent>
           </Sheet>
           <Brand compact />
-          <Button variant="ghost" size="icon" onClick={logout} aria-label="logout">
+          <Button variant="ghost" size="icon" onClick={logout} aria-label={t("nav.logout")}>
             <LogOut />
           </Button>
         </header>

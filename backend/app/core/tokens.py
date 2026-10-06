@@ -188,20 +188,24 @@ async def verify_code(purpose: str, subject: str, code: str) -> bool:
         return False
     r = _client()
     attempt_key = f"{_ATTEMPT}{purpose}:{subject}"
-    raw = await r.get(attempt_key)
-    if raw is not None and int(raw) >= settings.EMAIL_CODE_MAX_ATTEMPTS:
-        return False
-
-    stored = await r.get(_code_key(purpose, subject))
-    # Vaqt bo'yicha solishtirish: kod qisqa, oqish ma'lumot beradi.
-    if stored is not None and hmac.compare_digest(stored, code):
-        return True
-
+    # INCR BIRINCHI: ilgari "o'qi -> solishtir -> INCR" edi va bir vaqtda
+    # yuborilgan taxminlar hammasi chegarani o'tib ketardi (hech biri
+    # boshqasining INCR ini ko'rmasdi). Atomar INCR har urinishga tartib
+    # raqami beradi. To'g'ri urinish ham sanaladi — muvaffaqiyatdan keyin
+    # `drop_code` hisoblagichni o'chiradi.
     n = await r.incr(attempt_key)
     if n == 1:
         # Oyna kod umrining o'zi bilan cheklanadi.
         await r.expire(attempt_key, settings.EMAIL_CODE_TTL_SECONDS)
-    return False
+    if n > settings.EMAIL_CODE_MAX_ATTEMPTS:
+        return False
+
+    stored = await r.get(_code_key(purpose, subject))
+    # Vaqt bo'yicha solishtirish: kod qisqa, oqish ma'lumot beradi. Baytlar —
+    # `str` bilan ASCII bo'lmagan kirish TypeError (500) berardi.
+    return stored is not None and hmac.compare_digest(
+        str(stored).encode(), code.encode()
+    )
 
 
 async def drop_code(purpose: str, subject: str) -> None:

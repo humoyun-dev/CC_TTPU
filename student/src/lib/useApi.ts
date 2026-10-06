@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText } from "./api";
 
 /**
@@ -19,16 +19,23 @@ export function useApi<T>(fn: () => Promise<T>, deps: unknown[] = []) {
     error: "",
   });
   const [loading, setLoading] = useState(true);
+  // Har chaqiruv raqamlanadi: holatni FAQAT eng oxirgisi yozadi. Ilgari
+  // eski (sekin) javob yangisidan keyin kelsa, `loading` ni o'chirib
+  // ma'lumotni almashtirardi yoki yangi so'rov tugaganda `loading` qotib
+  // qolardi (A2).
+  const seq = useRef(0);
 
   const run = useCallback(async () => {
+    const id = ++seq.current;
     setLoading(true);
     try {
       const data = await fn();
-      setState({ key, data, error: "" });
+      if (id === seq.current) setState({ key, data, error: "" });
     } catch (e) {
-      setState((s) => ({ key, data: s.key === key ? s.data : null, error: errorText(e) }));
+      if (id === seq.current)
+        setState((s) => ({ key, data: s.key === key ? s.data : null, error: errorText(e) }));
     } finally {
-      setLoading(false);
+      if (id === seq.current) setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);

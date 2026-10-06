@@ -67,6 +67,21 @@ TERMINAL: frozenset[CS] = frozenset(
     {CS.STARTED, CS.DECLINED, CS.REJECTED, CS.WITHDRAWN, CS.CANCELLED}
 )
 
+# Muvaffaqiyat zanjiri tartibi — "oldinga" degan savol uchun.
+CHAIN: tuple[CS, ...] = (
+    CS.INTERNAL, CS.INVITED, CS.CONSENTED, CS.SHARED, CS.INTERVIEW, CS.OFFERED, CS.STARTED,
+)
+
+# Taklif, rozilik va ulashish oqimining O'Z holatlari: ular rozilik qatori,
+# `invited_at`/`shared_at` va kuzatuvni ham yozadi. Qo'lda qayd etish ularni
+# (sabab bilan ham) qo'ysa, rozilik tekshiruvi chetlab o'tilardi.
+_FLOW_OWNED: frozenset[CS] = frozenset({CS.INVITED, CS.CONSENTED, CS.SHARED})
+
+
+def is_forward(old: CS, new: CS) -> bool:
+    """`new` zanjirda `old` dan KEYIN keladimi (terminal holatlar — yo'q)."""
+    return old in CHAIN and new in CHAIN and CHAIN.index(new) > CHAIN.index(old)
+
 # Natija manbai (reja §9). `applications.outcome_source` — `VARCHAR(20)`,
 # DB'da CHECK yo'q, shuning uchun tekshiruv SHU YERDA va Pydantic sxemasida.
 # ponytail: PG enum qilib migratsiya yozilmadi — qiymatlar ro'yxati kengayishi
@@ -143,6 +158,10 @@ async def record_outcome(
         raise HTTPException(
             status_code=409,
             detail=f"Nomzodlik yakunlangan ({old.value}) — holat o'zgartirilmaydi",
+        )
+    if new_status in _FLOW_OWNED:
+        raise HTTPException(
+            status_code=422, detail=t("outcome.flow_owned", status=new_status.value)
         )
     if outcome_source not in OUTCOME_SOURCES:
         raise HTTPException(

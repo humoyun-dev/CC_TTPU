@@ -1,5 +1,7 @@
 import type { ComponentProps, ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
+import { LIST_LIMIT } from "@/lib/api";
 
 /**
  * Bo'sh holat — TAKLIF, bo'shliq emas.
@@ -41,4 +43,14 @@ export function Empty({
       {action && <div className="mt-2">{action}</div>}
     </div>
   );
+}
+
+/**
+ * Ro'yxat chegaraga yetdi — davomi bo'lishi mumkin (backend jami sonni
+ * qaytarmaydi). Ilgari ortiqcha qatorlar indamay tushib qolardi (A3).
+ */
+export function ListCapNote({ count }: { count: number | undefined }) {
+  const { t } = useTranslation();
+  if ((count ?? 0) < LIST_LIMIT) return null;
+  return <p className="text-xs text-muted-foreground">{t("common.listCapped", { n: LIST_LIMIT })}</p>;
 }

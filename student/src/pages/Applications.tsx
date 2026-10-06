@@ -11,7 +11,7 @@ import {
 import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Badge, Card, CardContent } from "@/components/ui/card";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription, LoadError } from "@/components/ui/alert";
 import { Empty } from "@/components/ui/empty";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/sonner";
@@ -22,7 +22,7 @@ import { fmtDateTime } from "@/lib/utils";
 
 export function Applications() {
   const { t } = useTranslation();
-  const { data, loading, reload } = useApi(() => api.applications(), []);
+  const { data, loading, error, reload } = useApi(() => api.applications(), []);
   const { data: questions, reload: reloadQuestions } = useApi(
     () => api.pendingFollowups(),
     [],
@@ -51,7 +51,8 @@ export function Applications() {
       )}
 
       {loading && <SkeletonRows rows={3} />}
-      {!loading && (data?.length ?? 0) === 0 && (
+      {error && <LoadError error={error} onRetry={reload} />}
+      {!loading && !error && (data?.length ?? 0) === 0 && (
         <Empty icon={<FileText />} title={t("applications.empty")} />
       )}
       {data && data.length > 0 && (

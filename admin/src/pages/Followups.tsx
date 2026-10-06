@@ -9,6 +9,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Badge, Card, CardContent } from "@/components/ui/card";
 import { fmtDate } from "@/lib/utils";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ListCapNote } from "@/components/ui/empty";
 
 /**
  * Kuzatuv navbati (reja §11) — limitdan keyin xodimga o'tgan vazifalar.
@@ -26,7 +28,7 @@ export function Followups() {
   const { t } = useTranslation();
   const [mine, setMine] = useState(false);
   const [overdue, setOverdue] = useState(false);
-  const { data, loading, reload } = useApi(
+  const { data, loading, error, reload } = useApi(
     () => api.followups({ mine, overdue_only: overdue }),
     [mine, overdue],
   );
@@ -47,6 +49,12 @@ export function Followups() {
       </div>
 
       {loading && <SkeletonRows rows={3} />}
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      <ListCapNote count={data?.length} />
       {data && !data.length && <p className="text-sm text-muted-foreground">{t("followup.empty")}</p>}
 
       {data?.map((row) => (

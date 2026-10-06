@@ -20,6 +20,8 @@
 !**/.env.example
 
 documents/
+# scripts/backup.sh natijasi — shaxsiy ma'lumot image ichiga kirmasin
+backups/
 repomix-output.xml
 **/*.log
 .DS_Store

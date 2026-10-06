@@ -82,7 +82,7 @@
   "profile.telegramLinked": "Telegram hisobingiz bog'langan:",
   "profile.telegramHint": "Bildirishnomalar va bot orqali tezkor amallar uchun Telegram hisobingizni bog'lang.",
   "profile.linkTelegram": "Telegramni bog'lash",
-  "profile.telegramNotConfigured": "Telegram bot sozlanmagan (TELEGRAM_BOT_USERNAME). Administratorga murojaat qiling.",
+  "profile.telegramNotConfigured": "Kechirasiz, Telegram bilan bog'lash hozircha ishlamayapti. Iltimos, birozdan keyin qayta urinib ko'ring yoki karyera markaziga murojaat qiling.",
   "login.forgot": "Parolni tiklash / o'rnatish",
   "login.resetTitle": "Parolni tiklash",
   "login.resetHint": "Talaba ID yoki pochtangizni kiriting. Telegram bog'langan bo'lsa tasdiqlash so'rovi botga keladi. Telegram botdan ham «Web uchun parol» tugmasi orqali o'rnatishingiz mumkin.",
@@ -263,5 +263,10 @@
   "career.learn": "O'rganish kerak (CV'ga hali yozmang)",
   "career.aiUnavailable": "AI tavsiyasi hozir mavjud emas — birozdan so'ng qayta urinib ko'ring.",
   "career.fit": "Tanlangan vakansiyaga moslik",
-  "doctype.EMPLOYMENT_PROOF": "Ish joyi hujjati"
+  "doctype.EMPLOYMENT_PROOF": "Ish joyi hujjati",
+  "app.brand": "Talabalar bandligi",
+  "nav.menu": "Menyu",
+  "common.close": "Yopish",
+  "common.retry": "Qayta urinish",
+  "common.checkFields": "Iltimos, formadagi maydonlarni tekshirib, qayta yuboring"
 }

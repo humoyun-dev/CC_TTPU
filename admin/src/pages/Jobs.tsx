@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import {
   api,
   ApiError,
+  errorText,
   CEFR,
   catalogLabel,
   JOB_STATUSES,
@@ -27,6 +28,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/sonner";
+import { ListCapNote } from "@/components/ui/empty";
 
 /* Radix `Select` bo'sh satrni qiymat deb qabul qilmaydi. */
 const NONE = "__none__";
@@ -57,7 +59,7 @@ export function Jobs() {
   const [formOpen, setFormOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState("");
   const [visFilter, setVisFilter] = useState("");
-  const { data, loading, reload } = useApi(
+  const { data, loading, error, reload } = useApi(
     () => api.jobs({ status: statusFilter || undefined, visibility: visFilter || undefined }),
     [statusFilter, visFilter],
   );
@@ -80,9 +82,13 @@ export function Jobs() {
   // Qator darajasidagi xatolar: kalit — vakansiya ID'si.
   const [rowErr, setRowErr] = useState<Record<string, string>>({});
   const set = (patch: Partial<typeof f>) => setF((p) => ({ ...p, ...patch }));
+  // Kutilayotgan amal: "create" yoki vakansiya ID'si — ikki marta bosish
+  // ikki vakansiya / ikki joylash yubormasin (A15).
+  const [busy, setBusy] = useState("");
 
   const create = async () => {
     setErr("");
+    setBusy("create");
     try {
       await api.createJob({
         ...f,
@@ -90,7 +96,9 @@ export function Jobs() {
         required_skills: splitSkills(f.skillsText),
         preferred_skills: splitSkills(f.preferredText),
       });
-      setF({ ...empty, skillsText: "", preferredText: "" });
+      // Yo'nalish BIRINCHISIGA qaytadi, bo'sh satrga emas: avto-tanlash
+      // effekti qayta ishlamaydi va "Yaratish" tugmasi o'chib qolardi (A4).
+      setF({ ...empty, target_program_id: programs?.[0]?.id ?? "", skillsText: "", preferredText: "" });
       setFormOpen(false);
       await reload();
       toast.success(t("jobs.created"));
@@ -98,6 +106,8 @@ export function Jobs() {
       const m = e instanceof ApiError ? e.message : t("common.error");
       setErr(m);
       toast.error(m);
+    } finally {
+      setBusy("");
     }
   };
 
@@ -111,6 +121,7 @@ export function Jobs() {
   // "ishlamayapti" degan taassurot qolardi.
   const publish = async (id: string) => {
     setRowErr((p) => ({ ...p, [id]: "" }));
+    setBusy(id);
     try {
       await api.publishJob(id);
       await reload();
@@ -119,11 +130,22 @@ export function Jobs() {
         ...p,
         [id]: e instanceof ApiError ? e.message : t("common.error"),
       }));
+    } finally {
+      setBusy("");
     }
   };
   const changeStatus = async (id: string, status: string) => {
-    await api.updateJob(id, { status });
-    await reload();
+    setRowErr((p) => ({ ...p, [id]: "" }));
+    setBusy(id);
+    try {
+      await api.updateJob(id, { status });
+      await reload();
+    } catch (e) {
+      // Joylash kabi — xato o'sha qator ostida (yuqoridagi izohga qarang).
+      setRowErr((p) => ({ ...p, [id]: errorText(e) }));
+    } finally {
+      setBusy("");
+    }
   };
 
   return (
@@ -270,7 +292,7 @@ export function Jobs() {
                 <DialogClose asChild>
                   <Button variant="outline">{t("common.cancel")}</Button>
                 </DialogClose>
-                <Button onClick={create} disabled={!f.target_program_id}>
+                <Button onClick={create} disabled={!f.target_program_id || busy === "create"}>
                   {t("jobs.create")}
                 </Button>
               </DialogFooter>
@@ -310,6 +332,12 @@ export function Jobs() {
       </Card>
 
       {loading && <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      <ListCapNote count={data?.length} />
       {/* Registr: vakansiyalar solishtiriladi, shuning uchun qatorlar —
           har biri alohida karta emas. */}
       {data && data.length > 0 && (
@@ -339,6 +367,7 @@ export function Jobs() {
                 size="sm"
                 className="w-36"
                 value={j.status}
+                disabled={busy === j.id}
                 onValueChange={(v) => changeStatus(j.id, v)}
                 options={JOB_STATUSES.map((s) => ({
                   value: s,
@@ -349,7 +378,7 @@ export function Jobs() {
                   Yopiq vakansiyada tugma YO'Q — xodim bosib 409 olmasin.
                   Baribir backend qayta tekshiradi (reja §7). */}
               {j.visibility === "PUBLIC" && j.status === "ACTIVE" && !j.channel_message_id && (
-                <Button size="sm" variant="outline" onClick={() => publish(j.id)}>
+                <Button size="sm" variant="outline" disabled={busy === j.id} onClick={() => publish(j.id)}>
                   {t("jobs.publish")}
                 </Button>
               )}

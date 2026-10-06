@@ -848,5 +848,10 @@
   "regs.value.SELF_EMPLOYED": "O'zi uchun ishlaydi",
   "regs.value.STUDYING": "Faqat o'qiydi",
   "regs.value.OTHER": "Boshqa",
-  "regs.step.other_note": "Bandlik izohi"
+  "regs.step.other_note": "Bandlik izohi",
+  "app.brand": "Boshqaruv paneli",
+  "nav.menu": "Menyu",
+  "common.close": "Yopish",
+  "common.listCapped": "Faqat birinchi {{n}} ta ko'rsatildi — ro'yxat bundan uzunroq bo'lishi mumkin. Filtr bo'lsa, undan foydalaning.",
+  "link.copyFailed": "Nusxa olinmadi — havolani belgilab, qo'lda nusxa oling."
 }

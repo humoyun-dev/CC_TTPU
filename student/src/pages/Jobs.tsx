@@ -9,11 +9,12 @@ import { Badge, Register, RegisterRow } from "@/components/ui/card";
 import { Empty } from "@/components/ui/empty";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/sonner";
+import { LoadError } from "@/components/ui/alert";
 import { NextSteps, Prepare, useNextSteps } from "@/components/Career";
 
 export function Jobs() {
   const { t, i18n } = useTranslation();
-  const { data, loading } = useApi(() => api.jobs(), []);
+  const { data, loading, error, reload } = useApi(() => api.jobs(), []);
   const { next, locked } = useNextSteps();
   // Mahalliy holat FAQAT shu sessiyadagi bosishlar uchun. "Ariza
   // berilgan" haqiqati SERVERDAN keladi (`j.applied`) — aks holda sahifa
@@ -49,7 +50,8 @@ export function Jobs() {
       {/* Keyingi qadamlar — eng muhim uchtasi; to'liq ro'yxat profilda. */}
       {next && <NextSteps limit={3} data={next} />}
       {loading && <SkeletonRows rows={4} />}
-      {!loading && (data?.length ?? 0) === 0 && (
+      {error && <LoadError error={error} onRetry={reload} />}
+      {!loading && !error && (data?.length ?? 0) === 0 && (
         <Empty icon={<Briefcase />} title={t("jobs.empty")} description={t("jobs.emptyHint")} />
       )}
 

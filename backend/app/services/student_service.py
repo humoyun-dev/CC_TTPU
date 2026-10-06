@@ -215,7 +215,9 @@ async def onboard(db: AsyncSession, user: User, payload: StudentOnboarding) -> S
         raise HTTPException(status_code=409, detail=t("student.profile_exists"))
     dup = (
         await db.execute(
-            select(Student.id).where(Student.student_id_number == payload.student_id_number)
+            select(Student.id).where(
+                registry_service.same_id(Student.student_id_number, payload.student_id_number)
+            ).limit(1)
         )
     ).scalar_one_or_none()
     if dup is not None:

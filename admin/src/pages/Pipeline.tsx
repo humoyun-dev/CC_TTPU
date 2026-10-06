@@ -4,6 +4,8 @@ import { useApi } from "@/lib/useApi";
 import { PageHeader } from "@/components/AppShell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { SkeletonRows } from "@/components/ui/skeleton";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ListCapNote } from "@/components/ui/empty";
 
 /**
  * Nomzodlik bosqichlari (0005) — KETMA-KETLIK.
@@ -34,7 +36,7 @@ const EXITS = ["DECLINED", "REJECTED", "WITHDRAWN", "CANCELLED"] as const;
 
 export function Pipeline() {
   const { t } = useTranslation();
-  const { data, loading } = useApi(() => api.pipeline(), []);
+  const { data, loading, error } = useApi(() => api.pipeline(), []);
 
   return (
     <div className="space-y-4">
@@ -43,6 +45,12 @@ export function Pipeline() {
         actions={data ? <span className="text-sm text-muted-foreground">{data.length}</span> : undefined}
       />
       {loading && <SkeletonRows rows={4} />}
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      <ListCapNote count={data?.length} />
       {data?.map((j) => {
         const exits = EXITS.filter((s) => (j.counts[s] ?? 0) > 0);
         return (

@@ -15,6 +15,7 @@ takrorlanmaydi.
 """
 from __future__ import annotations
 
+import html
 import logging
 
 from aiogram import F, Router
@@ -85,7 +86,7 @@ async def _ask_next(
         if not options:
             # Viloyat katalogi bo'sh — savolni O'TKAZIB YUBORAMIZ, jimgina
             # to'xtab qolmaymiz (katalog to'ldirilishi kutilayotgan holat).
-            await _save_and_continue(target, tg, state, {field: ""}, lang)
+            await _save_and_continue(target, tg, state, {field: ""}, lang, reask=False)
             return
         kb = InlineKeyboardBuilder()
         for opt in options:
@@ -125,7 +126,8 @@ async def _offer_submit(target: Message, state: FSMContext, draft: dict, lang: s
 
 
 async def _save_and_continue(
-    target: Message, tg: int, state: FSMContext, patch: dict, lang: str
+    target: Message, tg: int, state: FSMContext, patch: dict, lang: str,
+    *, reask: bool = True,
 ) -> None:
     """Javobni saqlaydi va serverning keyingi savolini so'raydi.
 
@@ -138,6 +140,14 @@ async def _save_and_continue(
         draft = await api.save_draft(tg, data["request_id"], patch)
     except api.BackendError as exc:
         await target.answer(exc.detail)
+        # Savolning tugmalari allaqachon olingan — savol QAYTA beriladi, aks
+        # holda talaba «O'tkazib yuborish» siz qolardi. Kursor o'zgarmaydi.
+        # `reask=False` — bo'sh viloyat katalogi yo'li: u o'zi shu yerga
+        # qaytadi va cheksiz aylanardi.
+        if reask:
+            await _ask_next(target, tg, state, {
+                "request_id": data["request_id"], "next_field": data.get("next_field"),
+            }, lang)
         return
     await _ask_next(target, tg, state, draft, lang)
 
@@ -280,11 +290,17 @@ async def list_my_requests(msg: Message, state: FSMContext) -> None:
         await msg.answer(tr("req.none", lang))
         return
     for r in rows[:10]:
-        text = f"<b>{r['type']}</b> — {r['status']}"
+        # Tur va holat TARJIMA KALITI orqali — ilgari xom enum ("JOB",
+        # "IN_REVIEW") chiqardi. Xodim matni ekranlanadi: bot `parse_mode=HTML`
+        # da va "A&B" yoki "<" butun xabarni yiqitardi.
+        text = (
+            f"<b>{tr('request.type.' + r['type'], lang)}</b> — "
+            f"{tr('request.status.' + r['status'], lang)}"
+        )
         # Xodimning TASHQI javobi ko'rsatiladi; ichki izoh API javobida
         # UMUMAN YO'Q (alohida sxema).
         if r.get("staff_reply"):
-            text += f"\n💬 {r['staff_reply']}"
+            text += f"\n💬 {html.escape(r['staff_reply'], quote=False)}"
         if r.get("closure_reason"):
-            text += f"\n🔒 {r['closure_reason']}"
+            text += f"\n🔒 {html.escape(r['closure_reason'], quote=False)}"
         await msg.answer(text)

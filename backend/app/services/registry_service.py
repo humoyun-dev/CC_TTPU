@@ -29,6 +29,15 @@ from app.models.student import Student
 _NOT_ALNUM = re.compile(r"[^A-Za-z0-9]+")
 
 
+def same_id(column, value: str | None):
+    """SQL: ustundagi talaba ID `normalize_id(value)` bilan BIR XILmi.
+
+    Dublikat tekshiruvi xom satrni solishtirardi: `BA16008` va `ba-16008`
+    ikki talaba bo'lib o'tar va bitta reestr qatori ikkalasini tasdiqlardi.
+    """
+    return func.upper(func.regexp_replace(column, "[^A-Za-z0-9]+", "", "g")) == normalize_id(value)
+
+
 def normalize_id(value: str | None) -> str:
     """Solishtirish uchun yagona shakl: faqat harf/raqam, KATTA harfda.
 

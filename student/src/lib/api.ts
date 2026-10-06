@@ -28,6 +28,31 @@ export function errorText(e: unknown): string {
   return e instanceof ApiError ? e.message : i18n.t("common.networkError");
 }
 
+/** Validatsiya xatosidagi maydon -> formadagi yorliq kaliti (lokal). */
+const FIELD_LABELS: Record<string, string> = {
+  student_id_number: "onboarding.studentId",
+  first_name: "onboarding.firstName",
+  last_name: "onboarding.lastName",
+  birth_date: "onboarding.birthDate",
+  program_id: "onboarding.program",
+  current_gpa: "onboarding.gpa",
+  graduation_year: "onboarding.gradYear",
+  phone_number: "onboarding.phone",
+  bio: "onboarding.bio",
+  employment_status: "onboarding.employmentStatus",
+  employment_company: "onboarding.employmentCompany",
+  employment_position: "onboarding.employmentPosition",
+  seeking_goal: "onboarding.seekingGoal",
+  skill_name: "profile.skillName",
+  proficiency_level: "profile.proficiency",
+  title: "profile.projectTitle",
+  url: "profile.projectUrl",
+  description: "profile.projectDescription",
+  email: "profile.email",
+  password: "login.password",
+  new_password: "login.newPassword",
+};
+
 /**
  * Xato matnini O'QILADIGAN holga keltiradi.
  *
@@ -38,23 +63,25 @@ export function errorText(e: unknown): string {
  * ilovaning BARCHA formalariga tegishli edi (brauzer sinovida
  * onboarding formasida aniqlandi).
  *
- * Maydon nomlari texnik (`student_id_number`) — FastAPI xabarlarini
- * tarjima qilish bu yerning ishi emas, lekin QAYSI maydon ekani
- * ko'rinishi `[object Object]` dan beqiyos yaxshi.
+ * Keyin `student_id_number: Field required` ko'rinardi — inglizcha va
+ * texnik. Endi talabaga xushmuomala, uning tilidagi matn: "maydonlarni
+ * tekshiring" + formadagi yorliqlar (xarita bo'lsa). Backendning SATR
+ * xabarlari (u allaqachon tarjima qilgan) o'zgarishsiz qoladi.
  */
 function detailToText(detail: unknown): string {
   if (typeof detail === "string") return detail;
   if (Array.isArray(detail)) {
-    const parts = detail.map((e) => {
-      const item = e as { loc?: unknown; msg?: unknown };
-      const loc = Array.isArray(item.loc)
-        ? item.loc.filter((p) => p !== "body").join(".")
-        : "";
-      const msg = typeof item.msg === "string" ? item.msg : "";
-      return loc && msg ? `${loc}: ${msg}` : msg || loc;
-    });
-    const text = parts.filter(Boolean).join("; ");
-    if (text) return text;
+    const labels = new Set<string>();
+    for (const e of detail) {
+      const loc = (e as { loc?: unknown }).loc;
+      const field = Array.isArray(loc)
+        ? [...loc].reverse().find((p) => typeof p === "string" && p !== "body")
+        : undefined;
+      const key = typeof field === "string" ? FIELD_LABELS[field] : undefined;
+      if (key) labels.add(i18n.t(key));
+    }
+    const text = i18n.t("common.checkFields");
+    return labels.size ? `${text}: ${[...labels].join(", ")}` : text;
   }
   return String(detail);
 }

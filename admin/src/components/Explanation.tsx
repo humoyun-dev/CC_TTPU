@@ -270,7 +270,14 @@ export function ExplanationPanel({
       <Button
         size="sm"
         variant="ghost"
-        onClick={async () => setHistory(history ? null : await api.candidacyHistory(candidacyId))}
+        onClick={async () => {
+          setErr("");
+          try {
+            setHistory(history ? null : await api.candidacyHistory(candidacyId));
+          } catch (e) {
+            setErr(errorText(e));
+          }
+        }}
       >
         {history ? "▾" : "▸"} {t("match.history")}
       </Button>

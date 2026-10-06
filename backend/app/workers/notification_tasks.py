@@ -72,6 +72,10 @@ def _unavailable_channel(row: NotificationOutbox, user: User) -> str | None:
         # Oddiy xato kabi 6 marta urinib FAILED qilsak, jurnalda "Telegram
         # ishlamadi" degan yolg'on manzara qolardi — sabab esa boshqa.
         return "Telegram bog'lanmagan — kanal mavjud emas"
+    if row.channel is NotificationChannel.EMAIL and not user.corporate_email:
+        # 0017 dan keyin pochta IXTIYORIY: botdan ro'yxatdan o'tgan talabada
+        # u yo'q. Ilgari qator 6 marta "yuborilib" FAILED bo'lardi.
+        return "pochta manzili yo'q — kanal mavjud emas"
     return None
 
 

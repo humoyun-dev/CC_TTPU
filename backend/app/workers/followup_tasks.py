@@ -52,6 +52,9 @@ async def _tick_once(now: datetime | None = None) -> dict:
             if not rows:
                 break
             task = rows[0]
+            # Xatodan keyin rollback obyektni "eskirgan" qiladi va uning
+            # maydonini o'qish async sessiyada yiqiladi — id oldindan olinadi.
+            task_id = task.id
             processed += 1
             try:
                 if task.attempt >= followup_service.max_attempts():
@@ -73,8 +76,14 @@ async def _tick_once(now: datetime | None = None) -> dict:
                 # (ustun yo'q), lekin `next_send_at` surib qo'yiladi — aks
                 # holda zaharli vazifa har tikda birinchi bo'lib olinib
                 # navbatni bloklardi.
-                logger.exception("followup %s: kutilmagan xato", task.id)
-                task.next_send_at = moment + followup_service._delay(task.attempt)
+                logger.exception("followup %s: kutilmagan xato", task_id)
+                # DB xatosidan keyin sessiya "rollback kutmoqda" holatida:
+                # rollbacksiz `commit()` `PendingRollbackError` bilan BUTUN
+                # tikni o'ldirardi. Chala o'zgarishlar ham shu bilan bekor.
+                await db.rollback()
+                task = await db.get(FollowUpTask, task_id)
+                if task is not None:
+                    task.next_send_at = moment + followup_service._delay(task.attempt)
                 skipped += 1
             await db.commit()
 

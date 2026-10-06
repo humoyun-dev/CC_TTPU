@@ -179,6 +179,16 @@ async def grant(
 
     existing = await active_for(db, student_id, company_id=company_id, job_id=job_id)
     if existing is not None and existing.text_version == TEXT_VERSION:
+        # Yangi tanlangan hujjatlar QO'SHILADI (ilgari jimgina tashlanardi:
+        # talaba "tanladim" derdi, korxona esa ko'rmasdi). Avval ruxsat
+        # berilganlari olinmaydi — rozilikni toraytirish bekor qilish orqali.
+        added = [d for d in (allowed_document_ids or []) if d not in (existing.allowed_document_ids or [])]
+        # Faqat AYNAN shu vakansiya doirasidagi roziliga: korxona darajasidagi
+        # rozilikka qo'shilsa, bitta vakansiya uchun tanlangan hujjat korxonaning
+        # BARCHA vakansiyalariga ochilib qolardi (qaror U — doira).
+        if added and existing.job_id == job_id:
+            existing.allowed_document_ids = [*(existing.allowed_document_ids or []), *added]
+            await db.flush()
         return existing
 
     consent = ConsentRecord(

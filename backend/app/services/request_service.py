@@ -284,13 +284,6 @@ async def get_or_create_draft(
     if existing is not None:
         return existing
 
-    # Identifikator ROLLBACKDAN OLDIN mahalliy o'zgaruvchiga olinadi.
-    #
-    # `db.rollback()` sessiyadagi BARCHA obyektni EXPIRE qiladi. Shundan
-    # keyin `student.id` ga murojaat qilish SINXRON lazy load bo'lib
-    # `MissingGreenlet` beradi — ya'ni pastdagi `except` bloki (u aynan
-    # poygani tutish uchun yozilgan) O'ZI yiqilib, talabaga 500 qaytarardi.
-    # Brauzerda topilgan: bir turdagi 5 parallel so'rovdan 3 tasi 500.
     student_id = student.id
 
     request = EmploymentRequest(
@@ -300,13 +293,16 @@ async def get_or_create_draft(
         created_by=created_by,
         draft_data={},
     )
-    db.add(request)
     try:
-        await db.flush()
+        # SAVEPOINT, `db.rollback()` emas: rollback CHAQIRUVCHINING butun
+        # tranzaksiyasini va sessiyadagi har obyektni (expire -> keyingi
+        # murojaatda `MissingGreenlet`) bekor qilardi.
+        async with db.begin_nested():
+            db.add(request)
+            await db.flush()
     except IntegrityError:
         # Parallel so'rov (bot va web bir vaqtda) bizdan oldin yaratdi —
         # qismli indeks yakuniy hakam. Mavjudini qaytaramiz, 500 emas.
-        await db.rollback()
         again = (
             await db.execute(
                 select(EmploymentRequest).where(
@@ -674,7 +670,12 @@ async def assign_to_self(
     `assigned_to` MAJBURAN chaqiruvchining id'si — mijoz yuborgan qiymat
     ishlatilmaydi. Boshqa odamga tayinlash alohida vakolat (`STAFF_TASK_ASSIGN`,
     bo'lim rahbari) va alohida amal (qaror R).
+
+    Yopilgan va qoralama ariza OLINMAYDI (ommaviy `claim` bilan bir xil):
+    ular navbatda yo'q, "meniki" ro'yxatini esa chalkashtirardi.
     """
+    if request.status in (RequestStatus.CLOSED, RequestStatus.DRAFT):
+        raise HTTPException(status_code=409, detail=t("request.not_open"))
     request.assigned_to = officer.id
     await db.flush()
     return await _return_fresh(db, request)

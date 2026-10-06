@@ -105,4 +105,5 @@ async def main() -> None:
         _compare(old, snap)
 
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())

@@ -18,20 +18,32 @@ DB_USER="${DB_USER:-ttpu}"
 DB_NAME="${DB_NAME:-ttpu_placement}"
 
 [ -f "$SRC/db.dump" ] || { echo "xato: $SRC/db.dump topilmadi" >&2; exit 1; }
+[ -f "$SRC/manifest.txt" ] || { echo "xato: $SRC/manifest.txt topilmadi" >&2; exit 1; }
+if [ -n "$DRY" ] && [ "$DRY" != "--dry-run" ]; then
+  # Xato yozilgan `--dryrun` jimgina HAQIQIY tiklashga o'tib ketmasin.
+  echo "xato: noma'lum argument '$DRY' (faqat --dry-run)" >&2; exit 1
+fi
 
-TARGET="$DB_NAME"
+# HAR IKKI rejimda avval VAQTINCHALIK bazaga tiklanadi va tekshiriladi.
+# Ilgari haqiqiy tiklash ishlaydigan bazani ENG BOSHIDA o'chirardi: buzuq
+# dump yoki mos kelmagan manifest bazasiz va nusxasiz qoldirardi. Endi
+# ishlaydigan baza faqat tekshiruvdan KEYIN almashtiriladi — va o'chirilmaydi,
+# `<baza>_before_restore_<vaqt>` nomi bilan saqlanadi.
+TARGET="${DB_NAME}_restore_test"
 if [ "$DRY" = "--dry-run" ]; then
-  TARGET="${DB_NAME}_restore_test"
   echo "MASHQ rejimi -> $TARGET (ishlaydigan baza tegilmaydi)"
 else
-  # Bu AMAL QAYTARIB BO'LMAYDI: joriy baza butunlay o'chadi.
-  printf 'DIQQAT: "%s" bazasi O\x27CHIRILADI va zaxiradan tiklanadi.\n' "$DB_NAME"
-  printf 'Davom etish uchun "ha" deb yozing: '
+  printf 'DIQQAT: "%s" bazasi zaxiradagi bilan ALMASHTIRILADI (eskisi saqlanadi).\n' "$DB_NAME"
+  printf 'Avval api/worker/bot ni to\x27xtating. Davom etish uchun "ha" deb yozing: '
   read -r ans
   [ "$ans" = "ha" ] || { echo "bekor qilindi"; exit 1; }
 fi
 
-echo "1/3 baza tayyorlanmoqda..."
+echo "0/3 dump tekshirilmoqda..."
+$COMPOSE exec -T "$DB_SERVICE" pg_restore -l < "$SRC/db.dump" >/dev/null \
+  || { echo "XATO: $SRC/db.dump o'qilmadi (buzuq yoki to'liq emas)" >&2; exit 1; }
+
+echo "1/3 vaqtinchalik baza tayyorlanmoqda..."
 $COMPOSE exec -T "$DB_SERVICE" psql -U "$DB_USER" -d postgres -c \
   "DROP DATABASE IF EXISTS \"$TARGET\" WITH (FORCE);" >/dev/null
 $COMPOSE exec -T "$DB_SERVICE" psql -U "$DB_USER" -d postgres -c \
@@ -79,7 +91,27 @@ if [ "$DRY" = "--dry-run" ]; then
     "DROP DATABASE IF EXISTS \"$TARGET\" WITH (FORCE);" >/dev/null
   echo "MASHQ MUVAFFAQIYATLI — sinov bazasi o'chirildi."
 else
-  echo "TIKLANDI."
+  OLD="${DB_NAME}_before_restore_$(date +%Y%m%d_%H%M%S)"
+  echo "almashtirilmoqda: $DB_NAME -> $OLD, $TARGET -> $DB_NAME"
+  pg() { $COMPOSE exec -T "$DB_SERVICE" psql -U "$DB_USER" -d postgres -v ON_ERROR_STOP=1 -qc "$1" >/dev/null; }
+  # Yangi ulanishlar YOPILADI: aks holda uzish va RENAME orasida qayta
+  # ulanib ulgurgan jarayon RENAME ni yiqitardi.
+  pg "ALTER DATABASE \"$DB_NAME\" WITH ALLOW_CONNECTIONS false;"
+  if ! { pg "SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+              WHERE datname = '$DB_NAME' AND pid <> pg_backend_pid();" \
+         && pg "ALTER DATABASE \"$DB_NAME\" RENAME TO \"$OLD\";"; }; then
+    pg "ALTER DATABASE \"$DB_NAME\" WITH ALLOW_CONNECTIONS true;" || true
+    echo "XATO: almashtirib bo'lmadi — ishlaydigan baza JOYIDA. Tiklangan nusxa: $TARGET" >&2
+    exit 1
+  fi
+  pg "ALTER DATABASE \"$OLD\" WITH ALLOW_CONNECTIONS true;"
+  if ! pg "ALTER DATABASE \"$TARGET\" RENAME TO \"$DB_NAME\";"; then
+    echo "XATO: tiklangan nusxa nomlanmadi. Eskisini qaytarish:" >&2
+    echo "  ALTER DATABASE \"$OLD\" RENAME TO \"$DB_NAME\";" >&2
+    exit 1
+  fi
+  echo "TIKLANDI. Eski baza saqlandi: $OLD"
+  echo "  Tekshirib bo'lgach: DROP DATABASE \"$OLD\";"
   echo
   echo "OBYEKTLARNI HAM TIKLANG (aks holda hujjat qatorlari mavjud"
   echo "bo'lmagan fayllarga ishora qiladi va korxona havolasi 500 beradi):"

@@ -7,6 +7,7 @@ import { LangSwitcher } from "@/components/LangSwitcher";
 import { ProfileForm, emptyProfile } from "@/components/ProfileForm";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import { LoadError } from "@/components/ui/alert";
 
 /**
  * `register` — profil formasi (POCHTA SO'RALMAYDI, 0017).
@@ -59,7 +60,12 @@ export function Login() {
 
   // Yo'nalishlar ro'yxati ANONIM olinadi: forma autentifikatsiyadan OLDIN
   // to'ldiriladi (0017), ya'ni bu so'rov token bilan ketmaydi.
-  const { data: programs, loading: programsLoading } = useApi(() => api.registerPrograms(), []);
+  const {
+    data: programs,
+    loading: programsLoading,
+    error: programsError,
+    reload: reloadPrograms,
+  } = useApi(() => api.registerPrograms(), []);
   useEffect(() => {
     if (programs?.length && !profile.program_id) {
       setProfile((p) => ({ ...p, program_id: programs[0].id }));
@@ -283,6 +289,8 @@ export function Login() {
           {mode === "register" && (
             <div className="space-y-3">
               <p className="text-sm text-muted-foreground">{t("login.registerHint")}</p>
+              {/* Yo'nalishlar kelmasa ro'yxat o'chiq qoladi — sababi va qayta urinish shu yerda. */}
+              {programsError && <LoadError error={programsError} onRetry={reloadPrograms} />}
               <ProfileForm
                 value={profile}
                 onChange={(k, v) => setProfile((prev) => ({ ...prev, [k]: v }))}

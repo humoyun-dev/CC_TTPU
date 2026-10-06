@@ -34,6 +34,7 @@ from app.models.document import StudentDocument
 from app.models.enums import (
     CandidacyStatus,
     DocStatus,
+    DocType,
     ListStatus,
     NotificationChannel,
 )
@@ -566,6 +567,7 @@ async def _shareable_ids(
                 # ochilmaydigan hujjat paydo bo'lardi.
                 StudentDocument.status == DocStatus.AI_VERIFIED,
                 StudentDocument.verified_by.is_not(None),
+                StudentDocument.doc_type != DocType.EMPLOYMENT_PROOF,
             )
         )
     ).scalars().all()

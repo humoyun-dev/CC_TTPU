@@ -288,15 +288,41 @@ class Settings(BaseSettings):
         return self.ENVIRONMENT == "development"
 
 
-@lru_cache
-def get_settings() -> Settings:
-    s = Settings()  # type: ignore[call-arg]
-    if s.is_production and s.DEBUG:
+def _production_guard(s: Settings) -> None:
+    """Prod'da xavfli sozlama bilan ishga TUSHMASLIK (jim ishlashdan ko'ra tez yiqilish)."""
+    if not s.is_production:
+        return
+    if s.DEBUG:
         raise RuntimeError("ENVIRONMENT=production bilan DEBUG=true — ruxsat etilmaydi")
-    if s.is_production and not s.SMTP_HOST:
+    if not s.SMTP_HOST:
         # SMTP'siz tasdiqlash havolasi hech kimga yetmaydi -> talaba ro'yxatdan
         # o'ta olmaydi. Jim ishlagandan ko'ra tez yiqilgan yaxshi.
         raise RuntimeError("ENVIRONMENT=production da SMTP_HOST majburiy")
+    # `.env.example` dagi namunalar. Bot tokeni — MASTER kalit (u + istalgan
+    # `X-Telegram-Id` = o'sha foydalanuvchi); namunadagi JWT kaliti bilan
+    # istalgan token soxtalanadi; MinIO kalitlari bilan (nginx
+    # `/student-documents/` ni ochadi) hujjatlar o'qiladi. Qiymat xabarga
+    # YOZILMAYDI — faqat maydon nomi.
+    weak = []
+    if s.JWT_SECRET_KEY.startswith("change-me") or len(s.JWT_SECRET_KEY) < 32:
+        weak.append("JWT_SECRET_KEY")
+    if s.TELEGRAM_BOT_TOKEN.startswith("0000000000:"):
+        weak.append("TELEGRAM_BOT_TOKEN")
+    if s.MINIO_ACCESS_KEY == "ttpu_minio":
+        weak.append("MINIO_ACCESS_KEY")
+    if s.MINIO_SECRET_KEY == "ttpu_minio_secret":
+        weak.append("MINIO_SECRET_KEY")
+    if weak:
+        raise RuntimeError(
+            "ENVIRONMENT=production da namunadagi (.env.example) sir: "
+            + ", ".join(weak) + " — haqiqiy qiymat bering"
+        )
+
+
+@lru_cache
+def get_settings() -> Settings:
+    s = Settings()  # type: ignore[call-arg]
+    _production_guard(s)
     return s
 
 

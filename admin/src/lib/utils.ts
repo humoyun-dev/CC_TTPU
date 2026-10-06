@@ -24,12 +24,16 @@ export function fmtDate(v: string | null | undefined, lang: string = i18n.langua
  * Sana va vaqt — uz/ru: `25.09.2026, 23:50`, en: `25/09/2026, 23:50`.
  * Tilsiz `toLocaleString()` BRAUZER tiliga tushardi: inglizcha Chrome'da
  * o'zbekcha sahifada `9/25/2026, 11:50:04 PM` chiqardi (jonli sinov).
+ * Vaqt mintaqasi — markaz (Toshkent): suhbat vaqti server tomonda Toshkent
+ * vaqti sifatida saqlanadi, brauzeri boshqa mintaqada turgan foydalanuvchiga
+ * u siljigan soat bilan ko'rinardi.
  */
 export function fmtDateTime(v: string | null | undefined, lang: string = i18n.language): string {
   if (!v) return "";
   return new Date(v).toLocaleString(lang.startsWith("en") ? "en-GB" : "ru-RU", {
     dateStyle: "short",
     timeStyle: "short",
+    timeZone: "Asia/Tashkent",
   });
 }
 

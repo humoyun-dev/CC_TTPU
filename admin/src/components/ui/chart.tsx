@@ -116,7 +116,13 @@ export function ChartTooltipContent({
       {title && <div className="font-medium">{title}</div>}
       <div className="grid gap-1.5">
         {payload.map((item, i) => {
-          const key = item.dataKey ?? item.name ?? String(i);
+          // Halqa (Pie): `dataKey` har bo'lakda bir xil ("value"), bo'lak
+          // nomi esa `name` da — legenda kabi avval o'sha. Aks holda izohda
+          // xom holat kodi (`IN_REVIEW`) chiqardi (A14).
+          const key =
+            item.name !== undefined && item.name in config
+              ? item.name
+              : (item.dataKey ?? item.name ?? String(i));
           const meta = config[key];
           return (
             <div key={key} className="flex w-full items-center gap-2">

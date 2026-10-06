@@ -26,7 +26,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, status
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -150,9 +150,16 @@ async def register(
     payload: RegisterIn,
     db: DB,
     ip: ClientIP,
+    background: BackgroundTasks,
     accept_language: Annotated[str | None, Header()] = None,
 ) -> dict:
-    """Har doim 202 — pochta bandligini OSHKOR QILMAYDI."""
+    """Har doim 202 — pochta bandligini OSHKOR QILMAYDI.
+
+    VAQT ham oshkor qilmasin: har ikki yo'lda parol xeshlanadi (argon2 —
+    sekin) va pochta javobdan KEYIN, fonda yuboriladi (SMTP kechikishi).
+    Ilgari mavjud hisob uchun javob darhol qaytardi, yangisi uchun esa xesh
+    va pochtani kutardi — farq pochta ro'yxatda borligini aytib qo'yardi.
+    """
     lang = payload.language or normalize_lang(accept_language)
     kind = classify_identifier(payload.email)
     if kind is None or kind[0] != "email":
@@ -176,6 +183,7 @@ async def register(
         # odam pochtangizni "band qilib" qo'yib, siz umuman ro'yxatdan o'ta
         # olmasdingiz. Bu oyna EMAIL_VERIFY_TTL_HOURS bilan cheklangan.
         logger.info("register: mavjud hisob uchun so'rov e'tiborsiz qoldirildi (%s)", address)
+        await run_in_threadpool(hash_password, payload.password)  # vaqtni tenglash
         return {"detail": t("auth.register_accepted", lang)}
 
     pw_hash = await run_in_threadpool(hash_password, payload.password)
@@ -204,13 +212,13 @@ async def register(
     link = await _verification_link(user)
     # Avval COMMIT, keyin pochta — rollback bo'lsa o'lik havola ketmaydi.
     await db.commit()
-    await mailer.send_verification(address, link, user.language.value)
+    background.add_task(mailer.send_verification, address, link, user.language.value)
     return {"detail": t("auth.register_accepted", lang)}
 
 
 @router.post("/resend-verification", status_code=status.HTTP_202_ACCEPTED)
 async def resend_verification(
-    payload: ResendVerificationIn, db: DB,
+    payload: ResendVerificationIn, db: DB, background: BackgroundTasks,
     accept_language: Annotated[str | None, Header()] = None,
 ) -> dict:
     """Har doim 202 — mavjudlikni oshkor qilmaydi. Parol TEKSHIRILMAYDI: havola
@@ -224,7 +232,8 @@ async def resend_verification(
     ).scalar_one_or_none()
     if user is not None and not user.email_verified:
         link = await _verification_link(user)
-        await mailer.send_verification(user.corporate_email, link, user.language.value)
+        # Fonda — SMTP kechikishi pochta borligini vaqt orqali oshkor qilmasin.
+        background.add_task(mailer.send_verification, user.corporate_email, link, user.language.value)
     return {"detail": t("auth.register_accepted", lang)}
 
 

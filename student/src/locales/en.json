@@ -82,7 +82,7 @@
   "profile.telegramLinked": "Your Telegram is linked:",
   "profile.telegramHint": "Link your Telegram to get notifications and use the bot.",
   "profile.linkTelegram": "Link Telegram",
-  "profile.telegramNotConfigured": "The Telegram bot is not configured (TELEGRAM_BOT_USERNAME). Contact an administrator.",
+  "profile.telegramNotConfigured": "Sorry, linking Telegram is not available right now. Please try again later or contact the career centre.",
   "login.forgot": "Reset / set password",
   "login.resetTitle": "Reset password",
   "login.resetHint": "Enter your student ID or email. If Telegram is linked, the request arrives in the bot. You can also set it from the bot — the “Website password” button.",
@@ -263,5 +263,10 @@
   "career.learn": "To learn (don't add to your CV yet)",
   "career.aiUnavailable": "AI recommendations are unavailable right now — try again later.",
   "career.fit": "Fit for the chosen vacancy",
-  "doctype.EMPLOYMENT_PROOF": "Employment document"
+  "doctype.EMPLOYMENT_PROOF": "Employment document",
+  "app.brand": "Student placement",
+  "nav.menu": "Menu",
+  "common.close": "Close",
+  "common.retry": "Try again",
+  "common.checkFields": "Please check the form fields and submit again"
 }

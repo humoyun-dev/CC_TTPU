@@ -28,6 +28,16 @@ router = Router(name="actions")
 _DOC_TYPES = ("LANGUAGE_CERTIFICATE", "ENGINEERING_CERTIFICATE", "RESUME_CV")
 
 
+def _esc(value) -> str:
+    """Backend/talaba matni HTML xabarga ekranlanib qo'yiladi.
+
+    Bot `parse_mode=HTML` da: "Johnson & Johnson" yoki "R&D <Lab>" Telegram'da
+    "can't parse entities" bilan BUTUN xabarni yiqitardi. Faqat ARGUMENTLAR
+    ekranlanadi — `tr()` shablonlari pochta bilan umumiy va o'z teglari bor.
+    """
+    return html.escape(str(value), quote=False)
+
+
 def _doc_label(doc_type: str, lang: str) -> str:
     """Hujjat turi talaba tilida (ilgari faqat o'zbekcha qotirilgan edi)."""
     label = tr(f"doctype.{doc_type}", lang)
@@ -68,16 +78,17 @@ async def list_jobs(msg: Message, state: FSMContext) -> None:
         await msg.answer(tr("bot.jobs_none", lang))
         return
     for j in jobs[:10]:
+        title, company = _esc(j["title"]), _esc(j["company_name"])
         kb = InlineKeyboardBuilder()
         kb.button(text=tr("bot.apply_btn", lang), callback_data=f"apply:{j['id']}")
         # Tayyorgarlik (5-bosqich): nima yetishmaydi va nega — ariza oldidan.
         kb.button(text=tr("career.prep_button", lang), callback_data=f"prep:{j['id']}")
         kb.adjust(1)
         await msg.answer(
-            f"<b>{j['title']}</b> — {j['company_name']}\n"
-            f"{tr('bot.program', lang)}: {_program_label(j.get('target_program'), lang)} "
+            f"<b>{title}</b> — {company}\n"
+            f"{tr('bot.program', lang)}: {_esc(_program_label(j.get('target_program'), lang))} "
             f"| Min GPA: {j['min_gpa']}\n\n"
-            f"{j['description'][:400]}",
+            f"{_esc(j['description'][:400])}",
             reply_markup=kb.as_markup(),
         )
 
@@ -193,7 +204,7 @@ async def my_apps(msg: Message, state: FSMContext) -> None:
         # Holat TARJIMA KALITI orqali: ilgari xom enum ("SHARED") ko'rsatilardi
         # va talaba uni "korxona ko'rdi" deb tushunishi mumkin edi — aslida
         # faqat taqdim etilgan. Reja §9 aynan shu aralashtirishni taqiqlaydi.
-        f"• {a['job_title']} — {a['company_name']}: "
+        f"• {_esc(a['job_title'])} — {_esc(a['company_name'])}: "
         f"<b>{tr('candidacy.' + a['candidacy_status'], lang)}</b>"
         + (f" ({a['match_score']}%)" if a.get("match_score") is not None else "")
         for a in apps
@@ -220,7 +231,7 @@ async def my_apps(msg: Message, state: FSMContext) -> None:
         # o'chirildi" deb o'ylardi. Yuridik nizoda `text_version="v1"` uning
         # ogohlantirishni ko'rganini tasdiqlagan bo'lardi — aslida ko'rmagan.
         await msg.answer(
-            tr("consent.ask", lang, company=a["company_name"], job=a["job_title"])
+            tr("consent.ask", lang, company=_esc(a["company_name"]), job=_esc(a["job_title"]))
             + "\n\n"
             + tr("consent.fields_title", lang)
             + ": "
@@ -299,7 +310,9 @@ async def _finish_consent(cb: CallbackQuery, state: FSMContext, candidacy_id: st
         return
     key = "consent.granted" if accept else "consent.declined"
     # Tugmalar OLIB TASHLANADI: aks holda talaba qayta bosib 409 olardi.
-    await cb.message.edit_reply_markup(reply_markup=None)
+    # `close_buttons` — rozilik ALLAQACHON yozilgan; tahrir yiqilsa (eski
+    # xabar) ham tasdiq yuborilsin, talaba qayta bosmasin.
+    await close_buttons(cb)
     if accept and document_ids:
         await cb.message.answer(
             tr(key, lang) + "\n" + tr("consent.docs_shared", lang, n=len(document_ids))
@@ -406,7 +419,7 @@ async def consent_answer(cb: CallbackQuery, state: FSMContext) -> None:
                 consent_pick=[],
                 consent_cand=candidacy_id,
             )
-            await cb.message.edit_reply_markup(reply_markup=None)
+            await close_buttons(cb)
             await cb.message.answer(
                 tr("consent.docs_ask", lang),
                 reply_markup=_doc_picker(sid, docs, set(), lang),
@@ -433,7 +446,7 @@ async def followup_answer(cb: CallbackQuery, state: FSMContext) -> None:
         await cb.answer(exc.detail, show_alert=True)
         return
     # Tugmalar OLIB TASHLANADI: qayta bosilsa token yo'q va 404 olardi.
-    await cb.message.edit_reply_markup(reply_markup=None)
+    await close_buttons(cb)
     await cb.message.answer(tr("followup.answer_saved", lang))
     await cb.answer()
 
@@ -461,7 +474,7 @@ async def my_followups(msg: Message, state: FSMContext) -> None:
         kb.adjust(2)
         await msg.answer(
             tr(f"followup.ask_{q['stage'].lower()}", lang,
-               company=q["company"], position=q["position"]),
+               company=_esc(q["company"]), position=_esc(q["position"])),
             reply_markup=kb.as_markup(),
         )
 
@@ -482,10 +495,10 @@ async def my_consents(msg: Message, state: FSMContext) -> None:
     # Bekor qilinganlar ham ko'rsatiladi (tarix), lekin tugmasiz.
     for r in rows:
         scope = (
-            tr("consent.scope_job", lang, job=r.get("job_title") or "—",
-               company=r.get("company_name") or "—")
+            tr("consent.scope_job", lang, job=_esc(r.get("job_title") or "—"),
+               company=_esc(r.get("company_name") or "—"))
             if r["job_id"]
-            else tr("consent.scope_company", lang, company=r.get("company_name") or "—")
+            else tr("consent.scope_company", lang, company=_esc(r.get("company_name") or "—"))
         )
         if r["revoked_at"]:
             await msg.answer(f"❌ {scope}\n<i>{tr('consent.revoked_at', lang)}</i>")
@@ -507,7 +520,7 @@ async def consent_revoke(cb: CallbackQuery, state: FSMContext) -> None:
     except api.BackendError as exc:
         await cb.answer(exc.detail, show_alert=True)
         return
-    await cb.message.edit_reply_markup(reply_markup=None)
+    await close_buttons(cb)
     await cb.message.answer(tr("consent.revoked", lang))
     await cb.answer()
 
@@ -526,7 +539,7 @@ async def my_docs(msg: Message, state: FSMContext) -> None:
     # Holat TARJIMA KALITI orqali — ilgari xom enum ("AI_VERIFIED") chiqardi.
     lines = [
         f"• {_doc_label(d['doc_type'], lang)}: <b>{tr('docstatus.' + d['status'], lang)}</b>"
-        + (f"\n  {d['review_notes']}" if d.get("review_notes") else "")
+        + (f"\n  {_esc(d['review_notes'])}" if d.get("review_notes") else "")
         for d in docs
     ]
     await msg.answer("\n".join(lines))
@@ -646,12 +659,16 @@ async def language_menu(msg: Message) -> None:
 
 
 @router.callback_query(F.data.startswith("lang:"))
-async def set_language(cb: CallbackQuery) -> None:
+async def set_language(cb: CallbackQuery, state: FSMContext) -> None:
     code = cb.data.split(":", 1)[1]
     try:
         await api.set_language(cb.from_user.id, code)
-        await cb.answer("✅", show_alert=False)
-        await close_buttons(cb)
-        await cb.message.answer(tr("bot.lang_set", code))
     except api.BackendError as exc:
         await cb.answer(exc.detail, show_alert=True)
+        return
+    # `lang_of` avval FSM keshini o'qiydi: kesh yangilanmasa keyingi javoblar
+    # eski tilda kelardi. Menyu ham qayta yuboriladi — tugmalar yangi tilda.
+    await state.update_data(language=code)
+    await cb.answer("✅", show_alert=False)
+    await close_buttons(cb)
+    await cb.message.answer(tr("bot.lang_set", code), reply_markup=MENU(code))

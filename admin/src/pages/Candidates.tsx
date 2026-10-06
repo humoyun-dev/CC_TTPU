@@ -24,11 +24,13 @@ import { Badge, Card, CardContent } from "@/components/ui/card";
 import { ExplanationPanel, ExplanationSummary } from "@/components/Explanation";
 import { HiringPanel } from "@/components/Hiring";
 import { fmtDate } from "@/lib/utils";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ListCapNote } from "@/components/ui/empty";
 
 export function Candidates() {
   const { t } = useTranslation();
   const { jobId = "" } = useParams();
-  const { data, loading, reload } = useApi(() => api.candidates(jobId), [jobId]);
+  const { data, loading, error, reload } = useApi(() => api.candidates(jobId), [jobId]);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [percent, setPercent] = useState<number | null>(null);
@@ -117,7 +119,13 @@ export function Candidates() {
       />
       {msg && <p className="text-xs text-muted-foreground">{msg}</p>}
       {loading && <p className="text-sm text-muted-foreground">{t("common.loading")}</p>}
-      {!loading && (data?.length ?? 0) === 0 && (
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      <ListCapNote count={data?.length} />
+      {!loading && !error && (data?.length ?? 0) === 0 && (
         <p className="rounded-md border border-border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
           {t("candidates.empty")}
         </p>
