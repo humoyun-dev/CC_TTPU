@@ -38,26 +38,9 @@ from app.services import survey_service
 
 _DEV_DEFAULT = "ttpu-dev-parol"
 
-# DEMO hududlar — ro'yxatdan o'tishdagi "yashash hududi" savoli (0022) uchun.
-# Katalog bo'sh bo'lsa bot savolni o'tkazib yuboradi. Prodda administrator
-# katalogdan tahrirlaydi. (kod, uz, ru, en)
-REGIONS = [
-    ("TASHKENT_CITY", "Toshkent shahri", "город Ташкент", "Tashkent city"),
-    ("TASHKENT", "Toshkent viloyati", "Ташкентская область", "Tashkent region"),
-    ("ANDIJAN", "Andijon viloyati", "Андижанская область", "Andijan region"),
-    ("BUKHARA", "Buxoro viloyati", "Бухарская область", "Bukhara region"),
-    ("FERGANA", "Farg'ona viloyati", "Ферганская область", "Fergana region"),
-    ("JIZZAKH", "Jizzax viloyati", "Джизакская область", "Jizzakh region"),
-    ("KASHKADARYA", "Qashqadaryo viloyati", "Кашкадарьинская область", "Kashkadarya region"),
-    ("KHOREZM", "Xorazm viloyati", "Хорезмская область", "Khorezm region"),
-    ("NAMANGAN", "Namangan viloyati", "Наманганская область", "Namangan region"),
-    ("NAVOI", "Navoiy viloyati", "Навоийская область", "Navoi region"),
-    ("SAMARKAND", "Samarqand viloyati", "Самаркандская область", "Samarkand region"),
-    ("SURKHANDARYA", "Surxondaryo viloyati", "Сурхандарьинская область", "Surkhandarya region"),
-    ("SYRDARYA", "Sirdaryo viloyati", "Сырдарьинская область", "Syrdarya region"),
-    ("KARAKALPAKSTAN", "Qoraqalpog'iston Respublikasi", "Республика Каракалпакстан",
-     "Republic of Karakalpakstan"),
-]
+# DEMO hududlar — ro'yxatdan o'tishdagi "yashash hududi" savoli (0022) uchun;
+# ro'yxat `app.core.regions` da (eski tizimdan ko'chirish ham ishlatadi).
+from app.core.regions import REGIONS  # noqa: E402
 
 
 def _password(env_name: str) -> str:

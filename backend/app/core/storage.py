@@ -12,6 +12,7 @@ from datetime import timedelta
 
 from minio import Minio
 from minio.commonconfig import ENABLED
+from minio.error import S3Error
 from minio.sse import SseS3
 from minio.versioningconfig import VersioningConfig
 
@@ -35,7 +36,7 @@ _presign_client = Minio(
     settings.MINIO_PUBLIC_ENDPOINT or settings.MINIO_ENDPOINT,
     access_key=settings.MINIO_ACCESS_KEY,
     secret_key=settings.MINIO_SECRET_KEY,
-    secure=settings.MINIO_SECURE,
+    secure=settings.MINIO_SECURE if settings.MINIO_PUBLIC_SECURE is None else settings.MINIO_PUBLIC_SECURE,
     region="us-east-1",
 )
 
@@ -57,7 +58,13 @@ def ensure_bucket() -> None:
     bo'lgan holat emas.
     """
     if not _client.bucket_exists(settings.MINIO_BUCKET):
-        _client.make_bucket(settings.MINIO_BUCKET)
+        try:
+            _client.make_bucket(settings.MINIO_BUCKET)
+        except S3Error as exc:
+            # Bir nechta uvicorn worker bo'sh MinIO'da BIR VAQTDA ishga tushadi:
+            # bucket'ni boshqasi yaratib ulgurgan bo'lsa — bu muvaffaqiyat.
+            if exc.code not in ("BucketAlreadyOwnedByYou", "BucketAlreadyExists"):
+                raise
         _client.set_bucket_versioning(
             settings.MINIO_BUCKET, VersioningConfig(ENABLED)
         )

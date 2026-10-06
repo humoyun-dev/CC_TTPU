@@ -212,6 +212,10 @@ class Settings(BaseSettings):
     MINIO_SECRET_KEY: str = "ttpu_minio_secret"
     MINIO_BUCKET: str = "student-documents"
     MINIO_SECURE: bool = False
+    # Brauzerga beriladigan (presigned) havola sxemasi. Bo'sh bo'lsa MINIO_SECURE.
+    # Prod: ichki MinIO http (127.0.0.1), tashqi domen esa https — TLS universitet
+    # shlyuzida tugaydi; bitta bayroq bilan havola `http://` bo'lib qolardi.
+    MINIO_PUBLIC_SECURE: bool | None = None
 
     # AI qatlami
     AI_PROVIDER: Literal["gemini", "local"] = "gemini"
