@@ -76,7 +76,11 @@ function detailToText(detail: unknown): string {
   return String(detail);
 }
 
-async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** O'zgartiruvchi so'rov muvaffaqiyatli bo'ldi — sonlarni yangilash signali. */
+export const DATA_CHANGED = "ttpu:data-changed";
+
+/** Umumiy so'rov — bo'lim modullari (`apiMfa`, `apiStaff`, `apiApprovals`) ham shuni ishlatadi. */
+export async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   const t = token.get();
   if (t) headers.set("Authorization", `Bearer ${t}`);
@@ -94,6 +98,11 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (res.status === 204) return undefined as T;
   const ct = res.headers.get("content-type") ?? "";
   const payload = ct.includes("application/json") ? await res.json() : await res.text();
+  if (res.ok && (init.method ?? "GET").toUpperCase() !== "GET") {
+    // Yon ustundagi sonlar (ochiq ishlar, tasdiqlar) shu sahifadagi amaldan
+    // keyin ham yangilansin — faqat sahifa o'tishida emas.
+    window.dispatchEvent(new Event(DATA_CHANGED));
+  }
   if (!res.ok) {
     const raw =
       typeof payload === "object" && payload && "detail" in payload
@@ -119,8 +128,13 @@ export const api = {
   // Ko'nikmalar katalogi (3-bosqich) — formalarda taklif (datalist) uchun.
   skills: () => req<CatalogOption[]>("/catalog/SKILL/options"),
   // Xodim username + parol bilan kiradi (talaba esa @turin.uz pochtasi bilan).
+  // 0025: xodimga token o'rniga 2FA chaqirig'i (`mfa` + `mfa_token`) qaytishi mumkin.
   login: (identifier: string, password: string) =>
-    req<{ access_token: string }>("/auth/login", {
+    req<{
+      access_token: string | null;
+      mfa: "verify" | "setup" | null;
+      mfa_token: string | null;
+    }>("/auth/login", {
       method: "POST",
       body: JSON.stringify({ identifier, password }),
     }),
@@ -147,7 +161,6 @@ export const api = {
     p.set("limit", String(LIST_LIMIT));
     return req<Job[]>(`/admin/jobs?${p}`);
   },
-  pipeline: () => req<PipelineJob[]>(`/admin/pipeline?${LIMIT_QS}`),
   shortlist: (id: string, topN = 10) =>
     req<ShortlistResult>(`/admin/jobs/${id}/shortlist?top_n=${topN}`, { method: "POST" }),
   // FON rejimi: javob darhol qaytadi (`task_id`), saralash worker'da
@@ -164,6 +177,8 @@ export const api = {
   candidates: (id: string) => req<Candidate[]>(`/admin/jobs/${id}/candidates?${LIMIT_QS}`),
   // Kanalga joylash. YOPIQ vakansiyada backend 409 qaytaradi (reja §7) —
   // UI tugmani ko'rsatmaydi, lekin yakuniy qaror backendda.
+  // Yon ustun soni: faol vakansiyalarda amal kutayotgan ishlar (sahifa signallari yig'indisi).
+  jobsAttention: () => req<{ jami: number; kechikkan: number }>("/admin/jobs/attention"),
   publishJob: (id: string) => req<Job>(`/admin/jobs/${id}/publish`, { method: "POST" }),
   reviewQueue: () => req<ReviewRow[]>(`/admin/documents/review-queue?${LIMIT_QS}`),
   // Korxonalar
@@ -245,8 +260,9 @@ export const api = {
     req<{ invited: number; skipped: number }>(`/lists/${listId}/request-consent`, {
       method: "POST",
     }),
+  // Rahbar tasdig'i kerak bo'lsa (0025) taqdim etilmaydi: `shared=0` + `pending_approval`.
   shareList: (listId: string) =>
-    req<{ shared: number; blocked: string[] }>(`/lists/${listId}/share`, {
+    req<{ shared: number; blocked: string[]; pending_approval?: PendingApproval }>(`/lists/${listId}/share`, {
       method: "POST",
     }),
   closeList: (listId: string, reason: string) =>
@@ -299,6 +315,12 @@ export const api = {
       `/admin/reports/pilot/records?${p}`,
     );
   },
+  // Bosh sahifa: arizalar qamrovi (reestr / ro'yxatdan o'tgan / ariza bergan).
+  requestsCoverage: (year?: number) =>
+    req<Coverage>(`/admin/reports/requests-coverage${year ? `?year=${year}` : ""}`),
+  // AI xulosa — har bosishda tashqi AI chaqiriladi (jurnalga yoziladi).
+  requestsInsight: (year: number) =>
+    req<CoverageInsight>(`/admin/reports/requests-insight?year=${year}`, { method: "POST" }),
   report: (name: string, q: Record<string, string> = {}) => {
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries(q)) if (v) p.set(k, v);
@@ -314,7 +336,8 @@ export const api = {
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries(q)) if (v) p.set(k, v);
     const qs = p.toString();
-    const headers = new Headers();
+    // CSV ustun nomlari va yorliqlar UI tilida — brauzer tilida emas.
+    const headers = new Headers({ "Accept-Language": storage.get("ttpu_lang") ?? "uz" });
     const tk = token.get();
     if (tk) headers.set("Authorization", `Bearer ${tk}`);
     const res = await fetch(`${BASE}/admin/reports/${name}.csv${qs ? `?${qs}` : ""}`, {
@@ -446,27 +469,17 @@ export const api = {
   },
 
   // Ariza navbati
-  requests: (q: { status?: string; type?: string; mine?: boolean } = {}) => {
+  requests: (q: { status?: string; type?: string; mine?: boolean; q?: string } = {}) => {
     const p = new URLSearchParams();
     if (q.status) p.set("status", q.status);
     if (q.type) p.set("type", q.type);
     if (q.mine) p.set("mine", "true");
+    if (q.q?.trim()) p.set("q", q.q.trim());
     p.set("limit", String(LIST_LIMIT));
     return req<StaffRequest[]>(`/admin/requests?${p}`);
   },
-  // Koordinator ish joyi (reja 2-bosqich) — "bugungi ish" bitta so'rovda.
+  // Ochiq ishlar sonlari — yon ustundagi bo'lim belgilari manbai.
   workbench: () => req<Workbench>("/admin/workbench"),
-  // Ommaviy amal — natija HAR ELEMENT bo'yicha: bitta yaroqsiz ariza
-  // butun partiyani bekor qilmaydi.
-  workbenchBulk: (body: {
-    ids: string[];
-    action: "claim" | "due";
-    due_at?: string | null;
-  }) =>
-    req<BulkResult>("/admin/workbench/bulk", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
   // Tafsilot — hujjatlar bilan. Navbat javobida `documents` bo'sh bo'ladi.
   requestDetail: (id: string) => req<StaffRequest>(`/admin/requests/${id}`),
   claimRequest: (id: string) =>
@@ -522,6 +535,9 @@ export type Me = {
    * bor `DEPARTMENT_HEAD` umuman kira olmasdi. Matritsa yagona manba.
    */
   permissions: string[];
+  /** 0025: xodim 2FA holati va ismi. */
+  totp_enabled: boolean;
+  full_name: string | null;
 };
 
 /** Katalog yozuvi — boshqarish ko'rinishi (3 til, kod, tartib, faollik). */
@@ -640,6 +656,8 @@ export type ListMember = {
   candidacy_status: string | null;
   /** Rozilik HOZIR kuchdami — nomzodlik holatidan MUSTAQIL hisoblanadi. */
   has_active_consent: boolean;
+  // Korxonaga yuborilganiga 7+ kun, javob yo'q (yon ustun soni shu a'zolar).
+  awaiting_employer?: boolean;
   removed_at: string | null;
   removal_reason: string | null;
 };
@@ -659,6 +677,8 @@ export type CandidateList = {
   members: ListMember[];
   created_at: string;
   updated_at: string;
+  /** Taqdim etish rahbar tasdig'ini kutmoqda (0025). */
+  pending_approval?: PendingApproval | null;
 };
 export type OpenRegistration = {
   user_id: string;
@@ -763,6 +783,50 @@ export type StaffStudentProfile = {
  * maydonlari (reja §12) — UI ularni ko'rsatishi kerak, aks holda sonlar
  * nimani anglatishi noma'lum bo'lib qoladi.
  */
+/** Bitta yo'nalish (kurs ichida). `by_type` — ariza turi -> soni (nollarsiz). */
+export type ProgrammeCoverage = {
+  program_id: string;
+  label: string;
+  registered: number;
+  applicants: number;
+  requests: number;
+  by_type: Record<string, number>;
+};
+/** Kurs kartasi. `total` — dekanat reestri (bitirganlarda `null`: reestrda yo'q);
+ *  `coverage` — foiz, denominator bo'lmasa `null` (0 emas). */
+export type CourseCoverage = {
+  course: number | null;
+  total: number | null;
+  registered: number;
+  applicants: number;
+  requests: number;
+  coverage: number | null;
+  by_type: Record<string, number>;
+  programmes: ProgrammeCoverage[];
+};
+export type Coverage = {
+  year: number;
+  current_year: number;
+  years: number[];
+  registry_updated_at: string | null;
+  kpi: {
+    registry_total: number;
+    registered: number;
+    applicants: number;
+    // Hozirgi talabalar (bitirganlarsiz) — umumiy qamrov surati.
+    applicants_students: number;
+    requests: number;
+    coverage: number | null;
+  };
+  courses: CourseCoverage[];
+};
+export type CoverageInsight = {
+  year: number;
+  sample_size: number;
+  summary: string | null;
+  themes: { title: string; count: number }[];
+  recommendations: string[];
+};
 export type ReportPayload = {
   date_field?: string | Record<string, string> | null;
   denominator?: string;
@@ -776,6 +840,7 @@ export type ReportPayload = {
   [k: string]: unknown;
 };
 export const REPORTS = [
+  "summary",
   "pilot",
   "funnel",
   "shortlisting",
@@ -786,7 +851,14 @@ export const REPORTS = [
   "unique-counts",
 ] as const;
 /** CSV eksporti mavjud hisobotlar (backend `_CSV_SPECS`). */
-export const REPORTS_WITH_CSV = ["funnel", "shortlisting", "companies", "students", "staff"] as const;
+export const REPORTS_WITH_CSV = [
+  "summary",
+  "funnel",
+  "shortlisting",
+  "companies",
+  "students",
+  "staff",
+] as const;
 // ── Pilot bahosi (6-bosqich) ───────────────────────────────────────────────
 export type PilotSnapshot = {
   id: string;
@@ -958,17 +1030,14 @@ export type Job = JobBody & {
   // Kanalga joylanganmi (reja §7). Bo'sh = hali joylanmagan.
   channel_message_id?: string | null;
   channel_posted_at?: string | null;
+  // Nomzodlik bosqichlari soni (nollarsiz) — faqat ro'yxatda keladi.
+  stage_counts?: Record<string, number>;
+  // Signal: ko'rilmagan korxona fikri, natijasi yozilmagan o'tgan suhbat.
+  feedback_new?: number;
+  interviews_overdue?: number;
 };
 export const VISIBILITIES = ["PUBLIC", "PRIVATE"] as const;
 export const JOB_WORK_MODES = ["ONSITE", "REMOTE", "HYBRID", "ANY"] as const;
-export type PipelineJob = {
-  job_id: string;
-  title: string;
-  company_name: string;
-  status: string;
-  counts: Record<string, number>;
-  total: number;
-};
 // ── Korxonalar ─────────────────────────────────────────────────────────────
 export type CompanyContact = {
   id: string;
@@ -1038,15 +1107,8 @@ export const PARTNERSHIP_STATUSES = [
 ] as const;
 
 // ── Bandlik arizalari navbati ──────────────────────────────────────────────
-export type BulkResult = {
-  bajarildi: string[];
-  bajarilmadi: { id: string; sabab: string }[];
-  jami: number;
-  chegaradan_oshdi: number;
-};
 export type WorkbenchItem = {
   id: string;
-  // Keyingi qadam KODI — matn `workbench.step_<KOD>` tarjimasidan olinadi.
   qadam?: string;
   // Korxona qadamida: xodim o'zi yozgan erkin matn (tarjima qilinmaydi).
   keyingi_qadam?: string;
@@ -1104,6 +1166,25 @@ export type StaffRequest = {
   // Talabaning hujjatlari — FAQAT tafsilot so'rovida to'ladi
   // (navbatda bo'sh: har qator uchun presigned havola yasash qimmat).
   documents?: StaffRequestDoc[];
+  /** Yopish rahbar tasdig'ini kutmoqda (0025). */
+  pending_approval?: PendingApproval | null;
+  // Talaba haqida — navbatning o'zida (egasi, 2026-10-06).
+  course_year?: number | null;
+  current_gpa?: number | null;
+  phone_number?: string | null;
+  language_level?: string | null;
+  registry_verified?: boolean;
+  has_telegram?: boolean;
+  assignee_name?: string | null;
+  preferred_region?: CatalogRef | null;
+};
+export const REQUEST_TYPES = ["JOB", "INTERNSHIP", "TRAINEESHIP"] as const;
+/** Amal rahbar tasdig'ini kutmoqda — ariza/ro'yxat qatoridagi qisqa belgi (0025). */
+export type PendingApproval = {
+  id: string;
+  kind: string;
+  status: string;
+  created_at: string;
 };
 export type StaffRequestDoc = {
   id: string;

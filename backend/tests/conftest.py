@@ -35,6 +35,11 @@ os.environ.setdefault("JWT_SECRET_KEY", "test-secret-test-secret-test-secret-32"
 os.environ.setdefault("TELEGRAM_BOT_TOKEN", "test:token")
 os.environ.setdefault("GEMINI_API_KEY", "test")
 os.environ["ENVIRONMENT"] = "staging"
+# 0025: mavjud testlar parol bilan kirish va to'g'ridan-to'g'ri yopish/taqdim
+# etishni sinaydi. 2FA va rahbar tasdig'i O'Z testlarida yoqiladi
+# (`monkeypatch.setattr(settings, ...)`), prod standarti esa yoqilgan.
+os.environ.setdefault("STAFF_2FA_REQUIRED", "false")
+os.environ.setdefault("APPROVALS_REQUIRED", "")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -48,6 +53,7 @@ AI_CALL_SITES = (
     "app.services.job_service",
     "app.services.assistant_service",
     "app.services.career_service",
+    "app.services.coverage_service",
     "app.workers.verification_tasks",
     "app.workers.shortlisting_tasks",
 )

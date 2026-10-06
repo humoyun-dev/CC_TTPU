@@ -429,6 +429,10 @@ def _apply_course(student: Student, answer: str) -> None:
     student.cohort_year = academic.cohort_from_course(course)
     if course != academic.GRADUATED:
         student.graduation_year = academic.graduation_year(student.cohort_year)
+    elif (student.graduation_year or 0) > academic.academic_year():
+        # Kurs "bitirgan" ga TO'G'RILANDI: oldingi javobdan qolgan kelajakdagi
+        # yil bitirgan talabaga to'g'ri kelmaydi. O'tgan (haqiqiy) yil qoladi.
+        student.graduation_year = None
 
 
 async def _complete(

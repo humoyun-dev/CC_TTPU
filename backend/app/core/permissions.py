@@ -52,6 +52,8 @@ class Perm(str, enum.Enum):
     DOSSIER_EXPORT = "DOSSIER_EXPORT"
     # Rahbariyat
     REPORT_READ = "REPORT_READ"
+    # Rahbar tasdig'i (0025): ariza yopish va ro'yxatni korxonaga taqdim
+    # etish so'rovlari bo'yicha qaror. Nomi tarixiy (dastlab faqat yopish).
     CLOSURE_APPROVE = "CLOSURE_APPROVE"
     STAFF_TASK_ASSIGN = "STAFF_TASK_ASSIGN"
     # Texnik

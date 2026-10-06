@@ -43,6 +43,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core import audit
 from app.core.config import settings
+from app.core.permissions import Perm, has_perm
 from app.models.application import Application
 from app.models.enums import (
     CandidacyStatus,
@@ -298,6 +299,12 @@ async def flag_for_staff(
         job = await db.get(Job, candidacy.job_id)
         if job is not None:
             owner_id = job.owner_id or job.created_by
+    if owner_id is not None:
+        # Hisobi o'chgan yoki navbatni ko'ra olmaydigan egaga vazifa berilmaydi:
+        # u hech kimga ko'rinmasdi. Egasiz bo'lsa rahbarlarga eskalatsiya qiladi.
+        owner = await db.get(User, owner_id)
+        if owner is None or not owner.is_active or not has_perm(owner.role, Perm.REQUEST_REVIEW):
+            owner_id = None
 
     task.flagged_for_staff = True
     task.assigned_to = owner_id

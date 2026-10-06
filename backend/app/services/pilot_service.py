@@ -23,13 +23,13 @@ from __future__ import annotations
 from datetime import date
 
 from fastapi import HTTPException
-from sqlalchemy import String, exists, func, select
+from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import audit
 from app.models.application import Application, EmployerFeedback
 from app.models.company import EmployerAccessLog
-from app.services.employer_link_service import SUCCEEDED
+from app.services.employer_link_service import DOWNLOAD_CONSENTED, SUCCEEDED, interest_shown
 from app.models.enums import AccessAction, CandidacyStatus
 from app.models.event import StatusEvent
 from app.models.job import Job
@@ -158,30 +158,24 @@ async def records(
                 CandidacyStatus.INTERVIEW, CandidacyStatus.OFFERED, CandidacyStatus.STARTED,
                 CandidacyStatus.REJECTED, CandidacyStatus.WITHDRAWN)]),
         ))
-        interest = exists(select(EmployerAccessLog.id).where(
-            EmployerAccessLog.action == AccessAction.INTEREST,
-            EmployerAccessLog.target_id == func.cast(Application.student_id, String),
-        ))
         feedback = exists(select(EmployerFeedback.id).where(
             EmployerFeedback.application_id == Application.id))
         q = within(
             select(Application.id, Job.title, Application.shared_at)
             .join(Job, Job.id == Application.job_id)
-            .where(report_service._reached(CandidacyStatus.SHARED), ~moved, ~interest, ~feedback),
+            .where(report_service._reached(CandidacyStatus.SHARED), ~moved,
+                   ~interest_shown(Application.id), ~feedback,
+                   # Javobsiz bekor qilingan — `bekor_qilingan`, fikrsiz emas.
+                   Application.candidacy_status != CandidacyStatus.CANCELLED),
             Application.shared_at, start, end,
         )
         rows = [{"id": str(i), "label": title, "at": at.isoformat() if at else None}
                 for i, title, at in (await db.execute(q.limit(_LIMIT))).all()]
     elif metric == "roziliksiz_ochilish":
-        from app.models.placement import ConsentRecord
-
-        covered = exists(select(ConsentRecord.id).where(
-            ConsentRecord.allowed_document_ids.op("@>")(
-                func.jsonb_build_array(EmployerAccessLog.target_id))))
         q = within(
             select(EmployerAccessLog.id, EmployerAccessLog.target_id, EmployerAccessLog.created_at)
             .where(EmployerAccessLog.action == AccessAction.DOWNLOAD,
-                   SUCCEEDED, ~covered),
+                   SUCCEEDED, ~DOWNLOAD_CONSENTED),
             EmployerAccessLog.created_at, start, end,
         )
         rows = [{"id": str(i), "label": f"hujjat {target}", "at": at.isoformat()}

@@ -76,10 +76,17 @@ def client():
 
 # ── Bir martalik tokenlar ───────────────────────────────────────────────────
 
+# Faqat OXIRGI berilgan token ishlaydigan maqsadlar: qayta berilgan parol
+# havolasi eskisini bekor qiladi (oshkor bo'lgan havola 72 soat yashamasin).
+_LATEST_ONLY = frozenset({"pw_set"})
+
+
 async def issue(purpose: str, subject: str, *, ttl_seconds: int) -> str:
     """`subject` (odatda user.id) uchun bir martalik token yaratadi."""
     token = secrets.token_urlsafe(32)
     await _client().set(f"{_TOK}{purpose}:{token}", subject, ex=ttl_seconds)
+    if purpose in _LATEST_ONLY:
+        await _client().set(f"{_TOK}{purpose}:latest:{subject}", token, ex=ttl_seconds)
     return token
 
 
@@ -88,7 +95,12 @@ async def consume(purpose: str, token: str) -> str | None:
     GETDEL atomar — bir token ikkinchi marta o'tmaydi."""
     if not token:
         return None
-    return await _client().getdel(f"{_TOK}{purpose}:{token}")
+    subject = await _client().getdel(f"{_TOK}{purpose}:{token}")
+    if subject is not None and purpose in _LATEST_ONLY:
+        latest = await _client().get(f"{_TOK}{purpose}:latest:{subject}")
+        if latest != token:
+            return None  # undan keyin yangi havola berilgan — bu eskirgan
+    return subject
 
 
 async def put(purpose: str, token: str, value: str, *, ttl_seconds: int) -> None:
@@ -193,10 +205,10 @@ async def verify_code(purpose: str, subject: str, code: str) -> bool:
     # boshqasining INCR ini ko'rmasdi). Atomar INCR har urinishga tartib
     # raqami beradi. To'g'ri urinish ham sanaladi — muvaffaqiyatdan keyin
     # `drop_code` hisoblagichni o'chiradi.
+    # Oyna kod umrining o'zi bilan cheklanadi. Kalit AVVAL TTL bilan: INCR
+    # dan keyin EXPIRE yozilmay qolsa hisoblagich abadiy qolardi.
+    await r.set(attempt_key, 0, ex=settings.EMAIL_CODE_TTL_SECONDS, nx=True)
     n = await r.incr(attempt_key)
-    if n == 1:
-        # Oyna kod umrining o'zi bilan cheklanadi.
-        await r.expire(attempt_key, settings.EMAIL_CODE_TTL_SECONDS)
     if n > settings.EMAIL_CODE_MAX_ATTEMPTS:
         return False
 

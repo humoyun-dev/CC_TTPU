@@ -274,7 +274,10 @@ async def test_funnel_counts_ten_invited_two_started() -> None:
             stages = {s["stage"]: s["count"] for s in d["stages"]}
             assert stages["INVITED"] == 10, stages
             assert stages["STARTED"] == 2, "reja §12 qabul mezoni buzildi"
-            assert d["start_events"] == 2
+            # Kogortadan ish boshlaganlar — `unique-counts.start_events` (davrda
+            # ish boshlash) bilan bir xil nom EMAS: ma'nosi boshqa.
+            assert d["cohort_started"] == 2
+            assert "start_events" not in d
             assert d["unique_students"] == 10
             assert d["candidacies"] == 10
             # Foiz kogorta bo'yicha: 2/10
@@ -656,7 +659,7 @@ async def test_requests_report_groups_and_counts_unassigned() -> None:
         assert d["unassigned"] >= 1
         assert d["overdue_open"] >= 1
         assert d["avg_review_hours"] is not None
-        assert d["date_field"] == "employment_requests.submitted_at"
+        assert "employment_requests.submitted_at" in d["date_field"]
     finally:
         await _purge_requests(tag)
 

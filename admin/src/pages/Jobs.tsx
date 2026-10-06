@@ -9,6 +9,7 @@ import {
   catalogLabel,
   JOB_STATUSES,
   VISIBILITIES,
+  type Job,
   type JobBody,
 } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
@@ -53,6 +54,27 @@ const empty: JobBody = {
 
 const splitSkills = (text: string) =>
   text.split(",").map((s) => s.trim()).filter(Boolean);
+
+/**
+ * Nomzodlik bosqichlari qatorning o'zida — alohida "Konveyer" sahifasi
+ * o'rniga (egasi, 2026-10-05). U har vakansiyani yetti ustunli karta qilib
+ * chizardi: ko'pi nol, ish talab qilgani ajralmasdi.
+ *
+ * Faqat nol bo'lmagan bosqich ko'rsatiladi; chiqish holatlari (rad etdi,
+ * bekor) amal talab qilmaydi — ular nomzodlar sahifasida. `ACTION` —
+ * xodimdan amal kutilayotgan bosqich: rozilik bergan nomzodni korxonaga
+ * yuborish, o'tgan suhbat natijasini yozish. Unga yana ikki signal qo'shiladi:
+ * ko'rilmagan korxona fikri va natijasi yozilmagan o'tgan suhbat. Signal
+ * faqat FAOL vakansiyada; yon ustundagi son (`/admin/jobs/attention`) aynan
+ * shu signallar yig'indisi — belgi va sahifa bir xil narsani sanaydi.
+ */
+const FLOW = ["INTERNAL", "INVITED", "CONSENTED", "SHARED", "INTERVIEW", "OFFERED", "STARTED"] as const;
+const ACTION = new Set<string>(["CONSENTED", "INTERVIEW"]);
+const needsAction = (j: Job) =>
+  j.status === "ACTIVE" &&
+  (Object.entries(j.stage_counts ?? {}).some(([s, n]) => ACTION.has(s) && n > 0) ||
+    !!j.feedback_new ||
+    !!j.interviews_overdue);
 
 export function Jobs() {
   const { t, i18n } = useTranslation();
@@ -342,9 +364,14 @@ export function Jobs() {
           har biri alohida karta emas. */}
       {data && data.length > 0 && (
         <Register>
-          {data.map((j) => (
+          {/* `sort` barqaror: amal kutilayotganlar tepada, qolgani yangi->eski. */}
+          {[...data]
+            .sort((a, b) => Number(needsAction(b)) - Number(needsAction(a)))
+            .map((j) => (
             <RegisterRow key={j.id} className="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <div className="min-w-0 flex-1">
+              {/* `basis-60`: tor ekranda boshqaruvlar KEYINGI qatorga o'tadi —
+                  aks holda nom ustuni bir-ikki so'z kengligida siqilardi. */}
+              <div className="min-w-0 grow basis-60">
                 <div className="text-sm font-semibold text-foreground">
                   {j.title} <span className="font-normal text-muted-foreground">— {j.company_name}</span>
                 </div>
@@ -358,6 +385,32 @@ export function Jobs() {
                   )}
                   {j.channel_message_id && <Badge variant="success">{t("jobs.posted")}</Badge>}
                 </div>
+                {(FLOW.some((st) => j.stage_counts?.[st]) || !!j.feedback_new || !!j.interviews_overdue) && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                    {FLOW.filter((st) => j.stage_counts?.[st]).map((st) =>
+                      ACTION.has(st) && j.status === "ACTIVE" ? (
+                        <Badge key={st} variant="signal" className="tabular-nums">
+                          {j.stage_counts![st]} · {t(`candidacy.${st}`)}
+                        </Badge>
+                      ) : (
+                        <span key={st}>
+                          <span className="font-semibold tabular-nums text-foreground">{j.stage_counts![st]}</span>{" "}
+                          {t(`candidacy.${st}`)}
+                        </span>
+                      ),
+                    )}
+                    {!!j.feedback_new && (
+                      <Badge variant={j.status === "ACTIVE" ? "signal" : "default"} className="tabular-nums">
+                        {j.feedback_new} · {t("jobs.signalFeedback")}
+                      </Badge>
+                    )}
+                    {!!j.interviews_overdue && (
+                      <Badge variant={j.status === "ACTIVE" ? "signal" : "default"} className="tabular-nums">
+                        {j.interviews_overdue} · {t("jobs.signalInterview")}
+                      </Badge>
+                    )}
+                  </div>
+                )}
               </div>
               {/* Holat nishoni OLIB TASHLANDI: yonidagi ro'yxat ayni
                   holatni ham ko'rsatadi, ham o'zgartiradi — ikki marta

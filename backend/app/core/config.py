@@ -68,6 +68,22 @@ class Settings(BaseSettings):
     LOGIN_MAX_ATTEMPTS: int = 10
     LOGIN_LOCKOUT_SECONDS: int = 900
 
+    # ── Xodim: ikki bosqichli kirish (2FA, TOTP — migratsiya 0025) ─────────
+    # TRUE: xodim (officer/rahbar/texnik) parol + autentifikator kodi bilan
+    # kiradi; 2FA yoqilmagan xodim kirgach AVVAL uni sozlaydi. Talabalarga
+    # tegishli emas — ularning shaxsini Telegram tasdiqlaydi (0017).
+    STAFF_2FA_REQUIRED: bool = True
+    # Autentifikator ilovasida ko'rinadigan nom.
+    TOTP_ISSUER: str = "TTPU Karyera markazi"
+    # Parol bosqichidan keyingi oraliq token (kod kiritish/sozlash uchun).
+    MFA_TOKEN_TTL_SECONDS: int = 600
+    MFA_MAX_ATTEMPTS: int = 5
+
+    # ── Rahbar tasdig'i (migratsiya 0025) ───────────────────────────────────
+    # Vergul bilan: `REQUEST_CLOSURE` (ariza yopish), `LIST_SHARE` (ro'yxatni
+    # korxonaga taqdim etish). Bo'sh — tasdiq talab qilinmaydi (amal darhol).
+    APPROVALS_REQUIRED: str = "REQUEST_CLOSURE,LIST_SHARE"
+
     # Email tasdiqlash havolasi amal qilish muddati
     EMAIL_VERIFY_TTL_HOURS: int = 24
 
@@ -278,6 +294,10 @@ class Settings(BaseSettings):
 
         parts = urlsplit(self.REDIS_URL)
         return urlunsplit(parts._replace(path=f"/{self.BOT_FSM_REDIS_DB}"))
+
+    @property
+    def approval_kinds(self) -> frozenset[str]:
+        return frozenset(k.strip() for k in self.APPROVALS_REQUIRED.split(",") if k.strip())
 
     @property
     def is_production(self) -> bool:

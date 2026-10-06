@@ -25,7 +25,7 @@ import uuid
 from datetime import UTC, date, datetime
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -33,7 +33,7 @@ from app.core import audit
 from app.core.academic import TZ
 from app.core.i18n import t
 from app.services import survey_service
-from app.models.application import Application
+from app.models.application import Application, Interview
 from app.models.company import Company
 from app.models.enums import CandidacyStatus as CS
 from app.models.enums import EmploymentStatus, SurveySource
@@ -75,7 +75,9 @@ CHAIN: tuple[CS, ...] = (
 # Taklif, rozilik va ulashish oqimining O'Z holatlari: ular rozilik qatori,
 # `invited_at`/`shared_at` va kuzatuvni ham yozadi. Qo'lda qayd etish ularni
 # (sabab bilan ham) qo'ysa, rozilik tekshiruvi chetlab o'tilardi.
-_FLOW_OWNED: frozenset[CS] = frozenset({CS.INVITED, CS.CONSENTED, CS.SHARED})
+# `INTERNAL` — ro'yxatga qo'shish oqimi: unga qo'lda qaytarilgan nomzodlikni
+# `request_consent` qayta taklif qilib, `invited_at` ni surardi (boshqa kogorta).
+_FLOW_OWNED: frozenset[CS] = frozenset({CS.INTERNAL, CS.INVITED, CS.CONSENTED, CS.SHARED})
 
 
 def is_forward(old: CS, new: CS) -> bool:
@@ -163,6 +165,13 @@ async def record_outcome(
         raise HTTPException(
             status_code=422, detail=t("outcome.flow_owned", status=new_status.value)
         )
+    if new_status not in TERMINAL and not is_forward(old, new_status):
+        # "O'tkazib yuborish" faqat OLDINGA: sabab bilan ham orqaga qaytish
+        # (masalan OFFERED -> INTERVIEW) voronka va kuzatuvni buzardi.
+        raise HTTPException(
+            status_code=409,
+            detail=t("outcome.backward", old=old.value, new=new_status.value),
+        )
     if outcome_source not in OUTCOME_SOURCES:
         raise HTTPException(
             status_code=422,
@@ -191,6 +200,12 @@ async def record_outcome(
             detail=f"{old.value} → {new_status.value} — bosqich o'tkazib "
                    "yuborilmoqda, SABAB majburiy",
         )
+    # Terminal o'tish sababi: erkin matn bo'lmasa — sabab KODI. Ikkalasi ham
+    # yo'q bo'lsa tushunarli 422; ilgari `audit.status_event` dagi `ValueError`
+    # o'zgarishlardan KEYIN ko'tarilib 500 berardi.
+    event_reason = (reason or "").strip() or reason_code
+    if new_status in TERMINAL and new_status is not CS.STARTED and not event_reason:
+        raise HTTPException(status_code=422, detail=t("request.close_reason_required"))
 
     if new_status is CS.STARTED:
         # Reja §9: STARTED uchun korxona, lavozim, boshlash sanasi, manba va
@@ -242,8 +257,10 @@ async def record_outcome(
         # "STARTED nomzodlikdan avtomatik") bu halqani DA'VO qilardi, lekin
         # chaqiruvchi kod yo'q edi.
         #
-        # `recorded_by` — xodim: hisobotda "o'zi bildirgan" bandlik bilan
-        # "markaz tasdiqlagan" joylashish shu bilan ajratiladi (reja §12).
+        # MANBA — kim tasdiqlagani (qaror JZ): `PLACEMENT` hisobotda "markaz
+        # tasdiqlagan" deb sanaladi, shuning uchun faqat xodimning O'Z qaydi
+        # (`STAFF`). Talaba yoki korxona aytgani ham snapshot bo'ladi (aks
+        # holda talaba `SEEKING` da qolardi), lekin TASDIQLANMAGAN — `SURVEY`.
         await survey_service.record(
             db,
             candidacy.student_id,
@@ -255,7 +272,9 @@ async def record_outcome(
                 # yuborilsa yangi so'rovnoma qatori paydo bo'lmaydi.
                 idempotency_key=f"placement:{candidacy.id}",
             ),
-            source=SurveySource.PLACEMENT,
+            source=(
+                SurveySource.PLACEMENT if outcome_source == "STAFF" else SurveySource.SURVEY
+            ),
             recorded_by=officer.id,
         )
 
@@ -269,7 +288,7 @@ async def record_outcome(
     candidacy.outcome_recorded_at = datetime.now(UTC)
 
     # Terminal holat sababsiz bo'lsa `status_event` `ValueError` beradi —
-    # jimgina o'tib ketmaydi.
+    # jimgina o'tib ketmaydi (yuqorida 422 bilan oldi olingan).
     audit.status_event(
         db,
         entity_type="application",
@@ -278,7 +297,7 @@ async def record_outcome(
         new_status=new_status.value,
         source=source,
         actor=officer,
-        reason=reason,
+        reason=event_reason,
         meta={
             "outcome_source": outcome_source,
             "skipped_stage": skipped,
@@ -316,6 +335,18 @@ async def record_outcome(
         )
         if stopped:
             logger.info("nomzodlik %s: %s kuzatuv vazifasi to'xtatildi", candidacy.id, stopped)
+
+        # Rejalashtirilgan suhbatlar ham BEKOR: aks holda talabaga eslatma
+        # ketib turardi va ish joyida "natijani yozing" kechikkan ishi bo'lib
+        # osilib qolardi. Talabaga alohida xabar yo'q — natija o'zi aytadi.
+        cancelled = (await db.execute(
+            update(Interview)
+            .where(Interview.application_id == candidacy.id, Interview.status == "SCHEDULED")
+            .values(status="CANCELLED")
+            .returning(Interview.id)
+        )).scalars().all()
+        if cancelled:
+            logger.info("nomzodlik %s: %s suhbat bekor qilindi", candidacy.id, len(cancelled))
 
     await db.flush()
     await db.refresh(candidacy, ["created_at", "updated_at"])

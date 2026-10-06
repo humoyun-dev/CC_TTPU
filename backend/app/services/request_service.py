@@ -494,7 +494,12 @@ async def submit(
     request.available_from = resolved["available_from"]
     request.note = resolved["note"]
     request.status = RequestStatus.SUBMITTED
-    request.submitted_at = datetime.now(UTC)
+    # BIRINCHI yuborilish vaqti saqlanadi: `NEEDS_INFO` dan qayta yuborish
+    # uni surmaydi. Hisobotlar arizani `submitted_at` bo'yicha davrga
+    # ajratadi va ko'rib chiqish/yopish vaqtini shundan o'lchaydi — surilsa
+    # ariza keyingi davrga ko'chib, vaqtlar qisqarib ko'rinardi. Navbat
+    # tartibi ham shu: uzoq kutgan ariza oldinda qoladi.
+    request.submitted_at = request.submitted_at or datetime.now(UTC)
     request.idempotency_key = f"{student.id}:{payload.type.value}"
 
     audit.status_event(
@@ -544,8 +549,12 @@ async def close(
         old_status=old, new_status=RequestStatus.CLOSED.value,
         source=source, actor=actor, reason=reason,
     )
+    # Ketma-ketlik bilan (`NEEDS_INFO`/`ELIGIBLE_POOL` dagi kabi): outbox
+    # `dedup_key` butun jadval bo'yicha UNIQUE, ya'ni doimiy kalit bilan
+    # yopish -> qayta ochish -> yopishdagi IKKINCHI xabar jimgina tushib qolardi.
+    seq = await _status_event_count(db, request.id)
     await _notify_student(
-        db, request, template_key="notify.request_closed", dedup_suffix="closed"
+        db, request, template_key="notify.request_closed", dedup_suffix=f"closed:{seq}"
     )
     await db.flush()
     return await _return_fresh(db, request)
@@ -595,6 +604,17 @@ async def _check_transition(
     # Ochiq arizaning o'zi takroriy yuborishni `submit` da to'xtatadi.
 
 
+async def validate_close(
+    db: AsyncSession, request: EmploymentRequest, reason: str | None
+) -> None:
+    """Yopishni TEKSHIRADI, yopmaydi — rahbar tasdig'i so'ralishidan oldin
+    (`approval_service.request_closure`): bajarib bo'lmaydigan amal rahbarga
+    yetib bormasin. Qaror paytida `staff_review` hammasini qayta tekshiradi."""
+    await _check_transition(db, request, RequestStatus.CLOSED)
+    if not (reason or "").strip():
+        raise HTTPException(status_code=422, detail=t("request.close_reason_required"))
+
+
 async def staff_review(
     db: AsyncSession,
     request: EmploymentRequest,
@@ -609,6 +629,15 @@ async def staff_review(
             request.staff_reply = payload.staff_reply
         if payload.internal_notes is not None:
             request.internal_notes = payload.internal_notes
+        if request.status is RequestStatus.CLOSED:
+            # Yopilgan arizani TAHRIRLASH — qayta yopish emas: `closed_at`
+            # (hisobotdagi yopilish vaqti) qayta yozilmaydi, CLOSED -> CLOSED
+            # hodisasi va ikkinchi xabar yo'q. Sabab ixtiyoriy: bo'sh bo'lsa
+            # eskisi qoladi (ilgari har tahrirda qayta yozish majbur edi).
+            if (payload.closure_reason or "").strip():
+                request.closure_reason = payload.closure_reason.strip()
+            await db.flush()
+            return await _return_fresh(db, request)
         return await close(
             db, request, reason=payload.closure_reason or "", actor=actor, source="web"
         )
@@ -718,10 +747,11 @@ async def staff_queue(
     status: RequestStatus | None = None,
     assigned_to: uuid.UUID | None = None,
     req_type: RequestType | None = None,
+    search: str | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> list[EmploymentRequest]:
-    """Xodim navbati — filtrlangan (reja §6).
+    """Xodim navbati — filtrlangan (reja §6). `search` — ism yoki talaba ID qismi.
 
     Qoralamalar CHIQMAYDI: ular hali yuborilmagan va talabaning shaxsiy ishi.
     """
@@ -738,6 +768,13 @@ async def staff_queue(
         q = q.where(EmploymentRequest.assigned_to == assigned_to)
     if req_type is not None:
         q = q.where(EmploymentRequest.type == req_type)
+    if search and search.strip():
+        term = search.strip()
+        q = q.join(Student, Student.id == EmploymentRequest.student_id).where(
+            func.concat(Student.first_name, " ", Student.last_name).icontains(term, autoescape=True)
+            | func.concat(Student.last_name, " ", Student.first_name).icontains(term, autoescape=True)
+            | Student.student_id_number.icontains(term, autoescape=True)
+        )
     # Eng eski yuborilgan birinchi — navbat, stack emas.
     q = q.order_by(EmploymentRequest.submitted_at.asc().nulls_last()).limit(limit).offset(offset)
     return list((await db.execute(q)).scalars())

@@ -37,7 +37,6 @@ from app.schemas.job import (
     JobCreate,
     JobUpdate,
     MyApplicationOut,
-    PipelineJob,
 )
 
 # Xodim ko'radigan nomzodlar: AI saralagan (`ai_shortlisted_at`) YOKI jarayonda
@@ -387,7 +386,71 @@ async def staff_list(
     if company_id is not None:
         q = q.where(Job.company_id == company_id)
     q = q.order_by(Job.created_at.desc()).limit(limit).offset(offset)
-    return list((await db.execute(q)).scalars())
+    jobs = list((await db.execute(q)).scalars())
+    # Bosqich sonlari — bitta guruhlangan so'rov, faqat shu sahifa vakansiyalari.
+    counts: dict = {}
+    if jobs:
+        rows = await db.execute(
+            select(Application.job_id, Application.candidacy_status, func.count())
+            .where(Application.job_id.in_([j.id for j in jobs]))
+            .group_by(Application.job_id, Application.candidacy_status)
+        )
+        for job_id, st, n in rows:
+            counts.setdefault(job_id, {})[st.value] = n
+    signals = await _signals(db, Application.job_id.in_([j.id for j in jobs])) if jobs else {}
+    for j in jobs:
+        j.stage_counts = counts.get(j.id, {})
+        j.feedback_new, j.interviews_overdue = signals.get(j.id, (0, 0))
+    return jobs
+
+
+# Xodimdan amal kutayotgan nomzodlik bosqichlari: rozilik berganni korxonaga
+# yuborish, suhbat bo'lganning natijasini yozish.
+ACTION_STAGES = (CandidacyStatus.CONSENTED, CandidacyStatus.INTERVIEW)
+
+
+async def _signals(db: AsyncSession, scope) -> dict:
+    """Vakansiya -> (ko'rilmagan korxona fikri, natijasi yozilmagan O'TGAN suhbat)."""
+    from app.models.application import EmployerFeedback, Interview
+
+    now = datetime.now(UTC)
+    out: dict = {}
+    feedback = await db.execute(
+        select(Application.job_id, func.count())
+        .join(EmployerFeedback, EmployerFeedback.application_id == Application.id)
+        .where(EmployerFeedback.handled_at.is_(None), scope)
+        .group_by(Application.job_id)
+    )
+    for job_id, n in feedback:
+        out[job_id] = (n, 0)
+    overdue = await db.execute(
+        select(Application.job_id, func.count())
+        .join(Interview, Interview.application_id == Application.id)
+        .where(Interview.status == "SCHEDULED", Interview.scheduled_at < now, scope)
+        .group_by(Application.job_id)
+    )
+    for job_id, n in overdue:
+        out[job_id] = (out.get(job_id, (0, 0))[0], n)
+    return out
+
+
+async def attention(db: AsyncSession, viewer: User) -> dict:
+    """Yon ustundagi "Vakansiyalar" soni — sahifa signal bilan belgilaydigan
+    ishning AYNAN yig'indisi (faol vakansiyalar, butun bo'lim).
+
+    Ilgari belgi xodimning O'Z korxona fikrlari + 7 kunlik suhbatlarini
+    sanardi, sahifa esa boshqa narsani belgilardi: "4" der, ish ko'rinmasdi.
+    """
+    active = visible_jobs(viewer).where(Job.status == JobStatus.ACTIVE).with_only_columns(Job.id)
+    scope = Application.job_id.in_(active)
+    stages = await db.scalar(
+        select(func.count()).select_from(Application)
+        .where(scope, Application.candidacy_status.in_(ACTION_STAGES))
+    )
+    signals = await _signals(db, scope)
+    feedback = sum(f for f, _ in signals.values())
+    overdue = sum(o for _, o in signals.values())
+    return {"jami": stages + feedback + overdue, "kechikkan": overdue}
 
 
 async def apply(db: AsyncSession, viewer: User, student: Student, job_id) -> Application:
@@ -547,42 +610,6 @@ async def list_candidates(
             )
         )
     return out
-
-
-async def pipeline(db: AsyncSession, *, limit: int = 50, offset: int = 0) -> list[PipelineJob]:
-    """Kanban — faol vakansiyalar bo'yicha ariza holatlari soni."""
-    jobs = list(
-        (
-            await db.execute(
-                select(Job)
-                .options(selectinload(Job.target_program))
-                .where(Job.status == JobStatus.ACTIVE)
-                .order_by(Job.created_at.desc())
-                .limit(limit)
-                .offset(offset)
-            )
-        ).scalars()
-    )
-    counts_rows = (
-        await db.execute(
-            select(Application.job_id, Application.candidacy_status, func.count())
-            .group_by(Application.job_id, Application.candidacy_status)
-        )
-    ).all()
-    by_job: dict = {}
-    for job_id, status, n in counts_rows:
-        by_job.setdefault(job_id, {})[status.value] = n
-    return [
-        PipelineJob(
-            job_id=j.id,
-            title=j.title,
-            company_name=j.company_name,
-            status=j.status,
-            counts=by_job.get(j.id, {}),
-            total=sum(by_job.get(j.id, {}).values()),
-        )
-        for j in jobs
-    ]
 
 
 async def list_my_applications(db: AsyncSession, student: Student) -> list[MyApplicationOut]:

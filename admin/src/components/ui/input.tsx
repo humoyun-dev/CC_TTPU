@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps } from "react";
 import * as LabelPrimitive from "@radix-ui/react-label";
 import { cn } from "@/lib/utils";
 
@@ -41,11 +41,36 @@ export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
  */
 export function Label({
   className,
+  htmlFor,
   ...props
 }: ComponentProps<typeof LabelPrimitive.Root>) {
+  // `htmlFor` berilmagan bo'lsa yorliq KEYINGI maydonga o'zi bog'lanadi.
+  //
+  // Sahifalarda yorliq maydonning aka-ukasi (`<Label/><Input/>`), o'rab
+  // olmaydi — Radix bu holatda bog'lamaydi: ekran o'quvchi maydon nomini
+  // aytmasdi, yorliqni bosish maydonni fokuslamasdi (a11y, 48 joyda). Har
+  // joyga id qo'yish o'rniga — bitta joyda: keyingi aka-uka (yoki uning
+  // ichidagi birinchi) `input/select/textarea/combobox`.
+  const ref = useRef<HTMLLabelElement>(null);
+  const auto = useId();
+  const [forId, setForId] = useState(htmlFor);
+  useEffect(() => {
+    if (htmlFor) {
+      setForId(htmlFor);
+      return;
+    }
+    const sel = "input:not([type=hidden]),select,textarea,button[role=combobox]";
+    const next = ref.current?.nextElementSibling;
+    const control = next?.matches(sel) ? next : next?.querySelector(sel);
+    if (!control) return;
+    if (!control.id) control.id = `lbl${auto.replace(/:/g, "")}`;
+    setForId(control.id);
+  }, [htmlFor, auto]);
   return (
     <LabelPrimitive.Root
+      ref={ref}
       data-slot="label"
+      htmlFor={forId}
       className={cn(
         "mb-1.5 flex select-none items-center gap-2 text-xs font-medium text-muted-foreground leading-none group-data-[disabled=true]:pointer-events-none group-data-[disabled=true]:opacity-50 peer-disabled:cursor-not-allowed peer-disabled:opacity-50",
         className,

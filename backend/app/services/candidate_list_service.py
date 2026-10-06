@@ -375,6 +375,20 @@ async def request_consent(
     return {"invited": invited, "skipped": skipped}
 
 
+def check_shareable(clist: CandidateList) -> list[CandidateListMember]:
+    """Taqdim etish mumkinmi (yopilmagan, bo'sh emas) — faol a'zolarni qaytaradi.
+
+    `share` va rahbar tasdig'i so'rovi (`approval_service.request_share`)
+    BITTA tekshiruvni ishlatadi: bajarib bo'lmaydigan so'rov rahbarga ketmasin.
+    """
+    if clist.status is ListStatus.CLOSED:
+        raise HTTPException(status_code=409, detail="Yopilgan ro'yxat")
+    members = active_members(clist)
+    if not members:
+        raise HTTPException(status_code=409, detail="Ro'yxat bo'sh")
+    return members
+
+
 async def share(
     db: AsyncSession, officer: User, clist: CandidateList, *, ip: str | None = None
 ) -> dict:
@@ -388,11 +402,7 @@ async def share(
     rozilik berib, keyin bekor qilgan bo'lishi mumkin va nomzodlik `CONSENTED`
     da qolib ketardi.
     """
-    if clist.status is ListStatus.CLOSED:
-        raise HTTPException(status_code=409, detail="Yopilgan ro'yxat")
-    members = active_members(clist)
-    if not members:
-        raise HTTPException(status_code=409, detail="Ro'yxat bo'sh")
+    members = check_shareable(clist)
 
     student_ids = [m.student_id for m in members]
     consents = await consent_service.active_for_many(
@@ -401,6 +411,9 @@ async def share(
 
     shared = 0
     blocked: list[str] = []
+    # Bitta "hozir" butun amal uchun: ro'yxat va shu chaqiruvda ulashilgan
+    # nomzodliklar bir xil vaqtni oladi.
+    now = datetime.now(UTC)
     for member in members:
         consent = consents.get(member.student_id)
         if consent is None:
@@ -425,7 +438,11 @@ async def share(
             # kuzatuvi aynan shundan boshlanadi. Ya'ni "taqdim etilgan
             # nomzodlar" hisoboti YANGI qatorlarni umuman ko'rmasdi —
             # faqat migratsiyadan kelgan eskilarini.
-            candidacy.shared_at = clist.shared_at or datetime.now(UTC)
+            #
+            # Vaqt — SHU chaqiruvniki, ro'yxatniki EMAS: qayta ulashishda
+            # qo'shilgan a'zo birinchi ulashish vaqtini olardi (u payt hali
+            # rozilik ham bermagan edi) va boshqa voronka kogortasiga tushardi.
+            candidacy.shared_at = now
             audit.status_event(
                 db, entity_type="application", entity_id=candidacy.id,
                 old_status=old, new_status=CandidacyStatus.SHARED.value,
@@ -456,14 +473,17 @@ async def share(
                    "tekshirildi) — avval rozilik so'rang",
         )
 
-    old_status = clist.status.value
+    # Ro'yxat BIRINCHI marta ulashilgan payt saqlanadi; qayta ulashish holat
+    # o'zgarishi emas — SHARED -> SHARED hodisasi yozilmaydi (amal
+    # `list.share` auditida baribir qoladi).
+    if clist.status is not ListStatus.SHARED:
+        audit.status_event(
+            db, entity_type="candidate_list", entity_id=clist.id,
+            old_status=clist.status.value, new_status=ListStatus.SHARED.value,
+            source="web", actor=officer, meta={"shared": shared, "blocked": len(blocked)},
+        )
     clist.status = ListStatus.SHARED
-    clist.shared_at = datetime.now(UTC)
-    audit.status_event(
-        db, entity_type="candidate_list", entity_id=clist.id,
-        old_status=old_status, new_status=ListStatus.SHARED.value,
-        source="web", actor=officer, meta={"shared": shared, "blocked": len(blocked)},
-    )
+    clist.shared_at = clist.shared_at or now
     await db.flush()
     audit.record(
         db, action="list.share", actor=officer, target_type="candidate_list",

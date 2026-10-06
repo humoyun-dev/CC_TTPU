@@ -44,7 +44,6 @@ from app.core.permissions import perms_for
 from app.core.security import (
     ActingUser,
     CurrentUser,
-    create_access_token,
     hash_password,
     identity_confirmed,
     require_bot_service,
@@ -79,7 +78,10 @@ from app.schemas.auth import (
     TokenOut,
     VerifyEmailIn,
 )
-from app.services import catalog_service, student_service
+# Token beradigan HAR yo'l `mfa_service.issue` dan o'tadi — xodim uchun 2FA
+# darvozasi (0025). `create_access_token` bu faylda to'g'ridan-to'g'ri
+# chaqirilmasin: chaqirilsa, o'sha yo'l 2FA ni chetlab o'tadi.
+from app.services import catalog_service, mfa_service, student_service
 
 router = APIRouter()
 logger = logging.getLogger("ttpu.auth")
@@ -255,13 +257,7 @@ async def verify_email(payload: VerifyEmailIn, db: DB, ip: ClientIP) -> TokenOut
         target_id=user.id, ip=ip,
     )
     has_profile = await _has_student_profile(db, user)
-    return TokenOut(
-        access_token=create_access_token(
-            str(user.id), user.role.value, token_version=user.token_version
-        ),
-        role=user.role,
-        is_new_user=not has_profile,
-    )
+    return await mfa_service.issue(user, is_new_user=not has_profile)
 
 
 # ── Kirish ──────────────────────────────────────────────────────────────────
@@ -312,12 +308,8 @@ async def login(payload: LoginIn, db: DB, ip: ClientIP) -> TokenOut:
         meta={"channel": "password", "kind": kind[0] if kind else "unknown"}, ip=ip,
     )
     has_profile = await _has_student_profile(db, user)
-    return TokenOut(
-        access_token=create_access_token(
-            str(user.id), user.role.value, token_version=user.token_version
-        ),
-        role=user.role,
-        is_new_user=user.role == UserRole.STUDENT and not has_profile,
+    return await mfa_service.issue(
+        user, is_new_user=user.role == UserRole.STUDENT and not has_profile
     )
 
 
@@ -413,13 +405,7 @@ async def bot_register(payload: BotRegisterIn, db: DB, ip: ClientIP) -> TokenOut
         raise HTTPException(status_code=403, detail=t("user.inactive", user.language))
 
     has_profile = await _has_student_profile(db, user)
-    return TokenOut(
-        access_token=create_access_token(
-            str(user.id), user.role.value, token_version=user.token_version
-        ),
-        role=user.role,
-        is_new_user=not has_profile,
-    )
+    return await mfa_service.issue(user, is_new_user=not has_profile)
 
 
 # ── Web'da ro'yxatdan o'tish: forma -> bot tasdig'i -> parol (0017) ─────────
@@ -630,12 +616,8 @@ async def telegram_login_status(
     if user is None or not user.is_active or not identity_confirmed(user):
         return {"status": "expired"}
     has_profile = await _has_student_profile(db, user)
-    return TokenOut(
-        access_token=create_access_token(
-            str(user.id), user.role.value, token_version=user.token_version
-        ),
-        role=user.role,
-        is_new_user=user.role == UserRole.STUDENT and not has_profile,
+    return await mfa_service.issue(
+        user, is_new_user=user.role == UserRole.STUDENT and not has_profile
     )
 
 
@@ -826,12 +808,8 @@ async def set_password(payload: PasswordSetIn, db: DB, ip: ClientIP) -> TokenOut
     )
     await db.flush()
     has_profile = await _has_student_profile(db, user)
-    return TokenOut(
-        access_token=create_access_token(
-            str(user.id), user.role.value, token_version=user.token_version
-        ),
-        role=user.role,
-        is_new_user=user.role == UserRole.STUDENT and not has_profile,
+    return await mfa_service.issue(
+        user, is_new_user=user.role == UserRole.STUDENT and not has_profile
     )
 
 
@@ -860,11 +838,7 @@ async def telegram_login(payload: TelegramInitLogin, db: DB) -> TokenOut:
         raise HTTPException(
             status_code=403, detail=t("auth.identity_unconfirmed", user.language)
         )
-    return TokenOut(
-        access_token=create_access_token(
-            str(user.id), user.role.value, token_version=user.token_version
-        ), role=user.role
-    )
+    return await mfa_service.issue(user)
 
 
 @router.post("/telegram/link", response_model=TelegramLinkOut)
@@ -1037,4 +1011,6 @@ async def _me_out(user: User, db: AsyncSession) -> MeOut:
         # Bot orqali o'tgan hisobda parol yo'q (qaror D) — UI shuni ko'rsatadi.
         has_password=user.password_hash is not None,
         permissions=perms_for(user.role),
+        totp_enabled=mfa_service.enabled(user),
+        full_name=user.full_name,
     )
