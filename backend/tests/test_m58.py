@@ -213,3 +213,84 @@ def test_memory_block_lists_only_filled_fields() -> None:
     block = memory_block({"goals": ["Backend"], "interests": [], "next_steps": ["CV yuklash"]})
     assert "OLDINGI SUHBATLAR XULOSASI" in block and "Backend" in block and "CV yuklash" in block
     assert "Qiziqishlari" not in block
+
+
+# ── 3. Profil konteksti ───────────────────────────────────────────────────
+
+def _m16():
+    from tests import test_m16
+
+    return test_m16
+
+
+async def _enrich(student_id) -> None:
+    """m16 dunyosi talabasiga til, CV, ariza va telefon qo'shadi."""
+    from app.models.document import StudentDocument
+    from app.models.enums import CEFRLevel, DocStatus, DocType, RequestStatus, RequestType
+    from app.models.placement import EmploymentRequest
+    from app.models.student import StudentLanguage
+
+    async with AsyncSessionLocal() as db:
+        st = await db.get(Student, student_id)
+        st.phone_number = "+998901234567"
+        db.add(StudentLanguage(student_id=student_id, language_code="en", level=CEFRLevel.B2))
+        db.add(StudentDocument(
+            student_id=student_id, doc_type=DocType.RESUME_CV, status=DocStatus.AI_VERIFIED,
+            file_path="student-documents/m58/cv.pdf", file_hash="0" * 64, content_type="application/pdf",
+            ai_confidence_score=82, ai_extracted_data={
+                "skills": ["Python", "SQL"], "summary": "Backend loyihalar, tel 998901234567",
+                "emails": ["x@y.uz"],
+            },
+        ))
+        db.add(EmploymentRequest(student_id=student_id, type=RequestType.INTERNSHIP,
+                                 status=RequestStatus.SUBMITTED))
+        await db.commit()
+
+
+async def _unenrich(student_id) -> None:
+    """`_enrich` qatorlari — `employment_requests` talabaga RESTRICT bilan bog'langan,
+    ular o'chirilmasa m16 tozalovchisi talabani o'chira olmaydi."""
+    async with AsyncSessionLocal() as db:
+        for q in ("DELETE FROM employment_requests WHERE student_id = :s",
+                  "DELETE FROM student_languages WHERE student_id = :s AND language_code = 'en'",
+                  "DELETE FROM student_documents WHERE student_id = :s"
+                  " AND file_path = 'student-documents/m58/cv.pdf'"):
+            await db.execute(text(q), {"s": student_id})
+        await db.commit()
+
+
+async def test_profile_is_useful_and_anonymous() -> None:
+    import json
+
+    from app.services import memory_service
+
+    tag = uuid.uuid4().hex[:8]
+    w = None
+    try:
+        w = await _m16()._world(tag)
+        await _enrich(w.student_id)
+        async with AsyncSessionLocal() as db:
+            st = await student_service.get_by_user(
+                db, (await db.get(Student, w.student_id)).user_id)
+            profile = await memory_service.build_profile(db, st)
+        blob = json.dumps(profile, ensure_ascii=False)
+        # Foydali
+        assert "Python" in blob and {"code": "en", "level": "B2"} in profile["languages"]
+        assert profile["cv"]["ats_score"] == 82.0 and "SQL" in profile["cv"]["skills"]
+        assert profile["open_requests"] == [{"type": "INTERNSHIP", "status": "SUBMITTED"}]
+        assert profile["candidacies"] == [{"title": f"M16 muhandis {tag}", "stage": "SHARED"}]
+        # Anonim
+        for leak in ("Sevinch", "Aliyeva", f"M16{tag}", f"M16 Korxona {tag}", "901234567",
+                     "x@y.uz", str(w.student_id)):
+            assert leak not in blob, f"{leak} AI kontekstiga tushdi"
+    finally:
+        if w is not None:
+            await _unenrich(w.student_id)
+        await _m16()._purge(tag)
+
+
+def test_profile_block_is_labelled_data() -> None:
+    from app.ai_pipeline.prompts.assistant import profile_block
+
+    block = profile_block({"program": "Kompyuter injiniringi", "verified_skills": ["Python"]})
+    assert "TALABA HAQIDA" in block and "Python" in block and "nisbat bermang" in block

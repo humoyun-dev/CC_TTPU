@@ -13,16 +13,28 @@ import logging
 import uuid
 from datetime import UTC, datetime
 
+from sqlalchemy import select
 from sqlalchemy import update as sql_update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai_pipeline.factory import get_ai_provider
-from app.ai_pipeline.pii_masker import scrub_text
+from app.ai_pipeline.pii_masker import (
+    build_anon_token,
+    mask_job_context,
+    mask_student_profile,
+    scrub_text,
+)
 from app.ai_pipeline.prompts.assistant import MEMORY_SYSTEM, memory_update_prompt
 from app.ai_pipeline.schemas import ChatMessage
 from app.core.database import AsyncSessionLocal, run_after_commit
+from app.models.application import Application
+from app.models.document import StudentDocument
+from app.models.enums import CandidacyStatus, DocType, RequestStatus
+from app.models.job import Job
 from app.models.memory import StudentMemory
+from app.models.placement import EmploymentRequest, EmploymentSurvey
+from app.models.student import Student, StudentLanguage
 
 logger = logging.getLogger("ttpu.memory")
 
@@ -131,3 +143,74 @@ async def update(student_id: uuid.UUID, turns: list[dict]) -> str:
         row.summary, row.summarized_at = new, datetime.now(UTC)
         await db.commit()
     return "ok"
+
+
+# ── Profil konteksti (AI'siz, anonim) ───────────────────────────────────
+
+_CLOSED_CANDIDACY = (
+    CandidacyStatus.DECLINED, CandidacyStatus.REJECTED,
+    CandidacyStatus.WITHDRAWN, CandidacyStatus.CANCELLED,
+)
+
+
+async def build_profile(db: AsyncSession, student: Student) -> dict:
+    """Ism, telefon, talaba ID, korxona nomi YO'Q — `mask_student_profile` + qo'shimchalar."""
+    profile = mask_student_profile(
+        {
+            "program": student.program.name_uz if student.program else None,
+            "current_gpa": student.current_gpa,
+            "graduation_year": student.graduation_year,
+            "bio": student.bio,
+            "skills": [s.skill_name for s in student.skills if s.is_verified],
+            "claimed_skills": [s.skill_name for s in student.skills if not s.is_verified],
+            "projects": [{"title": p.title, "skills": list(p.skills)} for p in student.projects],
+        },
+        anon_token=build_anon_token(student.id),
+    )
+    sid = student.id
+    langs = (await db.execute(
+        select(StudentLanguage.language_code, StudentLanguage.level)
+        .where(StudentLanguage.student_id == sid))).all()
+    survey = (await db.execute(
+        select(EmploymentSurvey.status).where(EmploymentSurvey.student_id == sid)
+        .order_by(EmploymentSurvey.created_at.desc()).limit(1))).scalar_one_or_none()
+    cv = (await db.execute(
+        select(StudentDocument).where(StudentDocument.student_id == sid,
+                                      StudentDocument.doc_type == DocType.RESUME_CV)
+        .order_by(StudentDocument.created_at.desc()).limit(1))).scalar_one_or_none()
+    reqs = (await db.execute(
+        select(EmploymentRequest.type, EmploymentRequest.status)
+        .where(EmploymentRequest.student_id == sid,
+               EmploymentRequest.status.not_in([RequestStatus.DRAFT, RequestStatus.CLOSED])))).all()
+    apps = (await db.execute(
+        select(Job.title, Job.company_name, Application.candidacy_status)
+        .join(Job, Job.id == Application.job_id)
+        .where(Application.student_id == sid,
+               Application.candidacy_status.not_in(_CLOSED_CANDIDACY)))).all()
+    data = (cv.ai_extracted_data or {}) if cv else {}
+    profile.update({
+        "course": student.course_year,
+        "employment_status": survey.value if survey else None,
+        "languages": [{"code": code, "level": level.value} for code, level in langs],
+        # Faqat ko'nikma va tozalangan xulosa — `emails`/`phones`/`full_name` ATAYLAB yo'q.
+        "cv": None if not data or "error" in data else {
+            "ats_score": float(cv.ai_confidence_score) if cv.ai_confidence_score is not None else None,
+            "skills": [str(s) for s in (data.get("skills") or [])][:20],
+            "summary": scrub_text(str(data.get("summary") or ""))[:600],
+        },
+        "open_requests": [{"type": t.value, "status": s.value} for t, s in reqs],
+        "candidacies": [
+            {"title": mask_job_context({"title": title, "company": company})["title"],
+             "stage": stage.value}
+            for title, company, stage in apps
+        ],
+    })
+    return profile
+
+
+async def staff_view(db: AsyncSession, student_id: uuid.UUID) -> dict | None:
+    """Koordinator ko'rinishi (talaba profili) — xulosa bo'lmasa None."""
+    row = await db.get(StudentMemory, student_id)
+    if not has_summary(row):
+        return None
+    return {"summary": clean_summary(row.summary), "summarized_at": row.summarized_at}
