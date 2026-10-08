@@ -31,6 +31,7 @@ from app.core.config import settings
 from app.models.enums import OutboxStatus
 from app.models.event import NotificationOutbox
 from app.models.job import Job
+from app.models.knowledge import KnowledgeChunk
 from app.models.placement import FollowUpTask
 from app.models.student import Student
 
@@ -60,7 +61,7 @@ async def embedding_health(db: AsyncSession) -> dict:
     now = datetime.now(UTC)
     out = {}
     stuck = 0
-    for name, model in (("students", Student), ("jobs", Job)):
+    for name, model in (("students", Student), ("jobs", Job), ("knowledge", KnowledgeChunk)):
         pending = (
             await db.execute(
                 select(func.count())

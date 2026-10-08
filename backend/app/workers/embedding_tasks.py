@@ -32,8 +32,9 @@ from sqlalchemy.orm import selectinload
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.models.job import Job
+from app.models.knowledge import KnowledgeChunk
 from app.models.student import Student
-from app.services import job_service, student_service
+from app.services import job_service, knowledge_service, student_service
 from app.workers.celery_app import celery_app, run_async
 
 logger = logging.getLogger("ttpu.embedding.worker")
@@ -139,6 +140,13 @@ async def _tick_once() -> dict:
     # YAGONA deadline: ikkala bosqich uni bo'lishadi, aks holda umumiy
     # vaqt Celery chegarasidan oshib task o'ldirilardi.
     deadline = monotonic() + _TIME_BUDGET_SECONDS
+    # Bilim bazasi (qaror LE): matn AI'siz tayyorlanadi. Xatosi vektor
+    # navbatini TO'XTATMASIN — talaba/vakansiya vektorlari undan muhimroq.
+    for step in (knowledge_service.sync_guide, knowledge_service.index_pending):
+        try:
+            await step()
+        except Exception:  # noqa: BLE001
+            logger.exception("bilim bazasi: %s yiqildi", step.__name__)
     await _drain(
         Student,
         student_service.embedding_text,
@@ -153,6 +161,10 @@ async def _tick_once() -> dict:
     await _drain(
         Job, job_service.embedding_text, job_service.build_embedding,
         "job_embedding", done, deadline,
+    )
+    await _drain(
+        KnowledgeChunk, knowledge_service.embedding_text, knowledge_service.build_embedding,
+        "embedding", done, deadline,
     )
     if any(done.values()):
         logger.info(
