@@ -294,3 +294,84 @@ def test_profile_block_is_labelled_data() -> None:
 
     block = profile_block({"program": "Kompyuter injiniringi", "verified_skills": ["Python"]})
     assert "TALABA HAQIDA" in block and "Python" in block and "nisbat bermang" in block
+
+
+# ── 4. Chat ───────────────────────────────────────────────────────────────
+
+def _turns(n: int):
+    from app.schemas.assistant import ChatTurn
+
+    return [ChatTurn(role="user" if i % 2 == 0 else "assistant", content=f"xabar {i}")
+            for i in range(n)]
+
+
+async def test_chat_knows_the_student_and_window_shrinks_with_memory(monkeypatch) -> None:
+    from app.services import assistant_service, memory_service
+
+    rec = _Chat("javob")
+    monkeypatch.setattr(assistant_service, "get_ai_provider", lambda: rec)
+    monkeypatch.setattr(memory_service, "enqueue_update", lambda sid, turns: None)
+    tag = uuid.uuid4().hex[:8]
+    try:
+        w = await _m16()._world(tag)
+        async with AsyncSessionLocal() as db:
+            user = await db.get(User, (await db.get(Student, w.student_id)).user_id)
+            await assistant_service.chat(user, _turns(21), "career", db=db)
+            await db.commit()
+        first = rec.calls[-1]
+        assert len(first["messages"]) == 16, "xulosasiz oyna 16 bo'lishi kerak"
+        assert "TALABA HAQIDA" in first["system"] and "Python" in first["system"]
+        assert "OLDINGI SUHBATLAR XULOSASI" not in first["system"]
+        for leak in ("Sevinch", "Aliyeva", f"M16{tag}", f"M16 Korxona {tag}"):
+            assert leak not in first["system"], f"{leak} promptga tushdi"
+
+        async with AsyncSessionLocal() as db:
+            m = await db.get(StudentMemory, w.student_id)
+            m.summary = {"goals": ["Backend dasturchi bo'lish"]}
+            m.summarized_at = datetime.now(UTC)
+            await db.commit()
+        async with AsyncSessionLocal() as db:
+            await assistant_service.chat(user, _turns(21), "career", db=db)
+            await db.commit()
+        second = rec.calls[-1]
+        assert len(second["messages"]) == memory_service.MEMORY_WINDOW
+        assert "OLDINGI SUHBATLAR XULOSASI" in second["system"]
+        assert "Backend dasturchi bo'lish" in second["system"]
+    finally:
+        await _m16()._purge(tag)
+
+
+async def test_only_career_turns_of_students_are_counted(monkeypatch) -> None:
+    from app.models.enums import UserRole
+    from app.services import assistant_service, memory_service
+
+    queued: list = []
+    monkeypatch.setattr(memory_service, "enqueue_update", lambda sid, turns: queued.append(turns))
+    monkeypatch.setattr(assistant_service, "get_ai_provider", lambda: _Chat("javob"))
+    tag = uuid.uuid4().hex[:8]
+    try:
+        sid, uid = await _student(tag)
+        async with AsyncSessionLocal() as db:
+            user = await db.get(User, uid)
+            staff = User(corporate_email=f"m58.{tag}.staff@turin.uz", email_verified=True,
+                         role=UserRole.PLACEMENT_OFFICER)
+            db.add(staff)
+            await db.commit()
+        for _ in range(3):   # sinov suhbati hisoblanmaydi
+            async with AsyncSessionLocal() as db:
+                await assistant_service.chat(user, _turns(1), "interview", db=db)
+                await db.commit()
+        async with AsyncSessionLocal() as db:   # talaba profili yo'q — xato ham, hisob ham yo'q
+            reply, _ = await assistant_service.chat(staff, _turns(1), "career", db=db)
+            await db.commit()
+        assert reply == "javob"
+        async with AsyncSessionLocal() as db:
+            assert await db.get(StudentMemory, sid) is None
+        for _ in range(3):
+            async with AsyncSessionLocal() as db:
+                await assistant_service.chat(user, _turns(1), "career", db=db)
+                await db.commit()
+        assert len(queued) == 1
+        assert queued[0][-1] == {"role": "assistant", "content": "javob"}   # javob ham xulosaga
+    finally:
+        await _purge(tag)

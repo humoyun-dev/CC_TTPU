@@ -17,6 +17,8 @@ from app.ai_pipeline.prompts.assistant import (
     INTERVIEW_SYSTEM,
     interview_system,
     knowledge_block,
+    memory_block,
+    profile_block,
     skill_gap_prompt,
 )
 from app.ai_pipeline.schemas import ChatMessage
@@ -24,7 +26,7 @@ from app.core.config import settings
 from app.core.i18n import t
 from app.models.user import User
 from app.schemas.assistant import ChatTurn, SkillGapOut
-from app.services import job_service, knowledge_search, student_service
+from app.services import job_service, knowledge_search, memory_service, student_service
 
 logger = logging.getLogger("ttpu.assistant")
 
@@ -49,8 +51,16 @@ async def chat(
     user: User, turns: list[ChatTurn], mode: str, *, db: AsyncSession | None = None,
     job_id=None,
 ) -> tuple[str, list[knowledge_search.Hit]]:
-    # Server tomonда kontekst oynasi cheklovi (mijozga ishonilmaydi)
-    window = settings.CHAT_HISTORY_LIMIT * 2
+    # Talaba xotirasi (qaror LF): faqat career rejimi va talaba profili bo'lsa.
+    student = memory = None
+    if mode == "career" and db is not None:
+        student = await student_service.get_by_user(db, user.id, required=False)
+        if student is not None:
+            memory = await memory_service.get(db, student.id)
+    # Server tomonда kontekst oynasi cheklovi (mijozga ishonilmaydi). Xulosa bor
+    # bo'lsa oyna qisqa — eskisini xulosa qamraydi.
+    window = (memory_service.MEMORY_WINDOW if memory_service.has_summary(memory)
+              else settings.CHAT_HISTORY_LIMIT * 2)
     msgs = [ChatMessage(role=x.role, content=x.content) for x in turns[-window:]]
     system = _SYSTEM[mode]
     if mode == "interview" and job_id is not None and db is not None:
@@ -69,10 +79,16 @@ async def chat(
         )
     hits: list[knowledge_search.Hit] = []
     if mode == "career" and db is not None:
+        if student is not None:
+            system = system + profile_block(await memory_service.build_profile(db, student))
+            system = system + memory_block(memory.summary if memory else {})
         # Bilim bazasi (qaror LE): tartib savollariga faqat manbadan.
         hits = await knowledge_search.search(db, knowledge_search.search_query(msgs), staff=False)
         system = system + knowledge_block(hits)
     reply = await _chat(msgs, system, user.language.value, _TEMPERATURE[mode])
+    if student is not None:
+        await memory_service.note_turn(
+            db, student.id, [*msgs, ChatMessage(role="assistant", content=reply)])
     return reply, knowledge_search.cited(reply, hits)
 
 
