@@ -545,7 +545,7 @@ async def test_identity_fix_keeps_verified_or_verifies() -> None:
             st = await db.get(Student, w.student_id)
             st.registry_matched_at, st.registry_verified_by = None, None
             db.add(StudentRegistryEntry(
-                student_id_number=new_id, full_name="ALIYEVA SEVINCHOY", source_sheet="t",
+                student_id_number=new_id.upper(), full_name="ALIYEVA SEVINCHOY", source_sheet="t",   # import `normalize_id` qiladi
                 source_file=f"m59-{tag}", import_batch=uuid.uuid4(), is_active=True,
             ))
             await db.commit()
