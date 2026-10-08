@@ -775,8 +775,14 @@ export type StaffStudentProfile = {
     review_notes: string | null;
   }[];
   applications: { id: string; job_id: string; job_title: string; company_name: string; candidacy_status: string; match_score: number | null; created_at: string }[];
-  skills: { name: string; verified: boolean; source: string | null }[];
-  languages: { code: string; level: string; verified: boolean }[];
+  skills: { id: string; name: string; verified: boolean; source: string | null }[];
+  languages: { id: string; code: string; level: string; verified: boolean }[];
+  projects: { id: string; title: string; description: string | null; url: string | null; skills: string[] }[];
+  updated_at: string;
+  bio: string | null;
+  work_mode: string | null;
+  available_from: string | null;
+  portfolio_url: string | null;
   /** Yordamchi xulosasi (qaror LF) — faqat xodimga. */
   assistant_memory: { summary: Record<string, string[]>; summarized_at: string | null } | null;
 };
