@@ -140,7 +140,6 @@ def test_extract_docx_pdf_and_text() -> None:
 
 
 def test_extract_reports_reasons() -> None:
-    from app.services import knowledge_text
     from app.services.knowledge_text import ExtractError, extract_text
 
     # Skan qilingan PDF — matn yo'q: xato emas, bo'sh satr (chaqiruvchi "empty" deydi).
