@@ -8,7 +8,7 @@ type P = Promise<StaffStudentProfile>;
 
 export const studentEditApi = {
   patch: (id: string, fields: Record<string, unknown>, expected: string): P =>
-    req(base(id), send("PATCH", { ...fields, expected_updated_at: expected })),
+    req(base(id), send("PATCH", { ...fields, expected_version: expected })),
   addSkill: (id: string, name: string, verified: boolean): P =>
     req(`${base(id)}/skills`, send("POST", { name, verified })),
   setSkill: (id: string, skillId: string, verified: boolean): P =>

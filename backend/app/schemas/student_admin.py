@@ -47,6 +47,7 @@ class StaffStudentProfile(BaseModel):
     created_at: datetime
     # Tahrirlash (qaror LG): `updated_at` — boshqa xodim o'zgartirganini aniqlash uchun.
     updated_at: datetime
+    version: str                        # eskirganlik tekshiruvi uchun (`expected_version`)
     bio: str | None = None
     work_mode: str | None = None
     available_from: date | None = None

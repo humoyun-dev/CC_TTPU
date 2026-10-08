@@ -7,6 +7,8 @@ o'nlab xabar olardi.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -20,6 +22,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core import audit
 from app.core.i18n import t
+from app.core.identifiers import classify_identifier
 from app.models.catalog import CatalogItem
 
 from app.models.enums import CatalogItemType, NotificationChannel, OutboxStatus, SkillSource, SurveySource
@@ -94,6 +97,22 @@ def jsonable(v):
     return v
 
 
+# Eskirganlik tekshiruvi `updated_at` bilan EMAS: `students` dagi trigger uni HAR
+# UPDATE da suradi, jumladan worker vektor belgisini tozalaganda — har tahrirdan
+# bir daqiqa o'tib xodim soxta 412 olardi va kiritgani yo'qolardi (review).
+VERSIONED = (
+    "first_name", "last_name", "student_id_number", "birth_date", "gender", "phone_number",
+    "program_id", "region_id", "cohort_year", "graduation_year", "current_gpa", "language_level",
+    "bio", "work_mode", "available_from", "portfolio_url", "share_with_employers",
+)
+
+
+def version(st: Student) -> str:
+    """Tahrirlanadigan maydonlar (va pochta) barmoq izi — `student.user` yuklangan bo'lsin."""
+    data = [jsonable(getattr(st, f)) for f in VERSIONED] + [st.user.corporate_email]
+    return hashlib.sha256(json.dumps(data, default=str).encode()).hexdigest()[:16]
+
+
 def _err(status: int, key: str, lang: str) -> HTTPException:
     return HTTPException(status_code=status, detail=t(key, lang))
 
@@ -145,21 +164,25 @@ async def edit_fields(db: AsyncSession, student_id: uuid.UUID, payload: StaffStu
                       actor: User) -> Student:
     lang = actor.language.value
     data = payload.model_dump(exclude_unset=True)
-    expected = data.pop("expected_updated_at", None)
+    expected = data.pop("expected_version", None)
     for k, v in list(data.items()):
         if type(v) is str:   # str-enum (Gender, WorkMode) emas — ular enum bo'lib qolsin
             data[k] = v.strip() or None
     if any(k in REQUIRED and data[k] is None for k in data):
         raise _err(422, "staff.field_required", lang)
     st = await load(db, student_id, lang)
-    if expected is not None and st.updated_at != expected:
+    if expected is not None and version(st) != expected:
         raise _err(412, "staff.student_stale", lang)
     user = st.user
     changes: dict[str, list] = {}
 
-    def note(field: str, old, new) -> None:
-        if jsonable(old) != jsonable(new):
-            changes[field] = [jsonable(old), jsonable(new)]
+    def note(field: str, old, new) -> bool:
+        # O'zgarmagan qiymat YOZILMAYDI: `setattr` (Decimal 3.60 <- 3.6) ham qatorni
+        # yangilab `updated_at` ni surardi — boshqa xodimga soxta 412 (review).
+        if jsonable(old) == jsonable(new):
+            return False
+        changes[field] = [jsonable(old), jsonable(new)]
+        return True
 
     if "student_id_number" in data:
         new = data.pop("student_id_number")
@@ -180,22 +203,27 @@ async def edit_fields(db: AsyncSession, student_id: uuid.UUID, payload: StaffStu
         st.student_id_number = new
     if "email" in data:
         new = (data.pop("email") or "").lower() or None
+        kind = classify_identifier(new) if new else None
+        if new and (kind is None or kind[0] != "email"):
+            raise _err(422, "auth.email_domain_invalid", lang)
         if new and (await db.execute(select(User.id).where(
                 func.lower(User.corporate_email) == new, User.id != user.id))).first():
             raise _err(409, "staff.email_taken", lang)
-        if new != user.corporate_email:
-            note("email", user.corporate_email, new)
-            user.corporate_email, user.email_verified = new, False
+        if note("email", user.corporate_email, new):
+            # Xodim qo'ygan pochta — KAFOLATLANGAN (xodim hisoblari kabi, `staff_service`).
+            # `False` bo'lsa eski parolli hisob `/auth/register` orqali "qayta da'vo"
+            # qilinib, begona odam talaba parolini almashtira olardi (review).
+            user.corporate_email, user.email_verified = new, new is not None
     for key, kind in (("program_id", CatalogItemType.PROGRAM), ("region_id", CatalogItemType.REGION)):
         if data.get(key) is not None and not await _catalog_ok(db, data[key], kind):
             raise _err(422, "staff.catalog_invalid", lang)
     if "course" in data:
         new = data.pop("course")
-        note("course", st.course_year, new)
-        st.course_year = new
+        if note("course", st.course_year, new):
+            st.course_year = new
     for field, new in data.items():
-        note(field, getattr(st, field), new)
-        setattr(st, field, new)
+        if note(field, getattr(st, field), new):
+            setattr(st, field, new)
 
     if not changes:
         return st

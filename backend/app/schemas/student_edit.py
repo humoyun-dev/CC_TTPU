@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime
+from datetime import date
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.models.enums import CEFRLevel, EmploymentStatus, Gender, WorkMode
 from app.schemas.student import ProjectIn
+from app.schemas.survey import _EMPLOYED_STATUSES
 
 
 class StaffStudentPatch(BaseModel):
@@ -15,8 +16,9 @@ class StaffStudentPatch(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    # Talaba qatorining oxirgi `updated_at` i — boshqa xodim o'zgartirgan bo'lsa 412.
-    expected_updated_at: datetime | None = None
+    # Profildagi `version` (tahrirlanadigan maydonlar barmoq izi) — boshqa xodim
+    # yoki talaba o'zgartirgan bo'lsa 412.
+    expected_version: str | None = Field(default=None, max_length=64)
     first_name: str | None = Field(default=None, max_length=100)
     last_name: str | None = Field(default=None, max_length=100)
     student_id_number: str | None = Field(default=None, max_length=50)
@@ -77,6 +79,13 @@ class StaffEmploymentIn(BaseModel):
     status: EmploymentStatus
     company_name: str | None = Field(default=None, max_length=255)
     position: str | None = Field(default=None, max_length=255)
+
+    @model_validator(mode="after")
+    def _employed_needs_company(self) -> StaffEmploymentIn:
+        # `SurveyIn` dagi qoida — bu yerda bo'lmasa xizmat ichida ValidationError (500) edi.
+        if self.status in _EMPLOYED_STATUSES and not (self.company_name or "").strip():
+            raise ValueError("Ishlayotgan deb belgilash uchun korxona nomini kiriting")
+        return self
 
 
 __all__ = [

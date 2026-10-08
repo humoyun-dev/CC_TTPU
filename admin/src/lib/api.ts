@@ -779,6 +779,7 @@ export type StaffStudentProfile = {
   languages: { id: string; code: string; level: string; verified: boolean }[];
   projects: { id: string; title: string; description: string | null; url: string | null; skills: string[] }[];
   updated_at: string;
+  version: string; // eskirganlik tekshiruvi (`expected_version`, qaror LG)
   bio: string | null;
   work_mode: string | null;
   available_from: string | null;

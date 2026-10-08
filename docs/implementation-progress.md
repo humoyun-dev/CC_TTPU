@@ -59,7 +59,7 @@ so'rovining 1-qismi (2 — reestrni shablon bilan yuklash, 3 — Excel va boshqa
 | Qism | Qilingani |
 |---|---|
 | Ruxsat | `STUDENT_EDIT` — koordinator va bo'lim rahbari; texnik admin va talaba 403 |
-| Asosiy maydonlar | `PATCH /admin/students/{id}`: shaxs, aloqa, o'quv va boshqa maydonlar; `null` — bo'shatish (ism, ID, yo'nalish majburiy); `expected_updated_at` mos kelmasa 412; band ID (normallashtirilgan) va email — 409; arxivdagi talaba — 409; katalogda yo'q yo'nalish/hudud — 422 |
+| Asosiy maydonlar | `PATCH /admin/students/{id}`: shaxs, aloqa, o'quv va boshqa maydonlar; `null` — bo'shatish (ism, ID, yo'nalish majburiy); `expected_version` (maydonlar barmoq izi) mos kelmasa 412; band ID (normallashtirilgan) va email — 409; arxivdagi talaba — 409; katalogda yo'q yo'nalish/hudud — 422 |
 | Ro'yxatlar | Ko'nikma (katalog kanoni, `source=STAFF`, tasdiq belgisi), til (kod + CEFR), loyiha — qo'shish, o'zgartirish, o'chirish |
 | Bandlik | Yangi `SURVEY` qatori, `recorded_by` = xodim, `answers.via = staff`; eskilari tarix |
 | Yon ta'sirlar | Jurnal (`student.edit` — eski → yangi; ro'yxatlar uchun alohida amallar), vektor eskiradi, reestr qoidasi (tasdiqlangan qoladi va `registry_verified_by` = xodim; tasdiqlanmagani qayta solishtiriladi), talaba ID o'zgarsa web login ergashadi |
@@ -68,8 +68,9 @@ so'rovining 1-qismi (2 — reestrni shablon bilan yuklash, 3 — Excel va boshqa
 
 ### Tekshiruv
 
-- `test_m59` (7 test): yig'ma xabar va `render` ro'yxati, ruxsatlar (koordinator, rahbar 200; talaba, texnik admin 403), saqlash + jurnal + vektor + xabarda qiymat yo'qligi, o'zgarmagan qiymat (3.70 → 3.7) jurnalga tushmasligi, 422/409/412 holatlari va bo'shatish, reestr qoidasi va login, ro'yxatlar va bandlik.
+- `test_m59` (12 test): yig'ma xabar va `render` ro'yxati, ruxsatlar (koordinator, rahbar 200; talaba, texnik admin 403), saqlash + jurnal + vektor + xabarda qiymat yo'qligi, o'zgarmagan qiymat (3.70 → 3.7) jurnalga tushmasligi, 422/409/412 holatlari va bo'shatish, reestr qoidasi va login, ro'yxatlar va bandlik.
 - Jonli (dev, brauzer): telefon Enter bilan saqlandi; GPA = 7 — xato maydon tagida, sahifa yangilanmadi; ko'nikma (`STAFF`), loyiha, bandlik ("Ishlaydi — Uzauto") qo'shildi; jurnalda 4 amal; outbox'da BITTA kechiktirilgan `notify.profile_edited` (4 maydon).
+- Yakuniy review (alohida reviewer) topilmalari tuzatildi va testlangan: xodim qo'ygan pochta `email_verified=false` bo'lgani uchun eski parolli talaba hisobi `/auth/register` orqali egallanishi mumkin edi (endi xodim kafolatlaydi, faqat `@turin.uz`); eskirganlik `updated_at` bilan tekshirilgani uchun worker vektor belgisini tozalagach (DB trigger) har tahrir soxta 412 olardi (endi maydonlar barmoq izi); o'zgarmagan qiymat ham qatorga yozilardi; korxonasiz "Ishlaydi" 500 berardi (endi 422); texnik admin jurnalda talaba telefon/pochtasini ko'rardi; kursi yo'q talabada kurs tanlovi 0 yuborardi. Jonli: bo'sh kursdan 1-kurs va darhol telefon — ikkalasi xatosiz.
 
 ---
 

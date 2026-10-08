@@ -540,7 +540,7 @@ async def staff_profile(db: AsyncSession, student_id) -> dict:
     from app.models.placement import EmploymentRequest
     from app.models.registration import RegistrationDraft
     from app.models.registry import StudentRegistryEntry
-    from app.services import document_service, survey_service
+    from app.services import document_service, student_edit_service, survey_service
 
     student = (
         await db.execute(
@@ -606,6 +606,7 @@ async def staff_profile(db: AsyncSession, student_id) -> dict:
         "share_with_employers": student.share_with_employers,
         "created_at": student.created_at,
         "updated_at": student.updated_at,
+        "version": student_edit_service.version(student),
         "bio": student.bio,
         "work_mode": student.work_mode.value if student.work_mode else None,
         "available_from": student.available_from,

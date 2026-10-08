@@ -87,7 +87,7 @@ export function StudentProfile() {
   /** Bitta yoki bir nechta maydon. 412 — boshqa xodim o'zgartirgan: sahifa yangilanadi. */
   const patch = async (fields: Record<string, unknown>) => {
     try {
-      await studentEditApi.patch(p.id, fields, p.updated_at);
+      await studentEditApi.patch(p.id, fields, p.version);
       toast.success(t("edit.saved"));
       reload();
     } catch (e) {
@@ -251,7 +251,7 @@ export function StudentProfile() {
                   ) : null
                 }
                 none={t("students.courseNone")}
-                edit={E(p.course_year, { type: "select", options: courses }, (v) => patch({ course: Number(v) }))}
+                edit={E(p.course_year, { type: "select", allowEmpty: true, options: courses }, (v) => patch({ course: v === "" ? null : Number(v) }))}
               />
               <QA q="GPA" a={p.current_gpa} none={t("students.notAskedInBot")}
                 edit={E(p.current_gpa, { type: "number", step: "0.01", min: 0, max: 5 }, (v) => patch({ current_gpa: num(v) }))} />

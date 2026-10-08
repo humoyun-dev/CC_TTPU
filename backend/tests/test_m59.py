@@ -142,7 +142,7 @@ async def _user_headers(tag: str, role: UserRole) -> dict:
 async def _stamp(c, w) -> str:
     r = await c.get(f"/admin/students/{w.student_id}", headers=w.headers)
     assert r.status_code == 200, r.text
-    return r.json()["updated_at"]
+    return r.json()["version"]
 
 
 async def test_only_officer_and_head_can_edit() -> None:
@@ -179,7 +179,7 @@ async def test_patch_saves_audits_and_notifies() -> None:
             await db.commit()
         async with _client() as c:
             r = await c.patch(f"/admin/students/{w.student_id}", headers=w.headers, json={
-                "expected_updated_at": await _stamp(c, w),
+                "expected_version": await _stamp(c, w),
                 "phone_number": "+998901112233", "current_gpa": 3.7, "bio": "  Robototexnika  ",
                 "work_mode": "HYBRID", "available_from": "2026-11-01", "gender": "FEMALE", "course": 3,
             })
@@ -231,7 +231,7 @@ async def test_rejects_bad_values_conflicts_and_stale() -> None:
                                   json={"email": st2.user.corporate_email})).status_code == 409
             # boshqa xodim o'zgartirdi
             await c.patch(url, headers=w.headers, json={"phone_number": "+998900000001"})
-            r = await c.patch(url, headers=w.headers, json={"expected_updated_at": stamp, "bio": "x"})
+            r = await c.patch(url, headers=w.headers, json={"expected_version": stamp, "bio": "x"})
             assert r.status_code == 412, r.text
             # bo'shatish mumkin (majburiy bo'lmagan maydon)
             r = await c.patch(url, headers=w.headers, json={"phone_number": None})
@@ -349,6 +349,131 @@ async def test_skills_languages_projects_and_employment() -> None:
                 "student.project_add", "student.project_edit", "student.project_remove",
                 "student.employment"} <= actions
         assert rec.source == "SURVEY" and rec.recorded_by == w.officer_id
+    finally:
+        if w is not None:
+            await _cleanup(tag, w.student_id)
+        await _m16()._purge(tag)
+
+
+# ── Yakuniy review topilmalari ────────────────────────────────────────────
+
+async def test_staff_email_is_vouched_and_cannot_be_reclaimed() -> None:
+    """Review: xodim qo'ygan pochta `email_verified=False` bo'lsa, eski parolli hisob
+    `/auth/register` orqali "qayta da'vo" qilinib, begona odam parolni almashtirardi."""
+    tag = uuid.uuid4().hex[:8]
+    w = None
+    try:
+        w = await _m16()._world(tag)
+        st = await _student(w.student_id)
+        async with AsyncSessionLocal() as db:   # bot orqali kelgan, web paroli bor, eski hisob
+            await db.execute(text("UPDATE users SET password_hash = 'eski-xesh',"
+                                  " created_at = now() - interval '3 days' WHERE id = :u"), {"u": st.user_id})
+            await db.commit()
+        url = f"/admin/students/{w.student_id}"
+        new = f"m59new.{tag}@turin.uz"
+        async with _client() as c:
+            assert (await c.patch(url, headers=w.headers, json={"email": "kimdir@gmail.com"})).status_code == 422
+            assert (await c.patch(url, headers=w.headers, json={"email": new})).status_code == 200
+            await c.post("/auth/register", json={"email": new, "password": "Begona-parol-2026"})
+        st = await _student(w.student_id)
+        assert st.user.email_verified is True, "xodim pochtani kafolatlaydi"
+        assert st.user.password_hash == "eski-xesh", "begona odam talaba parolini almashtirdi"
+    finally:
+        if w is not None:
+            await _cleanup(tag, w.student_id)
+        await _m16()._purge(tag)
+
+
+async def test_embedding_worker_is_not_a_concurrent_edit(monkeypatch) -> None:
+    """Review: worker vektor belgisini tozalaganda `updated_at` o'zgaradi (DB trigger) —
+    u bilan tekshirilsa keyingi tahrir soxta 412 bo'lib, kiritilgan qiymat yo'qolardi."""
+    from time import monotonic
+
+    from app.services import student_service
+    from app.workers import embedding_tasks
+
+    tag = uuid.uuid4().hex[:8]
+    w = None
+    try:
+        w = await _m16()._world(tag)
+        url = f"/admin/students/{w.student_id}"
+        async with _client() as c:
+            assert (await c.patch(url, headers=w.headers, json={"bio": "Robototexnika"})).status_code == 200
+            async with AsyncSessionLocal() as db:   # navbatda birinchi bo'lsin
+                await db.execute(text("UPDATE students SET embedding_stale_at = '2000-01-01' WHERE id = :s"),
+                                 {"s": w.student_id})
+                await db.commit()
+            stamp = await _stamp(c, w)
+            monkeypatch.setattr(embedding_tasks, "_BATCH", 1)
+            await embedding_tasks._drain(
+                Student, student_service.embedding_text, student_service.build_embedding,
+                "profile_embedding", {"ok": 0, "failed": 0, "skipped": 0}, monotonic() + 30,
+                options=(selectinload(Student.skills), selectinload(Student.projects)),
+            )
+            assert (await _student(w.student_id)).embedding_stale_at != datetime(2000, 1, 1, tzinfo=UTC)
+            assert await _stamp(c, w) == stamp, "worker yozuvi tahrir versiyasini o'zgartirdi"
+            r = await c.patch(url, headers=w.headers, json={"expected_version": stamp, "bio": "ROS"})
+            assert r.status_code == 200, r.text
+    finally:
+        if w is not None:
+            await _cleanup(tag, w.student_id)
+        await _m16()._purge(tag)
+
+
+async def test_unchanged_save_does_not_touch_the_row() -> None:
+    """Review: o'zgarmagan qiymat (Decimal 3.60 vs 3.6) ham `setattr` qilinib qator
+    yangilanardi — boshqa xodimga soxta 412."""
+    tag = uuid.uuid4().hex[:8]
+    w = None
+    try:
+        w = await _m16()._world(tag)
+        url = f"/admin/students/{w.student_id}"
+        async with _client() as c:
+            before = (await c.get(url, headers=w.headers)).json()
+            assert (await c.patch(url, headers=w.headers,
+                                  json={"current_gpa": before["current_gpa"]})).status_code == 200
+            assert (await c.get(url, headers=w.headers)).json()["updated_at"] == before["updated_at"]
+    finally:
+        if w is not None:
+            await _cleanup(tag, w.student_id)
+        await _m16()._purge(tag)
+
+
+async def test_employed_without_company_is_422_not_500() -> None:
+    tag = uuid.uuid4().hex[:8]
+    w = None
+    try:
+        w = await _m16()._world(tag)
+        async with _client() as c:
+            r = await c.post(f"/admin/students/{w.student_id}/employment", headers=w.headers,
+                             json={"status": "EMPLOYED"})
+            assert r.status_code == 422, r.text
+    finally:
+        if w is not None:
+            await _cleanup(tag, w.student_id)
+        await _m16()._purge(tag)
+
+
+async def test_audit_hides_student_values_from_tech_admin() -> None:
+    """Review: `student.edit` jurnalida telefon/email/ism qiymatlari bor; texnik admin
+    (`CANDIDATE_READ` yo'q) faoliyat jurnalida ularni ko'rardi."""
+    import json
+
+    tag = uuid.uuid4().hex[:8]
+    w = None
+    try:
+        w = await _m16()._world(tag)
+        head = await _user_headers(tag, UserRole.DEPARTMENT_HEAD)
+        admin = await _user_headers(tag, UserRole.SUPER_ADMIN)
+        async with _client() as c:
+            assert (await c.patch(f"/admin/students/{w.student_id}", headers=w.headers,
+                                  json={"phone_number": "+998907776655"})).status_code == 200
+            for headers, visible in ((head, True), (admin, False)):
+                r = await c.get("/admin/audit", headers=headers, params={"action": "student.edit", "limit": 200})
+                assert r.status_code == 200, r.text
+                row = next(x for x in r.json() if x["target_id"] == str(w.student_id))
+                assert ("+998907776655" in json.dumps(row)) is visible, (visible, row["meta"])
+                assert "phone_number" in json.dumps(row["meta"]), "maydon nomi ko'rinib tursin"
     finally:
         if w is not None:
             await _cleanup(tag, w.student_id)

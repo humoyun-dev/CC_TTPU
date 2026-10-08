@@ -32,12 +32,12 @@ Arxivlangan talaba (`archived_at`) tahrirlanmaydi (409).
 ## 3. API
 
 **Asosiy maydonlar** — `PATCH /admin/students/{id}`, tana: bir yoki bir nechta maydon +
-`expected_updated_at` (talaba qatorining oxirgi `updated_at`; mos kelmasa **412** — amalga oshirishda: 409 band ID/email uchun qoldi, UI 412 da sahifani o'zi yangilaydi):
+`expected_version` (profildagi `version` — tahrirlanadigan maydonlar va pochtaning barmoq izi; mos kelmasa **412**. Amalga oshirishda: `updated_at` emas — `students` dagi trigger uni har UPDATE da, jumladan worker vektor belgisini tozalaganda ham suradi; 409 band ID/email uchun qoldi):
 
 | Guruh | Maydonlar | Tekshiruv |
 |---|---|---|
 | Shaxs | `first_name`, `last_name`, `student_id_number`, `birth_date`, `gender` | ID shakli (`StudentOnboarding` bilan bir xil) va yagonaligi (409) |
-| Aloqa | `phone_number`, `email` (`users.corporate_email`) | email yagonaligi (409); email o'zgarsa `email_verified = false` |
+| Aloqa | `phone_number`, `email` (`users.corporate_email`) | email yagonaligi (409), faqat `@turin.uz` (422); xodim qo'ygan pochta **tasdiqlangan** (`email_verified = true`, xodim hisoblari kabi) — yakuniy review: `false` bo'lsa eski parolli hisob `/auth/register` orqali qayta da'vo qilinib parol almashtirilardi |
 | O'quv | `program_id`, `region_id` (katalog, 422), `course` (→ `cohort_year`, `academic`), `graduation_year`, `current_gpa` (0–5), `language_level` | |
 | Boshqa | `bio`, `work_mode`, `available_from`, `portfolio_url`, `share_with_employers` | |
 
@@ -68,6 +68,8 @@ talaba beradi — mavjud qoida).
 4. **Talabaga xabar** (§5).
 5. **Login:** talaba ID o'zgarsa web login (0017) yangi ID'ga ergashadi; yangi nom band bo'lsa eskisi qoladi
    (amalga oshirishda qo'shildi).
+6. **Jurnal maxfiyligi:** `CANDIDATE_READ` siz ko'ruvchi (texnik admin) faoliyat jurnalida talaba
+   qatorlarining qiymatlarini emas, faqat maydon nomlarini ko'radi (yakuniy review).
 
 ## 5. Talabaga umumiy xabar (debounce)
 
@@ -102,7 +104,7 @@ Faqat `STUDENT_EDIT` bo'lsa; aks holda hozirgidek faqat o'qish.
 |---|---|
 | Format (ID, GPA, sana, URL) | 422 — maydon va qanday tuzatish |
 | Talaba ID yoki email band | 409 |
-| `expected_updated_at` mos emas | 412 |
+| `expected_version` mos emas | 412 |
 | Katalogda yo'q yo'nalish/hudud | 422 |
 | Talaba, texnik admin | 403 |
 | Arxivlangan talaba | 409 |
