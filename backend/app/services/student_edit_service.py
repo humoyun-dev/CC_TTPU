@@ -40,9 +40,18 @@ from app.schemas.student_edit import (
     StaffStudentPatch,
 )
 from app.schemas.survey import SurveyIn
-from app.services import outbox_service, registry_service, skill_catalog, student_service, survey_service
+from app.services import (
+    outbox_service,
+    registration_service,
+    registry_service,
+    skill_catalog,
+    student_service,
+    survey_service,
+)
 
 DIGEST_DELAY = timedelta(minutes=10)
+# Uzluksiz tahrir xabarni cheksiz surmasin — birinchi tahrirdan ko'pi bilan 1 soat.
+DIGEST_MAX_WAIT = timedelta(hours=1)
 _TEMPLATE = "notify.profile_edited"
 
 
@@ -65,7 +74,8 @@ async def notify_profile_edited(db: AsyncSession, student: Student, fields: list
     if row is not None:
         row.payload = {**row.payload,
                        "fields": list(dict.fromkeys([*row.payload.get("fields", []), *keys]))}
-        row.next_attempt_at = when
+        row.next_attempt_at = min(when, row.created_at + DIGEST_MAX_WAIT)
+        row.read_at = None   # yangi maydon qo'shildi — ilovada yana o'qilmagan
         return
     dedup = f"profile_edit:{student.id}:{uuid.uuid4().hex}"
     await outbox_service.enqueue(
@@ -138,30 +148,37 @@ async def _catalog_ok(db: AsyncSession, item_id: uuid.UUID, kind: CatalogItemTyp
     ))).scalar_one_or_none() is not None
 
 
-async def _after_identity_change(db: AsyncSession, st: Student, actor: User) -> None:
-    """Tasdiqlangan talaba tasdiqlangan qoladi — xodim kafolat beradi (imlo tuzatish
-    bot menyusini yopmasin). Tasdiqlanmagan bo'lsa reestr bilan qayta solishtiriladi."""
-    if st.registry_matched_at is not None:
-        st.registry_verified_by = actor.id
-        return
+async def _after_identity_change(db: AsyncSession, st: Student, actor: User, ip: str | None) -> None:
+    """Shaxs maydoni o'zgardi — reestr bilan qayta solishtiriladi.
+
+    Mos kelsa: yangi reestr qatoriga bog'lanadi (tasdiqlangan talabaning eski bog'lanishi
+    yangi ID'ga o'tadi); avval tasdiqlanmagan bo'lsa — jurnal va botga xabar, xuddi qo'lda
+    tasdiqlashdagidek. Mos kelmasa: tasdiqlangan talaba tasdiqlangan qoladi — xodim
+    kafolat beradi (imlo tuzatish bot menyusini yopmasin)."""
+    was_verified = st.registry_matched_at is not None
     match = await registry_service.lookup(
         db, st.student_id_number, first_name=st.first_name, last_name=st.last_name,
         birth_date=st.birth_date,
     )
-    student_service.apply_registry_match(st, match)
+    if match.verified and match.entry is not None:
+        student_service.apply_registry_match(st, match)
+        if not was_verified:
+            await registration_service.announce_verified(db, st, actor=actor, ip=ip, meta={"via": "edit"})
+    elif was_verified:
+        st.registry_verified_by = actor.id
 
 
 async def changed(db: AsyncSession, st: Student, actor: User, fields: list[str],
-                  action: str, meta: dict) -> None:
+                  action: str, meta: dict, ip: str | None = None) -> None:
     """Har tahrirdan keyingi umumiy yon ta'sirlar: vektor, jurnal, xabar."""
     student_service.refresh_embedding(st)   # matn o'zgarmagan bo'lsa worker AI'ga chiqmaydi
-    audit.record(db, action=action, actor=actor, target_type="student", target_id=st.id, meta=meta)
+    audit.record(db, action=action, actor=actor, target_type="student", target_id=st.id, meta=meta, ip=ip)
     await notify_profile_edited(db, st, fields)
     await db.flush()
 
 
 async def edit_fields(db: AsyncSession, student_id: uuid.UUID, payload: StaffStudentPatch,
-                      actor: User) -> Student:
+                      actor: User, ip: str | None = None) -> Student:
     lang = actor.language.value
     data = payload.model_dump(exclude_unset=True)
     expected = data.pop("expected_version", None)
@@ -192,11 +209,11 @@ async def edit_fields(db: AsyncSession, student_id: uuid.UUID, payload: StaffStu
             ))).first()
             if taken:
                 raise _err(409, "staff.student_id_taken", lang)
-        # Web login = talaba ID (0017): eski ID'dan olingan login yangisiga
+        # Web login = talaba ID (0017): eski ID'dan olingan (yoki yo'q) login yangisiga
         # ergashadi; yangi nom boshqa hisobda band bo'lsa eskisi qoladi.
         old_login = registry_service.normalize_id(st.student_id_number).lower()
         new_login = registry_service.normalize_id(new).lower()[:50]
-        if user.username == old_login and new_login != old_login and not (await db.execute(
+        if user.username in (None, old_login) and new_login != old_login and not (await db.execute(
                 select(User.id).where(User.username == new_login))).first():
             user.username = new_login
         note("student_id_number", st.student_id_number, new)
@@ -228,8 +245,8 @@ async def edit_fields(db: AsyncSession, student_id: uuid.UUID, payload: StaffStu
     if not changes:
         return st
     if IDENTITY & changes.keys():
-        await _after_identity_change(db, st, actor)
-    await changed(db, st, actor, list(changes), "student.edit", {"changes": changes})
+        await _after_identity_change(db, st, actor, ip)
+    await changed(db, st, actor, list(changes), "student.edit", {"changes": changes}, ip=ip)
     return st
 
 
@@ -242,7 +259,7 @@ def _find(items, item_id, lang: str):
     return found
 
 
-async def add_skill(db, student_id, payload: StaffSkillIn, actor: User) -> Student:
+async def add_skill(db, student_id, payload: StaffSkillIn, actor: User, ip: str | None = None) -> Student:
     lang = actor.language.value
     st = await load(db, student_id, lang)
     name = skill_catalog.canonical(payload.name, await skill_catalog.alias_map(db))[:100]
@@ -251,30 +268,30 @@ async def add_skill(db, student_id, payload: StaffSkillIn, actor: User) -> Stude
     st.skills.append(StudentSkill(skill_name=name, proficiency_level="—",
                                   is_verified=payload.verified, source=SkillSource.STAFF.value))
     await changed(db, st, actor, ["skills"], "student.skill_add",
-                  {"name": name, "verified": payload.verified})
+                  {"name": name, "verified": payload.verified}, ip=ip)
     return st
 
 
-async def set_skill(db, student_id, item_id, payload: StaffSkillPatch, actor: User) -> Student:
+async def set_skill(db, student_id, item_id, payload: StaffSkillPatch, actor: User, ip: str | None = None) -> Student:
     lang = actor.language.value
     st = await load(db, student_id, lang)
     skill = _find(st.skills, item_id, lang)
     skill.is_verified = payload.verified
     await changed(db, st, actor, ["skills"], "student.skill_verify",
-                  {"name": skill.skill_name, "verified": payload.verified})
+                  {"name": skill.skill_name, "verified": payload.verified}, ip=ip)
     return st
 
 
-async def remove_skill(db, student_id, item_id, actor: User) -> Student:
+async def remove_skill(db, student_id, item_id, actor: User, ip: str | None = None) -> Student:
     lang = actor.language.value
     st = await load(db, student_id, lang)
     skill = _find(st.skills, item_id, lang)
     st.skills.remove(skill)
-    await changed(db, st, actor, ["skills"], "student.skill_remove", {"name": skill.skill_name})
+    await changed(db, st, actor, ["skills"], "student.skill_remove", {"name": skill.skill_name}, ip=ip)
     return st
 
 
-async def add_language(db, student_id, payload: StaffLanguageIn, actor: User) -> Student:
+async def add_language(db, student_id, payload: StaffLanguageIn, actor: User, ip: str | None = None) -> Student:
     lang = actor.language.value
     st = await load(db, student_id, lang)
     code = payload.code.strip().lower()
@@ -283,11 +300,11 @@ async def add_language(db, student_id, payload: StaffLanguageIn, actor: User) ->
     st.languages.append(StudentLanguage(language_code=code, level=payload.level,
                                         is_verified=payload.verified))
     await changed(db, st, actor, ["languages"], "student.language_add",
-                  {"code": code, "level": payload.level.value})
+                  {"code": code, "level": payload.level.value}, ip=ip)
     return st
 
 
-async def set_language(db, student_id, item_id, payload: StaffLanguagePatch, actor: User) -> Student:
+async def set_language(db, student_id, item_id, payload: StaffLanguagePatch, actor: User, ip: str | None = None) -> Student:
     lang = actor.language.value
     st = await load(db, student_id, lang)
     row = _find(st.languages, item_id, lang)
@@ -298,31 +315,31 @@ async def set_language(db, student_id, item_id, payload: StaffLanguagePatch, act
     if payload.verified is not None:
         meta["verified"] = payload.verified
         row.is_verified = payload.verified
-    await changed(db, st, actor, ["languages"], "student.language_edit", meta)
+    await changed(db, st, actor, ["languages"], "student.language_edit", meta, ip=ip)
     return st
 
 
-async def remove_language(db, student_id, item_id, actor: User) -> Student:
+async def remove_language(db, student_id, item_id, actor: User, ip: str | None = None) -> Student:
     lang = actor.language.value
     st = await load(db, student_id, lang)
     row = _find(st.languages, item_id, lang)
     st.languages.remove(row)
-    await changed(db, st, actor, ["languages"], "student.language_remove", {"code": row.language_code})
+    await changed(db, st, actor, ["languages"], "student.language_remove", {"code": row.language_code}, ip=ip)
     return st
 
 
-async def add_project(db, student_id, payload: ProjectIn, actor: User) -> Student:
+async def add_project(db, student_id, payload: ProjectIn, actor: User, ip: str | None = None) -> Student:
     lang = actor.language.value
     st = await load(db, student_id, lang)
     data = payload.model_dump()
     data["skills"] = await skill_catalog.normalize(db, data["skills"])
     data["title"] = data["title"].strip()
     st.projects.append(StudentProject(**data))
-    await changed(db, st, actor, ["projects"], "student.project_add", {"title": data["title"]})
+    await changed(db, st, actor, ["projects"], "student.project_add", {"title": data["title"]}, ip=ip)
     return st
 
 
-async def set_project(db, student_id, item_id, payload: StaffProjectPatch, actor: User) -> Student:
+async def set_project(db, student_id, item_id, payload: StaffProjectPatch, actor: User, ip: str | None = None) -> Student:
     lang = actor.language.value
     st = await load(db, student_id, lang)
     project = _find(st.projects, item_id, lang)
@@ -334,22 +351,22 @@ async def set_project(db, student_id, item_id, payload: StaffProjectPatch, actor
     for k, v in data.items():
         setattr(project, k, v)
     await changed(db, st, actor, ["projects"], "student.project_edit",
-                  {"title": project.title, "fields": sorted(data)})
+                  {"title": project.title, "fields": sorted(data)}, ip=ip)
     return st
 
 
-async def remove_project(db, student_id, item_id, actor: User) -> Student:
+async def remove_project(db, student_id, item_id, actor: User, ip: str | None = None) -> Student:
     lang = actor.language.value
     st = await load(db, student_id, lang)
     project = _find(st.projects, item_id, lang)
     st.projects.remove(project)
-    await changed(db, st, actor, ["projects"], "student.project_remove", {"title": project.title})
+    await changed(db, st, actor, ["projects"], "student.project_remove", {"title": project.title}, ip=ip)
     return st
 
 
 # ── Bandlik holati ──────────────────────────────────────────────────────
 
-async def record_employment(db, student_id, payload: StaffEmploymentIn, actor: User) -> Student:
+async def record_employment(db, student_id, payload: StaffEmploymentIn, actor: User, ip: str | None = None) -> Student:
     """Yangi holat — `SURVEY` manbasi, `recorded_by` xodim (hisobotlar o'zi bildirgandan
     ajratadi, qaror LA o'zgarmaydi). Eski holatlar tarix bo'lib qoladi."""
     st = await load(db, student_id, actor.language.value)
@@ -360,5 +377,5 @@ async def record_employment(db, student_id, payload: StaffEmploymentIn, actor: U
         source=SurveySource.SURVEY, recorded_by=actor.id,
     )
     await changed(db, st, actor, ["employment"], "student.employment",
-                  {"status": payload.status.value, "company_name": payload.company_name})
+                  {"status": payload.status.value, "company_name": payload.company_name}, ip=ip)
     return st

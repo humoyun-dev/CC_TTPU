@@ -59,16 +59,66 @@ export function errorText(e: unknown): string {
  * tarjima qilish bu yerning ishi emas, lekin QAYSI maydon ekani
  * ko'rinishi `[object Object]` dan beqiyos yaxshi.
  */
+/**
+ * Pydantic xato turi -> foydalanuvchi tilidagi matn. Ilgari xom inglizcha
+ * ("current_gpa: Input should be less than or equal to 5") ko'rinardi (review, qaror LG).
+ * Backenddagi o'z matnimiz (`Value error, ...`) — prefikssiz o'zi.
+ */
+function validationText(e: { msg?: unknown; type?: unknown; ctx?: Record<string, unknown> }): string {
+  const c = e.ctx ?? {};
+  const limit = c.le ?? c.lt ?? c.ge ?? c.gt ?? c.max_length ?? c.min_length;
+  const raw = typeof e.msg === "string" ? e.msg : "";
+  switch (e.type) {
+    case "less_than_equal":
+    case "less_than":
+      return i18n.t("validation.max", { limit });
+    case "greater_than_equal":
+    case "greater_than":
+      return i18n.t("validation.min", { limit });
+    case "string_too_long":
+    case "too_long":
+      return i18n.t("validation.tooLong", { limit });
+    case "string_too_short":
+    case "too_short":
+      return i18n.t("validation.tooShort", { limit });
+    case "missing":
+      return i18n.t("validation.required");
+    case "float_parsing":
+    case "int_parsing":
+    case "float_type":
+    case "int_type":
+    case "int_from_float":
+      return i18n.t("validation.number");
+    case "date_parsing":
+    case "date_from_datetime_parsing":
+    case "date_type":
+    case "datetime_parsing":
+      return i18n.t("validation.date");
+    case "enum":
+    case "literal_error":
+    case "uuid_parsing":
+    case "uuid_type":
+      return i18n.t("validation.choice");
+    case "value_error": {
+      const own = raw.replace(/^Value error, /, "");
+      return /valid email/i.test(own) ? i18n.t("validation.email") : own;
+    }
+    default:
+      return raw || i18n.t("validation.invalid");
+  }
+}
+
 function detailToText(detail: unknown): string {
   if (typeof detail === "string") return detail;
   if (Array.isArray(detail)) {
     const parts = detail.map((e) => {
-      const item = e as { loc?: unknown; msg?: unknown };
+      const item = e as { loc?: unknown; msg?: unknown; type?: unknown; ctx?: Record<string, unknown> };
       const loc = Array.isArray(item.loc)
         ? item.loc.filter((p) => p !== "body").join(".")
         : "";
-      const msg = typeof item.msg === "string" ? item.msg : "";
-      return loc && msg ? `${loc}: ${msg}` : msg || loc;
+      const msg = validationText(item);
+      // Bitta xato — odatda maydon tagida ko'rsatiladi, maydon nomi ortiqcha.
+      return detail.length > 1 && loc && msg ? `${loc}: ${msg}` : msg || loc;
     });
     const text = parts.filter(Boolean).join("; ");
     if (text) return text;
