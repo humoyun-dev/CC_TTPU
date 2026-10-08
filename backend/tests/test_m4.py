@@ -59,8 +59,9 @@ async def test_chat_returns_reply(monkeypatch) -> None:
 
     monkeypatch.setattr(svc, "get_ai_provider", lambda: _Ok())
     user = User(corporate_email="x@turin.uz", language=UserLanguage.EN)
-    out = await svc.chat(user, [ChatTurn(role="user", content="help")], "career")
-    assert out == "Here is my advice."
+    # Qaror LE: (javob, manbalar). `db` berilmasa bilim bazasi qidirilmaydi.
+    out, sources = await svc.chat(user, [ChatTurn(role="user", content="help")], "career")
+    assert out == "Here is my advice." and sources == []
 
 
 @pytest.mark.asyncio

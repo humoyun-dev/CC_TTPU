@@ -57,7 +57,8 @@ yuklanganda o'zgarmagan qismlar uchun AI'ga qayta pul to'lanmaydi.
 ## 3. Indekslash ("qayta o'qish")
 
 **Yuklash:** PDF / DOCX / TXT / MD, `MAX_UPLOAD_MB` gacha. Fayl MinIO'ga, hujjat `PENDING`,
-Celery vazifasi `knowledge_tasks.index_document(document_id, version)` (`default` navbati).
+embedding worker tiki (`knowledge_service.index_pending`, har tikda ko'pi bilan 3 hujjat) —
+alohida Celery vazifasi emas: navbat xabari yo'qolishi muammosi tug'ilmaydi (amalga oshirishda aniqlashtirildi).
 So'rov ichida matn ajratilmaydi.
 
 **Matn ajratish:** PDF — `pypdf` (yagona yangi bog'liqlik); DOCX — standart `zipfile` +
@@ -84,7 +85,7 @@ tayyor. Vektori hali yo'q bo'lak matnli qidiruvda darhol topiladi.
 o'chirilgan → bazadan o'chirish, o'zgarmagan → hech narsa. Prod'da alohida qadam kerak emas.
 Matnni joriy tizim xatti-harakatidan biz yozamiz.
 
-## 4. Qidiruv — `knowledge_service.search(db, query, *, staff: bool)`
+## 4. Qidiruv — `knowledge_search.search(db, query, *, staff: bool)`
 
 1. **Auditoriya SQL'da:** talaba → `audience = 'STUDENT'`; xodim → ikkalasi. Faqat `READY`.
 2. **Vektor:** savol embedding'i Redis'da 24 soat keshlanadi (normallashtirilgan matn xeshi).
