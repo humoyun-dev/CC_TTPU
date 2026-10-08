@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 import sys
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://ttpu:ttpu_secret@db:5432/ttpu_placement")
@@ -75,7 +75,9 @@ async def test_summary_report_counts_approvals_and_reads_in_request_language() -
                     kind=ApprovalKind.LIST_SHARE.value, target_type="candidate_list",
                     target_id=uuid.uuid4(), requested_by=officer.id,
                     status=ApprovalStatus.APPROVED.value, decided_by=head.id,
-                    decided_at=now + timedelta(hours=3),
+                    # `now + 3 soat` edi: Toshkentda 21:00 dan keyin ertangi kunga o'tib,
+                    # "bugun" hisobotidan tushib qolardi (test kechqurun yiqilardi).
+                    decided_at=now,
                 ),
             ])
             await db.commit()
