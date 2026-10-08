@@ -540,7 +540,7 @@ async def staff_profile(db: AsyncSession, student_id) -> dict:
     from app.models.placement import EmploymentRequest
     from app.models.registration import RegistrationDraft
     from app.models.registry import StudentRegistryEntry
-    from app.services import document_service, survey_service
+    from app.services import document_service, student_edit_service, survey_service
 
     student = (
         await db.execute(
@@ -548,6 +548,7 @@ async def staff_profile(db: AsyncSession, student_id) -> dict:
             .options(
                 selectinload(Student.user), selectinload(Student.program), selectinload(Student.region),
                 selectinload(Student.skills), selectinload(Student.languages),
+                selectinload(Student.projects),
             )
             .where(Student.id == student_id)
         )
@@ -604,6 +605,12 @@ async def staff_profile(db: AsyncSession, student_id) -> dict:
         "data_source": student.data_source.value,
         "share_with_employers": student.share_with_employers,
         "created_at": student.created_at,
+        "updated_at": student.updated_at,
+        "version": student_edit_service.version(student),
+        "bio": student.bio,
+        "work_mode": student.work_mode.value if student.work_mode else None,
+        "available_from": student.available_from,
+        "portfolio_url": student.portfolio_url,
         "registry": {
             "verified": student.registry_matched_at is not None,
             "verified_at": student.registry_matched_at,
@@ -638,11 +645,17 @@ async def staff_profile(db: AsyncSession, student_id) -> dict:
         ],
         "assistant_memory": await memory_service.staff_view(db, student.id),
         "skills": [
-            {"name": s.skill_name, "verified": s.is_verified, "source": s.source} for s in student.skills
+            {"id": s.id, "name": s.skill_name, "verified": s.is_verified, "source": s.source}
+            for s in student.skills
         ],
         "languages": [
-            {"code": x.language_code, "level": x.level.value, "verified": x.is_verified}
+            {"id": x.id, "code": x.language_code, "level": x.level.value, "verified": x.is_verified}
             for x in student.languages
+        ],
+        "projects": [
+            {"id": p.id, "title": p.title, "description": p.description, "url": p.url,
+             "skills": list(p.skills)}
+            for p in student.projects
         ],
     }
 

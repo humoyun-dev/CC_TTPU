@@ -89,6 +89,20 @@ def render(template_key: str, language: UserLanguage, payload: dict | None) -> s
     """
     data = {}
     for key, value in (payload or {}).items():
+        if isinstance(value, list):
+            # Ro'yxat (masalan o'zgargan maydonlar): har element tarjima qilinadi
+            # va ", " bilan birlashtiriladi. Bitta kalit topilmasa — butun render
+            # muvaffaqiyatsiz (yakka qiymat bilan bir xil qattiqlik).
+            parts = []
+            for item in value:
+                k = _key_of(item)
+                txt = t(k, language) if k is not None else str(item)
+                if k is not None and txt == k:
+                    logger.warning("payload tarjima kaliti topilmadi: %s", k)
+                    return None
+                parts.append(txt)
+            data[key] = ", ".join(parts)
+            continue
         i18n_key = _key_of(value)
         if i18n_key is not None:
             rendered = t(i18n_key, language)

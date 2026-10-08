@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { Check, ChevronRight, Download, ExternalLink, Minus, MoreHorizontal, Send, ShieldCheck, X } from "lucide-react";
-import { api, catalogLabel, type StaffStudentProfile, errorText } from "@/lib/api";
+import { Check, ChevronRight, Download, ExternalLink, Minus, MoreHorizontal, Plus, Send, ShieldCheck, X } from "lucide-react";
+import { ApiError, api, catalogLabel, type StaffStudentProfile, errorText } from "@/lib/api";
+import { studentEditApi } from "@/lib/apiStudentEdit";
 import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
 import { cn, fmtDate } from "@/lib/utils";
@@ -18,6 +19,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { InlineEdit, type EditKind } from "@/components/InlineEdit";
 import { StudentMessageForm } from "@/components/StudentMessageForm";
 import { ReviewForm } from "@/pages/Requests";
 
@@ -48,12 +50,17 @@ export function StudentProfile() {
   const canVerify = perms.includes("PROFILE_VERIFY");
   const canMessage = perms.includes("STUDENT_MESSAGE");
   const canReview = perms.includes("REQUEST_REVIEW");
+  const canEdit = perms.includes("STUDENT_EDIT");
+  const { data: catalogs } = useApi(
+    () => (canEdit ? Promise.all([api.programs(), api.regions(), api.skills()]) : Promise.resolve(null)),
+    [canEdit],
+  );
   const { data: p, loading, error, reload } = useApi(() => api.studentProfile(studentId), [studentId]);
   const [busy, setBusy] = useState(false);
   const [messaging, setMessaging] = useState(false);
   const [openRequest, setOpenRequest] = useState<string | null>(null);
 
-  if (loading) {
+  if (loading && !p) {
     return (
       <div className="space-y-4">
         <Skeleton className="h-4 w-48" />
@@ -77,6 +84,43 @@ export function StudentProfile() {
       setBusy(false);
     }
   };
+  /** Bitta yoki bir nechta maydon. 412 — boshqa xodim o'zgartirgan: sahifa yangilanadi. */
+  const patch = async (fields: Record<string, unknown>) => {
+    try {
+      await studentEditApi.patch(p.id, fields, p.version);
+      toast.success(t("edit.saved"));
+      reload();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 412) {
+        toast.error(e.message);
+        reload();
+        return;
+      }
+      throw e;
+    }
+  };
+  const act = async (fn: () => Promise<unknown>) => {
+    await fn();
+    toast.success(t("edit.saved"));
+    reload();
+  };
+  /** `QA` ning `edit` i: STUDENT_EDIT bo'lmasa `undefined` — qator faqat o'qiladi. */
+  const E = (value: string | number | null | undefined, kind: EditKind, save: (v: string) => Promise<void>, hint?: string) =>
+    canEdit
+      ? (shown: ReactNode, label: string) => (
+          <InlineEdit display={shown} label={label} value={value == null ? "" : String(value)} kind={kind} hint={hint} onSave={save} />
+        )
+      : undefined;
+  const num = (v: string) => (v.trim() === "" ? null : Number(v));
+  const opt = (v: string) => (v === "" ? null : v);
+  const idHint = t("edit.identityHint");
+  const programs = (catalogs?.[0] ?? []).map((o) => ({ value: o.id, label: o.label }));
+  const regions = (catalogs?.[1] ?? []).map((o) => ({ value: o.id, label: o.label }));
+  const levels = ["A1", "A2", "B1", "B2", "C1", "C2"].map((l) => ({ value: l, label: l }));
+  const genders = ["MALE", "FEMALE"].map((g) => ({ value: g, label: t(`regs.value.${g}`) }));
+  const courses = [1, 2, 3, 4, 5].map((c) => ({ value: String(c), label: t(`students.course.${c === 5 ? "GRADUATED" : c}`) }));
+  const modes = ["ONSITE", "REMOTE", "HYBRID", "ANY"].map((m) => ({ value: m, label: t(`requests.mode_${m}`) }));
+  const yesNo = [{ value: "true", label: t("edit.yes") }, { value: "false", label: t("edit.no") }];
   const verify = () =>
     run(async () => {
       await api.registryVerify(p.id);
@@ -171,11 +215,24 @@ export function StudentProfile() {
         <TabsContent value="overview" className="mt-4 grid gap-4 lg:grid-cols-3">
           <Section title={t("students.mainInfo")} hint={t("students.mainInfoHint")} className="lg:col-span-2">
             <dl className="divide-y">
-              <QA q={t("students.q.birth_date")} a={date(p.birth_date)} none={t("students.notAnsweredYet")} />
-              <QA q={t("students.q.gender")} a={p.gender ? t(`regs.value.${p.gender}`) : null} none={t("students.notAnsweredYet")} />
-              <QA q={t("students.q.phone")} a={p.phone_number} none={t("students.notAnsweredYet")} />
-              <QA q={t("students.q.region_id")} a={p.region ? catalogLabel(p.region, i18n.language) : null} none={t("students.skipped")} />
-              <QA q={t("students.email")} a={p.email} none={t("students.noEmail")} />
+              <QA q={t("students.q.first_name")} a={p.first_name} none="—"
+                edit={E(p.first_name, { type: "text" }, (v) => patch({ first_name: v }), idHint)} />
+              <QA q={t("students.q.last_name")} a={p.last_name} none="—"
+                edit={E(p.last_name, { type: "text" }, (v) => patch({ last_name: v }), idHint)} />
+              <QA q={t("students.q.student_id_number")} a={<span className="tabular-nums">{p.student_id_number}</span>} none="—"
+                edit={E(p.student_id_number, { type: "text" }, (v) => patch({ student_id_number: v }), idHint)} />
+              <QA q={t("students.q.program_id")} a={p.program ? catalogLabel(p.program, i18n.language) : null} none="—"
+                edit={E(p.program?.id, { type: "select", options: programs }, (v) => patch({ program_id: v }))} />
+              <QA q={t("students.q.birth_date")} a={date(p.birth_date)} none={t("students.notAnsweredYet")}
+                edit={E(p.birth_date, { type: "date" }, (v) => patch({ birth_date: opt(v) }), idHint)} />
+              <QA q={t("students.q.gender")} a={p.gender ? t(`regs.value.${p.gender}`) : null} none={t("students.notAnsweredYet")}
+                edit={E(p.gender, { type: "select", allowEmpty: true, options: genders }, (v) => patch({ gender: opt(v) }))} />
+              <QA q={t("students.q.phone")} a={p.phone_number} none={t("students.notAnsweredYet")}
+                edit={E(p.phone_number, { type: "text" }, (v) => patch({ phone_number: opt(v) }))} />
+              <QA q={t("students.q.region_id")} a={p.region ? catalogLabel(p.region, i18n.language) : null} none={t("students.skipped")}
+                edit={E(p.region?.id, { type: "select", allowEmpty: true, options: regions }, (v) => patch({ region_id: opt(v) }))} />
+              <QA q={t("students.email")} a={p.email} none={t("students.noEmail")}
+                edit={E(p.email, { type: "email" }, (v) => patch({ email: opt(v) }))} />
               <QA q="Telegram" a={p.telegram_linked ? t("students.linked") : null} none={t("students.noTelegramShort")} />
               <QA q={t("students.login")} a={p.login} none={t("students.noLogin")} />
               <QA
@@ -194,22 +251,44 @@ export function StudentProfile() {
                   ) : null
                 }
                 none={t("students.courseNone")}
+                edit={E(p.course_year, { type: "select", allowEmpty: true, options: courses }, (v) => patch({ course: v === "" ? null : Number(v) }))}
               />
-              <QA q="GPA" a={p.current_gpa} none={t("students.notAskedInBot")} />
-              <QA q={t("students.gradYear")} a={p.graduation_year} none={t("students.notAskedInBot")} />
-              <QA q={t("students.languageLevel")} a={p.language_level} none={t("students.languageLevelNone")} />
+              <QA q="GPA" a={p.current_gpa} none={t("students.notAskedInBot")}
+                edit={E(p.current_gpa, { type: "number", step: "0.01", min: 0, max: 5 }, (v) => patch({ current_gpa: num(v) }))} />
+              <QA q={t("students.gradYear")} a={p.graduation_year} none={t("students.notAskedInBot")}
+                edit={E(p.graduation_year, { type: "number", step: "1", min: 2000, max: 2100 }, (v) => patch({ graduation_year: num(v) }))} />
+              <QA q={t("students.languageLevel")} a={p.language_level} none={t("students.languageLevelNone")}
+                edit={E(p.language_level, { type: "select", allowEmpty: true, options: levels }, (v) => patch({ language_level: opt(v) }))} />
               <QA
                 q={t("students.languages")}
-                a={p.languages.length ? p.languages.map((l) => `${l.code.toUpperCase()} ${l.level}${l.verified ? " ✓" : ""}`).join(", ") : null}
+                a={
+                  canEdit ? (
+                    <ChipList
+                      items={p.languages.map((l) => ({ id: l.id, label: `${l.code.toUpperCase()} ${l.level}`, verified: l.verified }))}
+                      onToggle={(id, v) => act(() => studentEditApi.setLanguage(p.id, id, { verified: v }))}
+                      onRemove={(id) => act(() => studentEditApi.removeLanguage(p.id, id))}
+                      add={<AddLanguage levels={levels} onAdd={(code, level) => act(() => studentEditApi.addLanguage(p.id, code, level))} />}
+                    />
+                  ) : p.languages.length ? (
+                    p.languages.map((l) => `${l.code.toUpperCase()} ${l.level}${l.verified ? " ✓" : ""}`).join(", ")
+                  ) : null
+                }
                 none={t("students.languagesNone")}
               />
               <QA
                 q={t("students.skills")}
                 a={
-                  p.skills.length ? (
+                  canEdit ? (
+                    <ChipList
+                      items={p.skills.map((s) => ({ id: s.id, label: s.name, verified: s.verified }))}
+                      onToggle={(id, v) => act(() => studentEditApi.setSkill(p.id, id, v))}
+                      onRemove={(id) => act(() => studentEditApi.removeSkill(p.id, id))}
+                      add={<AddSkill options={(catalogs?.[2] ?? []).map((o) => o.label)} onAdd={(name) => act(() => studentEditApi.addSkill(p.id, name, false))} />}
+                    />
+                  ) : p.skills.length ? (
                     <span className="flex flex-wrap gap-1">
                       {p.skills.map((s) => (
-                        <Badge key={s.name} variant={s.verified ? "success" : "outline"}>
+                        <Badge key={s.id} variant={s.verified ? "success" : "outline"}>
                           {s.name}
                         </Badge>
                       ))}
@@ -217,6 +296,22 @@ export function StudentProfile() {
                   ) : null
                 }
                 none={t("students.skillsNone")}
+              />
+              <QA q={t("students.q.bio")} a={p.bio && <span className="whitespace-pre-wrap">{p.bio}</span>} none="—"
+                edit={E(p.bio, { type: "textarea" }, (v) => patch({ bio: opt(v) }))} />
+              <QA q={t("students.q.work_mode")} a={p.work_mode ? t(`requests.mode_${p.work_mode}`) : null} none="—"
+                edit={E(p.work_mode, { type: "select", allowEmpty: true, options: modes }, (v) => patch({ work_mode: opt(v) }))} />
+              <QA q={t("students.q.available_from")} a={date(p.available_from)} none="—"
+                edit={E(p.available_from, { type: "date" }, (v) => patch({ available_from: opt(v) }))} />
+              <QA q={t("students.q.portfolio_url")} a={p.portfolio_url} none="—"
+                edit={E(p.portfolio_url, { type: "url" }, (v) => patch({ portfolio_url: opt(v) }))} />
+              <QA
+                q={t("students.q.share_with_employers")}
+                a={p.share_with_employers == null ? null : t(p.share_with_employers ? "edit.yes" : "edit.no")}
+                none="—"
+                edit={E(p.share_with_employers == null ? "" : String(p.share_with_employers),
+                  { type: "select", allowEmpty: true, options: yesNo },
+                  (v) => patch({ share_with_employers: v === "" ? null : v === "true" }))}
               />
             </dl>
           </Section>
@@ -272,6 +367,34 @@ export function StudentProfile() {
               onOpen={() => go("applications")}
             />
           </div>
+          <Section title={t("students.projects")} hint={t("students.projectsHint")} className="lg:col-span-2">
+            {p.projects.length ? (
+              <ul className="divide-y">
+                {p.projects.map((pr) => (
+                  <li key={pr.id} className="space-y-1 px-5 py-3 text-sm">
+                    <div className="flex items-start gap-2">
+                      <InlineEdit editable={canEdit} label={t("edit.projectTitle")} value={pr.title}
+                        display={<b className="font-medium">{pr.title}</b>} kind={{ type: "text" }}
+                        onSave={(v) => act(() => studentEditApi.patchProject(p.id, pr.id, { title: v }))} />
+                      {canEdit && (
+                        <button type="button" aria-label={t("edit.remove")} className="ml-auto text-muted-foreground hover:text-destructive"
+                          onClick={() => void act(() => studentEditApi.removeProject(p.id, pr.id)).catch((e) => toast.error(errorText(e)))}>
+                          <X className="size-4" />
+                        </button>
+                      )}
+                    </div>
+                    <InlineEdit editable={canEdit} label={t("edit.projectDescription")} value={pr.description ?? ""}
+                      display={<span className="text-muted-foreground">{pr.description || "—"}</span>} kind={{ type: "textarea" }}
+                      onSave={(v) => act(() => studentEditApi.patchProject(p.id, pr.id, { description: opt(v) }))} />
+                    {pr.skills.length > 0 && <p className="text-xs text-muted-foreground">{pr.skills.join(", ")}</p>}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <Nothing text={t("students.projectsNone")} />
+            )}
+            {canEdit && <AddProject onAdd={(title) => act(() => studentEditApi.addProject(p.id, title))} />}
+          </Section>
         </TabsContent>
 
         <TabsContent value="answers" className="mt-4">
@@ -395,6 +518,9 @@ export function StudentProfile() {
             )}
           </Section>
           <Section title={t("students.surveys")} hint={t("students.surveysHint")}>
+            {canEdit && (
+              <EmploymentForm onSave={(s, c, pos) => act(() => studentEditApi.employment(p.id, s, c, pos))} />
+            )}
             {p.surveys.length ? (
               <ol className="space-y-3 px-5 py-4">
                 {p.surveys.map((s, i) => (
@@ -762,12 +888,24 @@ function Section({
   );
 }
 
-function QA({ q, a, none }: { q: string; a: ReactNode; none: string }) {
+function QA({
+  q,
+  a,
+  none,
+  edit,
+}: {
+  q: string;
+  a: ReactNode;
+  none: string;
+  /** Tahrirlash (qaror LG): ko'rsatilgan qiymat (bo'sh bo'lsa izoh) qalam bilan o'raladi. */
+  edit?: (shown: ReactNode, label: string) => ReactNode;
+}) {
   const empty = a == null || a === "";
+  const shown = empty ? <span className="italic text-muted-foreground">{none}</span> : a;
   return (
     <div className="grid grid-cols-1 gap-x-4 px-5 py-2.5 text-sm sm:grid-cols-[18rem_1fr]">
       <dt className="text-muted-foreground">{q}</dt>
-      <dd className={empty ? "italic text-muted-foreground" : ""}>{empty ? none : a}</dd>
+      <dd>{edit ? edit(shown, q) : shown}</dd>
     </div>
   );
 }
@@ -785,4 +923,119 @@ function Dot({ tone, className }: { tone: "ok" | "warn" | "bad" | "brand" | "mut
     muted: "bg-muted-foreground/40",
   }[tone];
   return <span className={cn("inline-block size-2 shrink-0 rounded-full", color, className)} />;
+}
+
+function ChipList({
+  items,
+  onToggle,
+  onRemove,
+  add,
+}: {
+  items: { id: string; label: string; verified: boolean }[];
+  onToggle: (id: string, verified: boolean) => Promise<void>;
+  onRemove: (id: string) => Promise<void>;
+  add: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const safe = (fn: () => Promise<void>) => () => void fn().catch((e) => toast.error(errorText(e)));
+  return (
+    <span className="flex flex-wrap items-center gap-1">
+      {items.map((it) => (
+        <span key={it.id} className="inline-flex items-center gap-0.5">
+          <button type="button" title={t("edit.verifyToggle")} onClick={safe(() => onToggle(it.id, !it.verified))}>
+            <Badge variant={it.verified ? "success" : "outline"}>{it.label}</Badge>
+          </button>
+          <button type="button" aria-label={`${t("edit.remove")}: ${it.label}`} onClick={safe(() => onRemove(it.id))}
+            className="text-muted-foreground hover:text-destructive">
+            <X className="size-3" />
+          </button>
+        </span>
+      ))}
+      {add}
+    </span>
+  );
+}
+
+function AddSkill({ options, onAdd }: { options: string[]; onAdd: (name: string) => Promise<void> }) {
+  const { t } = useTranslation();
+  const [name, setName] = useState("");
+  const submit = () => {
+    if (!name.trim()) return;
+    void onAdd(name.trim()).then(() => setName("")).catch((e) => toast.error(errorText(e)));
+  };
+  return (
+    <span className="inline-flex items-center gap-1">
+      <input list="skill-options" value={name} onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && submit()} placeholder={t("edit.newSkill")}
+        aria-label={t("edit.newSkill")} className="h-7 w-32 rounded-md border px-2 text-xs" />
+      <datalist id="skill-options">{options.map((o) => <option key={o} value={o} />)}</datalist>
+      <button type="button" aria-label={t("edit.add")} onClick={submit} className="text-brand-700"><Plus className="size-4" /></button>
+    </span>
+  );
+}
+
+function AddLanguage({ levels, onAdd }: { levels: { value: string; label: string }[]; onAdd: (code: string, level: string) => Promise<void> }) {
+  const { t } = useTranslation();
+  const [code, setCode] = useState("");
+  const [level, setLevel] = useState("B1");
+  const submit = () => {
+    if (code.trim().length < 2) return;
+    void onAdd(code.trim(), level).then(() => setCode("")).catch((e) => toast.error(errorText(e)));
+  };
+  return (
+    <span className="inline-flex items-center gap-1">
+      <input value={code} onChange={(e) => setCode(e.target.value)} placeholder={t("edit.newLanguageCode")}
+        aria-label={t("edit.newLanguageCode")} className="h-7 w-16 rounded-md border px-2 text-xs" maxLength={8} />
+      <select value={level} onChange={(e) => setLevel(e.target.value)} aria-label={t("students.languageLevel")}
+        className="h-7 rounded-md border px-1 text-xs">
+        {levels.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
+      </select>
+      <button type="button" aria-label={t("edit.add")} onClick={submit} className="text-brand-700"><Plus className="size-4" /></button>
+    </span>
+  );
+}
+
+function AddProject({ onAdd }: { onAdd: (title: string) => Promise<void> }) {
+  const { t } = useTranslation();
+  const [title, setTitle] = useState("");
+  const submit = () => {
+    if (!title.trim()) return;
+    void onAdd(title.trim()).then(() => setTitle("")).catch((e) => toast.error(errorText(e)));
+  };
+  return (
+    <div className="flex items-center gap-2 border-t px-5 py-3">
+      <input value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()}
+        placeholder={t("edit.projectTitle")} aria-label={t("edit.projectTitle")}
+        className="h-8 flex-1 rounded-md border px-2 text-sm" maxLength={255} />
+      <Button size="sm" variant="outline" onClick={submit}><Plus className="size-4" /> {t("edit.addProject")}</Button>
+    </div>
+  );
+}
+
+function EmploymentForm({ onSave }: { onSave: (status: string, company: string, position: string) => Promise<void> }) {
+  const { t } = useTranslation();
+  const [status, setStatus] = useState("");
+  const [company, setCompany] = useState("");
+  const [position, setPosition] = useState("");
+  const statuses = ["EMPLOYED", "SELF_EMPLOYED", "STUDYING", "SEEKING", "NOT_SEEKING", "OTHER"];
+  const submit = () => {
+    if (!status) return;
+    void onSave(status, company.trim(), position.trim())
+      .then(() => { setStatus(""); setCompany(""); setPosition(""); })
+      .catch((e) => toast.error(errorText(e)));
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-b px-5 py-3 text-sm">
+      <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label={t("edit.employmentChange")}
+        className="h-8 rounded-md border px-2">
+        <option value="">{t("edit.employmentChange")}</option>
+        {statuses.map((s) => <option key={s} value={s}>{t(`students.emp.${s}`, { defaultValue: s })}</option>)}
+      </select>
+      <input value={company} onChange={(e) => setCompany(e.target.value)} placeholder={t("edit.company")}
+        aria-label={t("edit.company")} className="h-8 rounded-md border px-2" />
+      <input value={position} onChange={(e) => setPosition(e.target.value)} placeholder={t("edit.position")}
+        aria-label={t("edit.position")} className="h-8 rounded-md border px-2" />
+      <Button size="sm" disabled={!status} onClick={submit}>{t("edit.save")}</Button>
+    </div>
+  );
 }

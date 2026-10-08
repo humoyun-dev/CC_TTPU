@@ -673,10 +673,15 @@ async def audit_log(
         q = q.where(
             AuditLog.created_at < datetime.combine(date_to + timedelta(days=1), time.min, tzinfo=TZ)
         )
+    # Talaba ma'lumoti (telefon, email, ism — `student.edit` "eski → yangi") faqat
+    # talabani ko'ra oladiganga; texnik admin maydon NOMLARINI ko'radi (qaror LG, review).
+    see_students = has_perm(admin.role, Perm.CANDIDATE_READ)
     out: list[AuditRow] = []
     for row, name in (await db.execute(q)).all():
         label = t(f"audit.{row.action}")
         item = AuditRow.model_validate(row)
+        if row.target_type == "student" and not see_students:
+            item.meta = {"fields": sorted((row.meta or {}).get("changes") or {})}
         item.actor_name = name
         item.action_label = row.action if label == f"audit.{row.action}" else label
         out.append(item)
