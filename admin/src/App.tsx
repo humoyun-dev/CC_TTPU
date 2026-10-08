@@ -36,6 +36,7 @@ const Approvals = page(() => import("@/pages/Approvals"), "Approvals");
 const Staff = page(() => import("@/pages/Staff"), "Staff");
 const Security = page(() => import("@/pages/Security"), "Security");
 const Audit = page(() => import("@/pages/Audit"), "Audit");
+const Knowledge = page(() => import("@/pages/Knowledge"), "Knowledge");
 
 function Shell() {
   const { me, loading, logout } = useAuth();
@@ -104,6 +105,7 @@ function Shell() {
         <Route path="/approvals" element={<Approvals />} />
         <Route path="/staff" element={<Staff />} />
         <Route path="/audit" element={<Audit />} />
+        <Route path="/knowledge" element={<Knowledge />} />
         {/* Xavfsizlik (2FA, parol) — har xodimniki; menyuda emas, akkaunt menyusida. */}
         <Route path="/security" element={<Security />} />
         {/* Standart yo'l — birinchi KO'RINADIGAN band. Qattiq `/pipeline`

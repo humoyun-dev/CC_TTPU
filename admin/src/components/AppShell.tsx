@@ -7,6 +7,7 @@ import {
   BarChart3,
   Bell,
   BellRing,
+  BookOpen,
   Briefcase,
   Building2,
   LayoutDashboard,
@@ -109,6 +110,8 @@ export function useNavItems(): NavItem[] {
     // GET /admin/audit -> AUDIT_READ (rahbar + texnik admin) — faoliyat jurnali
     { to: "/audit", label: t("nav.audit"), icon: History, perm: "AUDIT_READ", group: "manage" },
     // ── Tizim ────────────────────────────────────────────────────────────
+    // /admin/knowledge -> KNOWLEDGE_MANAGE yoki KNOWLEDGE_ASK (koordinator + rahbar)
+    { to: "/knowledge", label: t("nav.knowledge"), icon: BookOpen, perm: ["KNOWLEDGE_MANAGE", "KNOWLEDGE_ASK"], group: "work" },
     // Katalog -> CATALOG_WRITE (rahbar + texnik admin)
     { to: "/catalog", label: t("nav.catalog"), icon: ListTree, perm: "CATALOG_WRITE", group: "system" },
     // GET /admin/ops/health -> AUDIT_READ (rahbar + texnik admin)
