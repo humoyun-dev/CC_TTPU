@@ -50,6 +50,26 @@
 
 ---
 
+## Talaba xotirasi — qaror LF (2026-10-08)
+
+Spec: `docs/superpowers/specs/2026-10-08-talaba-xotirasi-design.md` · reja:
+`docs/superpowers/plans/2026-10-08-talaba-xotirasi.md` · migratsiya 0028.
+
+| Qism | Qilingani |
+|---|---|
+| Xulosa | `student_memories`: 5 maydon (maqsadlar, qiziqishlar, xavotirlar, berilgan maslahatlar, keyingi qadamlar), ≤5 band × ≤160 belgi; to'liq suhbat saqlanmaydi |
+| Yangilash | Har 3 career xabarida commit'dan keyin `memory_tasks.update_memory` (yengil zanjir): eski xulosa + oxirgi 8 xabar → JSON; `scrub_text`; buzuq JSON yoki AI xatosida eski xulosa qoladi |
+| Chat | AI'siz anonim profil (yo'nalish, kurs, GPA, bandlik, ko'nikmalar, tillar, loyihalar, CV, ochiq arizalar, nomzodliklar) + xulosa; xulosa bor bo'lsa oyna 16 → 6 |
+| Ko'rinish | Admin talaba profilida "Yordamchi xulosasi" (`CANDIDATE_READ`); talaba endpointlarida yo'q |
+| Ogohlantirish | Botda "Karyera maslahati" ochilganda va web chatining bo'sh holatida, uch tilda |
+
+### Tekshiruv
+
+- `test_m58` (14 test): sxema va kaskad, tozalash va chegaralar, JSON tahlili, har 3-xabarda navbat, broker xatosi, birlashtirish va xatoda eski xulosa, profilning foydaliligi va anonimligi (ism, telefon, talaba ID, korxona nomi yo'q), oyna 16/6, faqat talabaning career xabarlari hisoblanadi, koordinator ko'radi va talaba ko'rmaydi, ogohlantirish uch tilda.
+- Jonli (dev, haqiqiy kalit): 4 xabarli suhbatdan keyin xulosa paydo bo'ldi (maqsad "backend dasturchi bo'lish" — talabaning o'z so'zi, telefon tozalangan); tarixsiz yangi suhbatda yordamchi oldingi maslahatlarni esladi. Birinchi urinishda topilgan ikki prompt kamchiligi (maqsadni umumlashtirish, javobda blok nomini manba kabi ko'rsatish) tuzatildi.
+
+---
+
 ## Bilim bazasi (RAG) — qaror LE (2026-10-08)
 
 Spec: `docs/superpowers/specs/2026-10-08-bilim-bazasi-rag-design.md` · reja:

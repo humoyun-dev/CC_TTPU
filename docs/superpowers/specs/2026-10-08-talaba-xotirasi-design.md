@@ -47,10 +47,12 @@ To'liq suhbat SAQLANMAYDI. Har yangilanish eski xulosani almashtiradi (tarix to'
    (`run_after_commit`) `memory_tasks.update_memory(student_id, turns)` navbatga (`default`);
    `turns` — oxirgi 8 xabar (javob ham qo'shilgan), faqat rol va matn. `.delay` xatosi chatni
    to'xtatmaydi (log).
-3. Vazifa: qatorni `FOR UPDATE` bilan oladi → yengil zanjir (`chat`, qaror LD) — eski xulosa + yangi
+3. Vazifa: eski xulosani o'qiydi → yengil zanjir (`chat`, qaror LD) — eski xulosa + yangi
    xabarlar → yangilangan JSON (takrorlarni birlashtirish, eskirganini olib tashlash). Javob
    `coverage_service._parse` naqshida ajratiladi (`{` … `}`); har band `scrub_text` dan o'tadi
    (telefon, email, pasport), uzunlik va son chegaralanadi, bo'sh bandlar tashlanadi.
+   Natija `FOR UPDATE` bilan YOZILADI — AI chaqiruvi davomida qator bloklanmaydi (aks holda
+   talabaning keyingi chat so'rovi kutib qolardi; amalga oshirishda aniqlashtirildi).
 4. AI xatosi yoki buzuq JSON → eski xulosa o'zgarmaydi (log); hisoblagich allaqachon 0 — keyingi
    3 xabarda yana uriniladi.
 
