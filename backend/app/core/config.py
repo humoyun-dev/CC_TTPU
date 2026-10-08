@@ -291,6 +291,14 @@ class Settings(BaseSettings):
     # vakansiya + haftasiga 2 marta saralash ~ kuniga 300-400 chaqiruv.
     AI_DAILY_CALL_LIMIT: int = 2000
 
+    # ── Bilim bazasi (RAG, qaror LE) ────────────────────────────────────
+    # Kosinus o'xshashligi shundan past bo'lak manba hisoblanmaydi. Jonli
+    # tekshiruvda kalibrlanadi (gemini-embedding-001, 768 o'lcham).
+    KNOWLEDGE_MIN_SIMILARITY: float = 0.6
+    # Bitta hujjat bo'laklari chegarasi: bitta ulkan fayl kunlik embedding
+    # kvotasini yemasin ("hujjat juda katta — bo'lib yuklang").
+    KNOWLEDGE_MAX_CHUNKS: int = 400
+
     # Nomzodlar Dosyesi (PDF) QR-kodidagi verifikatsiya havolasi asosi
     DOSSIER_VERIFY_BASE_URL: str = "https://ttpu.uz/verify"
 
