@@ -1102,6 +1102,7 @@
   "knowledge.aud_STUDENT": "Студенты",
   "knowledge.aud_STAFF": "Только сотрудники",
   "knowledge.file": "Файл (PDF, .docx, .txt, .md)",
+  "knowledge.chooseFile": "Выбрать файл",
   "knowledge.upload": "Загрузить",
   "knowledge.uploaded": "Документ загружен — будет проиндексирован в течение минуты",
   "knowledge.empty": "Документов пока нет",

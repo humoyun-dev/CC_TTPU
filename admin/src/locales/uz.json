@@ -1102,6 +1102,7 @@
   "knowledge.aud_STUDENT": "Talabalar",
   "knowledge.aud_STAFF": "Faqat xodimlar",
   "knowledge.file": "Fayl (PDF, .docx, .txt, .md)",
+  "knowledge.chooseFile": "Fayl tanlash",
   "knowledge.upload": "Yuklash",
   "knowledge.uploaded": "Hujjat yuklandi — bir daqiqada indekslanadi",
   "knowledge.empty": "Hali hujjat yo'q",

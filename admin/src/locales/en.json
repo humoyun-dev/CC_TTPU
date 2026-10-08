@@ -1102,6 +1102,7 @@
   "knowledge.aud_STUDENT": "Students",
   "knowledge.aud_STAFF": "Staff only",
   "knowledge.file": "File (PDF, .docx, .txt, .md)",
+  "knowledge.chooseFile": "Choose file",
   "knowledge.upload": "Upload",
   "knowledge.uploaded": "Document uploaded — it will be indexed within a minute",
   "knowledge.empty": "No documents yet",

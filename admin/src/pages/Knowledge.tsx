@@ -124,14 +124,20 @@ function UploadForm({ onDone }: { onDone: () => void }) {
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-3">
+        {/* Brauzerning o'z "Choose File" matni tarjima qilinmaydi — yashirin
+            input va o'zimizning tugma. */}
         <input
           ref={input}
           type="file"
           accept=".pdf,.docx,.txt,.md"
           aria-label={t("knowledge.file")}
           onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          className="text-sm"
+          className="hidden"
         />
+        <Button variant="outline" onClick={() => input.current?.click()}>
+          {t("knowledge.chooseFile")}
+        </Button>
+        <span className="text-sm text-muted-foreground">{file ? file.name : t("knowledge.file")}</span>
         <Button onClick={submit} disabled={busy || !file || !title.trim()}>
           {t("knowledge.upload")}
         </Button>
