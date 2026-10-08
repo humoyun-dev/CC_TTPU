@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Check, ChevronRight, Download, ExternalLink, Minus, MoreHorizontal, Plus, Send, ShieldCheck, X } from "lucide-react";
@@ -111,9 +111,15 @@ export function StudentProfile() {
           <InlineEdit display={shown} label={label} value={value == null ? "" : String(value)} kind={kind} hint={hint} onSave={save} />
         )
       : undefined;
-  const num = (v: string) => (v.trim() === "" ? null : Number(v));
+  /** "3,5" ham qabul qilinadi; raqam bo'lmasa saqlanmaydi (maydon tagida xato). */
+  const num = (v: string) => {
+    const x = v.trim().replace(",", ".");
+    if (x === "") return null;
+    if (!/^\d+(\.\d+)?$/.test(x)) throw new ApiError(422, t("validation.number"));
+    return Number(x);
+  };
   const opt = (v: string) => (v === "" ? null : v);
-  const idHint = t("edit.identityHint");
+  const idHint = t(p.registry.verified ? "edit.identityHintVerified" : "edit.identityHintUnverified");
   const programs = (catalogs?.[0] ?? []).map((o) => ({ value: o.id, label: o.label }));
   const regions = (catalogs?.[1] ?? []).map((o) => ({ value: o.id, label: o.label }));
   const levels = ["A1", "A2", "B1", "B2", "C1", "C2"].map((l) => ({ value: l, label: l }));
@@ -254,9 +260,9 @@ export function StudentProfile() {
                 edit={E(p.course_year, { type: "select", allowEmpty: true, options: courses }, (v) => patch({ course: v === "" ? null : Number(v) }))}
               />
               <QA q="GPA" a={p.current_gpa} none={t("students.notAskedInBot")}
-                edit={E(p.current_gpa, { type: "number", step: "0.01", min: 0, max: 5 }, (v) => patch({ current_gpa: num(v) }))} />
+                edit={E(p.current_gpa, { type: "number" }, (v) => patch({ current_gpa: num(v) }))} />
               <QA q={t("students.gradYear")} a={p.graduation_year} none={t("students.notAskedInBot")}
-                edit={E(p.graduation_year, { type: "number", step: "1", min: 2000, max: 2100 }, (v) => patch({ graduation_year: num(v) }))} />
+                edit={E(p.graduation_year, { type: "number" }, (v) => patch({ graduation_year: num(v) }))} />
               <QA q={t("students.languageLevel")} a={p.language_level} none={t("students.languageLevelNone")}
                 edit={E(p.language_level, { type: "select", allowEmpty: true, options: levels }, (v) => patch({ language_level: opt(v) }))} />
               <QA
@@ -386,7 +392,15 @@ export function StudentProfile() {
                     <InlineEdit editable={canEdit} label={t("edit.projectDescription")} value={pr.description ?? ""}
                       display={<span className="text-muted-foreground">{pr.description || "—"}</span>} kind={{ type: "textarea" }}
                       onSave={(v) => act(() => studentEditApi.patchProject(p.id, pr.id, { description: opt(v) }))} />
-                    {pr.skills.length > 0 && <p className="text-xs text-muted-foreground">{pr.skills.join(", ")}</p>}
+                    <InlineEdit editable={canEdit} label={t("edit.projectUrl")} value={pr.url ?? ""}
+                      display={pr.url ? (
+                        <a href={pr.url} target="_blank" rel="noreferrer" className="text-xs text-brand-700 hover:underline">{pr.url}</a>
+                      ) : <span className="text-xs text-muted-foreground">{t("edit.noUrl")}</span>}
+                      kind={{ type: "url" }} onSave={(v) => act(() => studentEditApi.patchProject(p.id, pr.id, { url: opt(v) }))} />
+                    <InlineEdit editable={canEdit} label={t("edit.projectSkills")} value={pr.skills.join(", ")}
+                      display={<span className="text-xs text-muted-foreground">{pr.skills.join(", ") || t("edit.noSkills")}</span>}
+                      kind={{ type: "text" }}
+                      onSave={(v) => act(() => studentEditApi.patchProject(p.id, pr.id, { skills: v.split(",").map((x) => x.trim()).filter(Boolean) }))} />
                   </li>
                 ))}
               </ul>
@@ -925,6 +939,24 @@ function Dot({ tone, className }: { tone: "ok" | "warn" | "bad" | "brand" | "mut
   return <span className={cn("inline-block size-2 shrink-0 rounded-full", color, className)} />;
 }
 
+/** Bir vaqtda bitta so'rov: tez ikki bosish ikki yozuv (masalan bandlik) yaratmasin. */
+function useOnce() {
+  const running = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const once = (fn: () => Promise<unknown>) => {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    void fn()
+      .catch((e) => toast.error(errorText(e)))
+      .finally(() => {
+        running.current = false;
+        setBusy(false);
+      });
+  };
+  return [busy, once] as const;
+}
+
 function ChipList({
   items,
   onToggle,
@@ -937,15 +969,16 @@ function ChipList({
   add: ReactNode;
 }) {
   const { t } = useTranslation();
-  const safe = (fn: () => Promise<void>) => () => void fn().catch((e) => toast.error(errorText(e)));
+  const [busy, once] = useOnce();
+  const safe = (fn: () => Promise<void>) => () => once(fn);
   return (
-    <span className="flex flex-wrap items-center gap-1">
+    <span className="flex flex-wrap items-center gap-1" aria-busy={busy}>
       {items.map((it) => (
         <span key={it.id} className="inline-flex items-center gap-0.5">
-          <button type="button" title={t("edit.verifyToggle")} onClick={safe(() => onToggle(it.id, !it.verified))}>
+          <button type="button" title={t("edit.verifyToggle")} disabled={busy} onClick={safe(() => onToggle(it.id, !it.verified))}>
             <Badge variant={it.verified ? "success" : "outline"}>{it.label}</Badge>
           </button>
-          <button type="button" aria-label={`${t("edit.remove")}: ${it.label}`} onClick={safe(() => onRemove(it.id))}
+          <button type="button" aria-label={`${t("edit.remove")}: ${it.label}`} disabled={busy} onClick={safe(() => onRemove(it.id))}
             className="text-muted-foreground hover:text-destructive">
             <X className="size-3" />
           </button>
@@ -959,9 +992,13 @@ function ChipList({
 function AddSkill({ options, onAdd }: { options: string[]; onAdd: (name: string) => Promise<void> }) {
   const { t } = useTranslation();
   const [name, setName] = useState("");
+  const [busy, once] = useOnce();
   const submit = () => {
     if (!name.trim()) return;
-    void onAdd(name.trim()).then(() => setName("")).catch((e) => toast.error(errorText(e)));
+    once(async () => {
+      await onAdd(name.trim());
+      setName("");
+    });
   };
   return (
     <span className="inline-flex items-center gap-1">
@@ -969,7 +1006,7 @@ function AddSkill({ options, onAdd }: { options: string[]; onAdd: (name: string)
         onKeyDown={(e) => e.key === "Enter" && submit()} placeholder={t("edit.newSkill")}
         aria-label={t("edit.newSkill")} className="h-7 w-32 rounded-md border px-2 text-xs" />
       <datalist id="skill-options">{options.map((o) => <option key={o} value={o} />)}</datalist>
-      <button type="button" aria-label={t("edit.add")} onClick={submit} className="text-brand-700"><Plus className="size-4" /></button>
+      <button type="button" aria-label={t("edit.add")} disabled={busy} onClick={submit} className="text-brand-700"><Plus className="size-4" /></button>
     </span>
   );
 }
@@ -978,9 +1015,13 @@ function AddLanguage({ levels, onAdd }: { levels: { value: string; label: string
   const { t } = useTranslation();
   const [code, setCode] = useState("");
   const [level, setLevel] = useState("B1");
+  const [busy, once] = useOnce();
   const submit = () => {
     if (code.trim().length < 2) return;
-    void onAdd(code.trim(), level).then(() => setCode("")).catch((e) => toast.error(errorText(e)));
+    once(async () => {
+      await onAdd(code.trim(), level);
+      setCode("");
+    });
   };
   return (
     <span className="inline-flex items-center gap-1">
@@ -990,7 +1031,7 @@ function AddLanguage({ levels, onAdd }: { levels: { value: string; label: string
         className="h-7 rounded-md border px-1 text-xs">
         {levels.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
       </select>
-      <button type="button" aria-label={t("edit.add")} onClick={submit} className="text-brand-700"><Plus className="size-4" /></button>
+      <button type="button" aria-label={t("edit.add")} disabled={busy} onClick={submit} className="text-brand-700"><Plus className="size-4" /></button>
     </span>
   );
 }
@@ -998,16 +1039,20 @@ function AddLanguage({ levels, onAdd }: { levels: { value: string; label: string
 function AddProject({ onAdd }: { onAdd: (title: string) => Promise<void> }) {
   const { t } = useTranslation();
   const [title, setTitle] = useState("");
+  const [busy, once] = useOnce();
   const submit = () => {
     if (!title.trim()) return;
-    void onAdd(title.trim()).then(() => setTitle("")).catch((e) => toast.error(errorText(e)));
+    once(async () => {
+      await onAdd(title.trim());
+      setTitle("");
+    });
   };
   return (
     <div className="flex items-center gap-2 border-t px-5 py-3">
       <input value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()}
         placeholder={t("edit.projectTitle")} aria-label={t("edit.projectTitle")}
         className="h-8 flex-1 rounded-md border px-2 text-sm" maxLength={255} />
-      <Button size="sm" variant="outline" onClick={submit}><Plus className="size-4" /> {t("edit.addProject")}</Button>
+      <Button size="sm" variant="outline" disabled={busy} onClick={submit}><Plus className="size-4" /> {t("edit.addProject")}</Button>
     </div>
   );
 }
@@ -1018,11 +1063,15 @@ function EmploymentForm({ onSave }: { onSave: (status: string, company: string, 
   const [company, setCompany] = useState("");
   const [position, setPosition] = useState("");
   const statuses = ["EMPLOYED", "SELF_EMPLOYED", "STUDYING", "SEEKING", "NOT_SEEKING", "OTHER"];
+  const [busy, once] = useOnce();
   const submit = () => {
     if (!status) return;
-    void onSave(status, company.trim(), position.trim())
-      .then(() => { setStatus(""); setCompany(""); setPosition(""); })
-      .catch((e) => toast.error(errorText(e)));
+    once(async () => {
+      await onSave(status, company.trim(), position.trim());
+      setStatus("");
+      setCompany("");
+      setPosition("");
+    });
   };
   return (
     <div className="flex flex-wrap items-center gap-2 border-b px-5 py-3 text-sm">
@@ -1035,7 +1084,7 @@ function EmploymentForm({ onSave }: { onSave: (status: string, company: string, 
         aria-label={t("edit.company")} className="h-8 rounded-md border px-2" />
       <input value={position} onChange={(e) => setPosition(e.target.value)} placeholder={t("edit.position")}
         aria-label={t("edit.position")} className="h-8 rounded-md border px-2" />
-      <Button size="sm" disabled={!status} onClick={submit}>{t("edit.save")}</Button>
+      <Button size="sm" disabled={!status || busy} onClick={submit}>{t("edit.save")}</Button>
     </div>
   );
 }

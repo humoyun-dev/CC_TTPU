@@ -524,7 +524,9 @@ async def test_names_never_reach_ai(monkeypatch) -> None:
                 " AND student_id = :s"), {"s": w.student_id})).scalar_one()
             doc = await db.get(StudentDocument, cv)
             doc.ai_extracted_data = {**doc.ai_extracted_data, "full_name": "Sevinch Aliyeva",
-                                     "summary": "SEVINCH ALIYEVA, TTPU talabasi, backend loyihalar"}
+                                     # tag — har ishga tushirish o'z keshi: `career:ai` mazmun bo'yicha
+                                     # 24 soat saqlaydi, qayta ishga tushirishda AI chaqirilmay qolardi.
+                                     "summary": f"SEVINCH ALIYEVA, TTPU talabasi, backend loyihalar {tag}"}
             await db.commit()
         async with AsyncSessionLocal() as db:
             st = await student_service.get_by_user(db, (await db.get(Student, w.student_id)).user_id)

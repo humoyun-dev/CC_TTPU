@@ -7,7 +7,7 @@ from datetime import date
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 from app.models.enums import CEFRLevel, EmploymentStatus, Gender, WorkMode
-from app.schemas.student import ProjectIn
+from app.schemas.student import ProjectIn, http_url, not_blank
 from app.schemas.survey import _EMPLOYED_STATUSES
 
 
@@ -38,6 +38,8 @@ class StaffStudentPatch(BaseModel):
     portfolio_url: str | None = Field(default=None, max_length=500)
     share_with_employers: bool | None = None
 
+    check_portfolio = field_validator("portfolio_url")(http_url)
+
     @field_validator("student_id_number")
     @classmethod
     def _id_shape(cls, v: str | None) -> str | None:
@@ -52,6 +54,8 @@ class StaffSkillIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     verified: bool = False
 
+    check_name = field_validator("name")(not_blank)
+
 
 class StaffSkillPatch(BaseModel):
     verified: bool
@@ -61,6 +65,14 @@ class StaffLanguageIn(BaseModel):
     code: str = Field(min_length=2, max_length=8)
     level: CEFRLevel
     verified: bool = False
+
+    @field_validator("code")
+    @classmethod
+    def _code(cls, v: str) -> str:
+        v = v.strip().lower()
+        if not (2 <= len(v) <= 8 and v.isascii() and v.isalpha()):
+            raise ValueError("Til kodi — 2–8 lotin harfi (masalan en, ru, de)")
+        return v
 
 
 class StaffLanguagePatch(BaseModel):
@@ -73,6 +85,16 @@ class StaffProjectPatch(BaseModel):
     description: str | None = Field(default=None, max_length=4000)
     url: str | None = Field(default=None, max_length=500)
     skills: list[str] | None = Field(default=None, max_length=30)
+
+    check_url = field_validator("url")(http_url)
+
+    @field_validator("title", "skills")
+    @classmethod
+    def _not_null(cls, v):
+        # Yuborilmagan maydon tekshirilmaydi; `null` esa NOT NULL ustunga tushib 500 berardi.
+        if v is None:
+            raise ValueError("Bo'sh bo'lmasligi kerak")
+        return not_blank(v) if isinstance(v, str) else v
 
 
 class StaffEmploymentIn(BaseModel):

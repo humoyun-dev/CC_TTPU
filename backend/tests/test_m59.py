@@ -479,3 +479,173 @@ async def test_audit_hides_student_values_from_tech_admin() -> None:
         if w is not None:
             await _cleanup(tag, w.student_id)
         await _m16()._purge(tag)
+
+
+# ── Kamchiliklar (review minorlari, 2026-10-08) ───────────────────────────
+
+AUDIT_ACTIONS = (
+    "student.edit", "student.skill_add", "student.skill_verify", "student.skill_remove",
+    "student.language_add", "student.language_edit", "student.language_remove",
+    "student.project_add", "student.project_edit", "student.project_remove", "student.employment",
+)
+
+
+def test_new_audit_actions_have_labels() -> None:
+    """Faoliyat jurnali amal nomini `audit.<kod>` dan oladi — kalitsiz xom kod ko'rinardi."""
+    from app.core.i18n import t
+
+    for action in AUDIT_ACTIONS:
+        for lang in (UserLanguage.UZ, UserLanguage.RU, UserLanguage.EN):
+            assert t(f"audit.{action}", lang) != f"audit.{action}", (action, lang)
+
+
+async def test_blank_null_and_unsafe_inputs_are_422() -> None:
+    """`{"title": null}` NOT NULL ustunga tushib 500 berardi; bo'sh nomlar "" bo'lib
+    saqlanardi; `javascript:` havola saqlanardi."""
+    tag = uuid.uuid4().hex[:8]
+    w = None
+    try:
+        w = await _m16()._world(tag)
+        base = f"/admin/students/{w.student_id}"
+        async with _client() as c:
+            r = await c.post(f"{base}/projects", headers=w.headers, json={"title": "Robot"})
+            pid = r.json()["projects"][-1]["id"]
+            for method, path, body in (
+                ("patch", f"{base}/projects/{pid}", {"title": None}),
+                ("patch", f"{base}/projects/{pid}", {"skills": None}),
+                ("patch", f"{base}/projects/{pid}", {"title": "   "}),
+                ("patch", f"{base}/projects/{pid}", {"url": "javascript:alert(1)"}),
+                ("post", f"{base}/projects", {"title": "   "}),
+                ("post", f"{base}/projects", {"title": "X", "url": "ftp://x.uz"}),
+                ("post", f"{base}/skills", {"name": "   "}),
+                ("post", f"{base}/languages", {"code": " 1 ", "level": "B1"}),
+                ("patch", base, {"portfolio_url": "javascript:alert(1)"}),
+            ):
+                r = await getattr(c, method)(path, headers=w.headers, json=body)
+                assert r.status_code == 422, (body, r.status_code, r.text)
+            r = await c.patch(base, headers=w.headers, json={"portfolio_url": "https://github.com/sevinch"})
+            assert r.status_code == 200 and r.json()["portfolio_url"] == "https://github.com/sevinch"
+            # Sxemasiz havola rad etilmaydi — talaba ilovasi ham shu sxemadan o'tadi.
+            r = await c.patch(base, headers=w.headers, json={"portfolio_url": "github.com/sevinch"})
+            assert r.status_code == 200 and r.json()["portfolio_url"] == "https://github.com/sevinch", r.text
+    finally:
+        if w is not None:
+            await _cleanup(tag, w.student_id)
+        await _m16()._purge(tag)
+
+
+async def test_identity_fix_that_verifies_announces_it_and_relinks() -> None:
+    """Tahrir tasdiqlanmagan talabani reestr bo'yicha tasdiqlasa — talabaga xabar va jurnal
+    (`staff_verify` kabi); tasdiqlangan talabaning reestr bog'lanishi yangi ID'ga o'tadi."""
+    from app.models.registry import StudentRegistryEntry
+
+    tag = uuid.uuid4().hex[:8]
+    w = None
+    try:
+        w = await _m16()._world(tag)
+        st = await _student(w.student_id)
+        ids = [f"MV{tag}", f"MW{tag}"]
+        async with AsyncSessionLocal() as db:
+            await db.execute(text("UPDATE users SET telegram_id = :t WHERE id = :u"),
+                             {"t": int(tag, 16) + 7_000_000_000, "u": st.user_id})
+            entries = [StudentRegistryEntry(
+                student_id_number=i.upper(), full_name="ALIYEVA SEVINCH", source_sheet="t",
+                source_file=f"m59-{tag}", import_batch=uuid.uuid4(), is_active=True) for i in ids]
+            db.add_all(entries)
+            await db.commit()
+            entry_ids = [e.id for e in entries]
+        url = f"/admin/students/{w.student_id}"
+        async with _client() as c:
+            assert (await c.patch(url, headers=w.headers, json={"student_id_number": ids[0]})).status_code == 200
+        st = await _student(w.student_id)
+        assert st.registry_matched_at is not None and st.registry_entry_id == entry_ids[0]
+        async with AsyncSessionLocal() as db:
+            audited = (await db.execute(text(
+                "SELECT count(*) FROM audit_log WHERE action = 'student.registry_verify' AND target_id = :s"),
+                {"s": str(w.student_id)})).scalar()
+            told = (await db.execute(text(
+                "SELECT count(*) FROM notification_outbox WHERE template_key = 'notify.registry_verified'"
+                " AND recipient_user_id = :u"), {"u": st.user_id})).scalar()
+        assert audited == 1 and told == 1
+        async with _client() as c:   # tasdiqlangan talaba — reestr qatori yangi ID'ga bog'lanadi
+            assert (await c.patch(url, headers=w.headers, json={"student_id_number": ids[1]})).status_code == 200
+        assert (await _student(w.student_id)).registry_entry_id == entry_ids[1]
+    finally:
+        if w is not None:
+            await _cleanup(tag, w.student_id)
+        await _m16()._purge(tag)
+
+
+async def test_login_assigned_when_missing_and_kept_when_taken() -> None:
+    tag = uuid.uuid4().hex[:8]
+    w = None
+    try:
+        w = await _m16()._world(tag)
+        st = await _student(w.student_id)
+        async with AsyncSessionLocal() as db:
+            await db.execute(text("UPDATE users SET username = NULL WHERE id = :u"), {"u": st.user_id})
+            db.add(User(corporate_email=f"m59.{tag}.band@turin.uz", username=f"mb{tag}"))
+            await db.commit()
+        url = f"/admin/students/{w.student_id}"
+        async with _client() as c:
+            assert (await c.patch(url, headers=w.headers, json={"student_id_number": f"MA{tag}"})).status_code == 200
+            assert (await _student(w.student_id)).user.username == f"ma{tag}", "login yo'q edi — berilsin"
+            assert (await c.patch(url, headers=w.headers, json={"student_id_number": f"MB{tag}"})).status_code == 200
+            assert (await _student(w.student_id)).user.username == f"ma{tag}", "band login olinmasin"
+    finally:
+        if w is not None:
+            await _cleanup(tag, w.student_id)
+        await _m16()._purge(tag)
+
+
+async def test_digest_wait_is_capped_and_merge_relights_unread() -> None:
+    """Uzluksiz tahrir xabarni cheksiz surmasin (1 soat chegarasi); o'qilgan xabarga
+    yangi maydon qo'shilsa u yana o'qilmagan bo'lsin."""
+    from app.services import student_edit_service
+
+    tag = uuid.uuid4().hex[:8]
+    w = None
+    try:
+        w = await _m16()._world(tag)
+        for fields in (["phone_number"], ["bio"]):
+            async with AsyncSessionLocal() as db:
+                st = (await db.execute(select(Student).options(selectinload(Student.user))
+                                       .where(Student.id == w.student_id))).scalar_one()
+                await student_edit_service.notify_profile_edited(db, st, fields)
+                await db.commit()
+            if fields == ["phone_number"]:
+                async with AsyncSessionLocal() as db:
+                    await db.execute(text(
+                        "UPDATE notification_outbox SET created_at = now() - interval '2 hours', read_at = now()"
+                        " WHERE template_key = 'notify.profile_edited' AND recipient_user_id = :u"),
+                        {"u": st.user_id})
+                    await db.commit()
+        (row,) = await _digests(st.user_id)
+        assert row.payload["fields"] == ["@field.phone_number", "@field.bio"]
+        assert row.next_attempt_at <= datetime.now(UTC), "1 soatdan ortiq kutilmasin"
+        assert row.read_at is None, "yangi maydon — yana o'qilmagan"
+    finally:
+        if w is not None:
+            await _cleanup(tag, w.student_id)
+        await _m16()._purge(tag)
+
+
+async def test_edit_audit_records_client_ip() -> None:
+    tag = uuid.uuid4().hex[:8]
+    w = None
+    try:
+        w = await _m16()._world(tag)
+        base = f"/admin/students/{w.student_id}"
+        h = {**w.headers, "X-Real-IP": "10.1.2.3"}
+        async with _client() as c:
+            assert (await c.patch(base, headers=h, json={"bio": "Robototexnika"})).status_code == 200
+            assert (await c.post(f"{base}/skills", headers=h, json={"name": f"Zq{tag}"})).status_code == 200
+        async with AsyncSessionLocal() as db:
+            ips = set((await db.execute(text(
+                "SELECT ip FROM audit_log WHERE target_id = :s AND action IN ('student.edit', 'student.skill_add')"),
+                {"s": str(w.student_id)})).scalars())
+        assert ips == {"10.1.2.3"}, ips
+    finally:
+        if w is not None:
+            await _cleanup(tag, w.student_id)
+        await _m16()._purge(tag)

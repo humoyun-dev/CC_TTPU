@@ -161,7 +161,7 @@ if __name__ == "__main__":  # ponytail: freymvorksiz self-check
         Perm.JOB_WRITE, Perm.CANDIDATE_READ, Perm.SHORTLIST_RUN, Perm.DOCUMENT_REVIEW,
         Perm.DOSSIER_EXPORT, Perm.LIST_SHARE, Perm.CANDIDACY_OUTCOME,
         Perm.REQUEST_REVIEW, Perm.PROFILE_VERIFY, Perm.COMPANY_WRITE, Perm.LIST_MANAGE,
-        Perm.STUDENT_MESSAGE,
+        Perm.STUDENT_MESSAGE, Perm.STUDENT_EDIT,
     )
     for p in business:
         assert not has_perm(UserRole.SUPER_ADMIN, p), f"texnik admin {p} ni olmasin"

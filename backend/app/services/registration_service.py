@@ -531,9 +531,19 @@ async def staff_verify(db: AsyncSession, student: Student, *, actor: User) -> St
         return student
     student.registry_matched_at = datetime.now(UTC)
     student.registry_verified_by = actor.id
+    await announce_verified(db, student, actor=actor)
+    await db.flush()
+    return student
+
+
+async def announce_verified(
+    db: AsyncSession, student: Student, *, actor: User, ip: str | None = None, meta: dict | None = None
+) -> None:
+    """Talaba tasdiqlandi: jurnal + botga xabar (menyu ochiladi). Qo'lda tasdiqlash ham,
+    xodim tahriri reestrga moslab tasdiqlagani ham (qaror LG) — bitta joyda."""
     audit.record(
         db, action="student.registry_verify", actor=actor,
-        target_type="student", target_id=student.id,
+        target_type="student", target_id=student.id, meta=meta, ip=ip,
     )
     user = await db.get(User, student.user_id)
     if user is not None and user.telegram_id:
@@ -542,5 +552,3 @@ async def staff_verify(db: AsyncSession, student: Student, *, actor: User) -> St
             template_key="notify.registry_verified", dedup_key=f"registry:{student.id}:verified",
             language=user.language,
         )
-    await db.flush()
-    return student

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import date, datetime
 
@@ -27,6 +28,34 @@ class SkillOut(ORMModel):
     created_at: datetime
 
 
+_HTTP_URL = re.compile(r"^https?://[^\s/]+\S*$", re.IGNORECASE)
+_SCHEME = re.compile(r"^[a-z][a-z0-9+.-]*:", re.IGNORECASE)
+
+
+def http_url(v: str | None) -> str | None:
+    """Havola faqat `http(s)://` — `javascript:` va boshqa sxemalar saqlanmasin (review, qaror LG).
+
+    Sxemasiz manzil ("github.com/ali") rad etilmaydi — oldin qabul qilinardi, talaba
+    ilovasi ham shu sxemadan o'tadi: `https://` qo'shiladi.
+    """
+    if v is None or not v.strip():
+        return None
+    v = v.strip()
+    if not _SCHEME.match(v):
+        v = f"https://{v}"
+    if not _HTTP_URL.match(v):
+        raise ValueError("Havola http:// yoki https:// bilan boshlanishi kerak")
+    return v
+
+
+def not_blank(v: str) -> str:
+    """Bo'shliqlardan iborat nom "" bo'lib saqlanmasin."""
+    v = " ".join(v.split())
+    if not v:
+        raise ValueError("Bo'sh bo'lmasligi kerak")
+    return v
+
+
 class ProjectIn(BaseModel):
     """Loyiha — ko'nikmaning dalili (3-bosqich)."""
 
@@ -34,6 +63,9 @@ class ProjectIn(BaseModel):
     description: str | None = Field(default=None, max_length=4000)
     url: str | None = Field(default=None, max_length=500)
     skills: list[str] = Field(default_factory=list, max_length=30)
+
+    check_title = field_validator("title")(not_blank)
+    check_url = field_validator("url")(http_url)
 
 
 class ProjectOut(ORMModel):
