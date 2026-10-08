@@ -187,6 +187,14 @@ class Settings(BaseSettings):
         except ValueError:
             days = []
         return days or [2, 5, 7]
+
+    @property
+    def gemini_models(self) -> list[str]:
+        return [m.strip() for m in self.GEMINI_MODELS.split(",") if m.strip()]
+
+    @property
+    def gemini_light_models(self) -> list[str]:
+        return [m.strip() for m in self.GEMINI_LIGHT_MODELS.split(",") if m.strip()]
     # Tasdiqlash/bog'lash havolalari shu manzil asosida quriladi (frontend origin'i)
     PUBLIC_BASE_URL: str = "http://localhost:8080"
 
@@ -221,10 +229,20 @@ class Settings(BaseSettings):
     AI_PROVIDER: Literal["gemini", "local"] = "gemini"
 
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.5-flash"  # asosiy — barcha vazifalar (multimodal + matn)
-    # 503 UNAVAILABLE / 429 RESOURCE_EXHAUSTED / tarmoq uzilishida 1 marta qayta urinish:
-    GEMINI_FALLBACK_MODEL: str = "gemini-3.5-flash-lite"  # matnli metodlar zaxirasi
-    GEMINI_VISION_FALLBACK_MODEL: str = "gemini-2.5-pro"  # multimodal (hujjat) — boshqa klaster
+    # Model ZANJIRLARI (qaror LD). Vazifa o'z zanjirining birinchi modelidan
+    # boshlaydi; 429 / 5xx / tarmoq xatosida keyingisiga o'tadi. Kvota har
+    # model uchun ALOHIDA, ya'ni zanjir kunlik sig'imni ham ko'paytiradi.
+    # Og'ir — hujjat tekshiruvi va saralash bahosi; lite'ga TUSHMAYDI:
+    # hujjatda avto-tasdiq (DOC_VERIFY_AUTO_THRESHOLD) soxtalikni topishga bog'liq;
+    # saralashda 3.5-flash-lite baholash to'plamida 2/6 (2.5-flash 4/6) — nomzodni
+    # muntazam ortiqcha baholadi (2026-10-08, `scripts.ai_eval`).
+    GEMINI_MODELS: str = "gemini-2.5-flash,gemini-3.5-flash,gemini-3.8-flash"
+    # Yengil — chat, CV tahlili, CV o'qish: talaba xatoni o'zi tuzatadi, kichik model arzon.
+    # Oxirgisi oddiy flash — ikkala lite kvotasi tugasa ham xizmat to'xtamasin.
+    # (`gemini-2.5-flash-lite` 404 — yopilgan, qaror KP; 2026-10-08 da tekshirildi.)
+    GEMINI_LIGHT_MODELS: str = "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.7-flash"
+    # Embedding'da zanjir YO'Q: boshqa model boshqa vektor fazosi — aralashtirib
+    # bo'lmaydi (almashtirish = migratsiya + scripts/reembed.py).
     GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
 
     # Vazifaga qarab harorat (temperature)
@@ -278,6 +296,14 @@ class Settings(BaseSettings):
 
     # GPA shkalasi (TTPU uchun tasdiqlanishi kerak)
     GPA_SCALE_MAX: float = 4.0
+
+    @field_validator("GEMINI_MODELS", "GEMINI_LIGHT_MODELS")
+    @classmethod
+    def _non_empty_chain(cls, v: str) -> str:
+        # Bo'sh zanjir — har AI chaqiruvi jimgina yiqiladi; ishga tushishda to'xtatamiz.
+        if not any(m.strip() for m in v.split(",")):
+            raise ValueError("Gemini model zanjiri bo'sh bo'la olmaydi")
+        return v
 
     @field_validator("BACKEND_CORS_ORIGINS", mode="before")
     @classmethod

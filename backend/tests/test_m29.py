@@ -60,6 +60,17 @@ async def _purge(tag: str) -> None:
         await db.commit()
 
 
+async def _make_oldest(sid: uuid.UUID) -> None:
+    """Qatorni navbat BOSHIGA qo'yadi: test bazasida boshqa eskirgan qatorlar
+    bo'lishi mumkin, worker esa eng eskisidan boshlaydi."""
+    async with AsyncSessionLocal() as db:
+        await db.execute(
+            text("UPDATE students SET embedding_stale_at = '2000-01-01' WHERE id = :i"),
+            {"i": sid},
+        )
+        await db.commit()
+
+
 async def _onboard(tag: str) -> uuid.UUID:
     async with AsyncSessionLocal() as db:
         u = User(corporate_email=f"m29.{tag}@turin.uz", email_verified=True)
@@ -157,6 +168,8 @@ async def test_failed_row_goes_to_the_back_of_the_queue(monkeypatch) -> None:
     tag = uuid.uuid4().hex[:8]
     try:
         sid = await _onboard(tag)
+        # Worker birinchi xatoda to'xtaydi — bizning qator BIRINCHI olinsin.
+        await _make_oldest(sid)
         async with AsyncSessionLocal() as db:
             before = (await db.get(Student, sid)).embedding_stale_at
 
@@ -169,6 +182,45 @@ async def test_failed_row_goes_to_the_back_of_the_queue(monkeypatch) -> None:
             assert st.embedding_stale_at > before, "navbat oxiriga surilmadi"
     finally:
         await _purge(tag)
+
+
+@pytest.mark.asyncio
+async def test_drain_stops_at_the_first_failure(monkeypatch) -> None:
+    """AI javob bermasa tik qolgan qatorlarga URILMAYDI.
+
+    TOPILGAN (2026-10, prod): eski bazadan ko'chirilgan talabalar navbatga
+    tushdi, bepul kvota ~10 daqiqada tugadi, worker esa har daqiqada 50
+    talaba + 50 vakansiyaga urilib turdi. Rad javoblari ham ichki kunlik
+    byudjetdan (`AI_DAILY_CALL_LIMIT`) yeydi — u tugasa chat va saralash
+    ham to'xtardi.
+    """
+    from app.workers import embedding_tasks
+
+    calls: list[str] = []
+
+    class _Down:
+        async def embed_text(self, text_: str):
+            calls.append(text_)
+            raise RuntimeError("429 RESOURCE_EXHAUSTED")
+
+    monkeypatch.setattr(student_service, "get_ai_provider", lambda: _Down())
+    monkeypatch.setattr(job_service, "get_ai_provider", lambda: _Fine())
+
+    tags = [uuid.uuid4().hex[:8] for _ in range(2)]
+    try:
+        for t in tags:
+            await _make_oldest(await _onboard(t))
+        done = await embedding_tasks._tick_once()
+        assert len(calls) == 1, f"birinchi xatodan keyin {len(calls)} marta urildi"
+        assert done["failed"] == 1
+    finally:
+        for t in tags:
+            await _purge(t)
+
+
+class _Fine:
+    async def embed_text(self, text_: str):
+        return [0.01] * 768
 
 
 @pytest.mark.asyncio

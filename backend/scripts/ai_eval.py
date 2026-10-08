@@ -4,7 +4,7 @@
     docker compose run --rm api python -m scripts.ai_eval --write   # bazaviy natija sifatida saqlaydi
     docker compose run --rm api python -m scripts.ai_eval --status  # AI chaqirmaydi
 
-QACHON: prompt (`app/ai_pipeline/prompts/shortlisting.py`), model (`GEMINI_MODEL`)
+QACHON: prompt (`app/ai_pipeline/prompts/shortlisting.py`), model (`GEMINI_MODELS` boshi)
 yoki namunalar (`eval/shortlisting/samples.json`) o'zgarganda. Prompt o'zgarib,
 `--write` qilinmasa CI (`test_m37`) yiqiladi; model o'zgarsa `ops/health`
 ogohlantiradi.

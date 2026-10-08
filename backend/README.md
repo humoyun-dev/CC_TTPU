@@ -75,8 +75,11 @@ alembic revision -m "..."     # yangi migratsiya (autogenerate uchun modellarni 
    muhandislik konteksti uzatiladi (`ai_pipeline/pii_masker.py`). Sertifikat
    tasviridagi ism model tomonidan **o'qiladi**, lekin ism mosligi backend'da
    bazadagi qiymat bilan solishtiriladi — modelga "bu talaba X" deyilmaydi.
-3. **Model versiyasi.** `GEMINI_MODEL` sozlamada (standart `gemini-3.8-flash` —
-   2026-09 holatiga eng so'nggi barqaror Flash). Changelog'ni tekshirib turing.
+3. **Model zanjirlari (qaror LD).** `GEMINI_MODELS` (og'ir: hujjat tekshiruvi,
+   saralash bahosi) va `GEMINI_LIGHT_MODELS` (yengil va arzon: chat, CV) —
+   vergul bilan ro'yxat; xato yoki kvota tugasa keyingi modelga o'tiladi.
+   Saralash modelini almashtirishdan oldin `python -m scripts.ai_eval`.
+   Google modelni yopsa (404) zanjir o'zi o'tadi, lekin ro'yxatni yangilang.
 4. **Embedding o'lchami.** `EMBEDDING_DIM=768` — `vector(768)` ustun bilan qat'iy
    sinxron. Gemini `gemini-embedding-001` + `output_dimensionality=768`
    (< 3072 bo'lgani uchun L2-normalizatsiya qilinadi). Provayder almashsa,

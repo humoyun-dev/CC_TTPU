@@ -1,11 +1,14 @@
 """Google Gemini provayderi (Google Gen AI SDK — `google-genai`).
 
-Fallback strategiyasi (`_generate`): asosiy model 503 UNAVAILABLE / 429
-RESOURCE_EXHAUSTED / 5xx / tarmoq uzilishi qaytarsa — BIR marta zaxira model
-bilan qayta uriniladi. 4xx (400 INVALID_ARGUMENT, 403) — modelni almashtirish
+Model almashish (`_generate`, qaror LD): vazifa o'z ZANJIRIDAN boshlaydi va
+404 (yopilgan model) / 429 RESOURCE_EXHAUSTED / 5xx / tarmoq uzilishida zanjirdagi
+keyingi modelga o'tadi. 4xx (400 INVALID_ARGUMENT, 403) — modelni almashtirish
 befoyda, to'g'ridan-to'g'ri raise qilinadi.
-  - multimodal (verify_document, parse_resume) -> GEMINI_VISION_FALLBACK_MODEL
-  - matnli (score_candidate, chat)              -> GEMINI_FALLBACK_MODEL
+  - og'ir   (verify_document, score_candidate) -> GEMINI_MODELS
+  - yengil  (parse_resume, review_cv, chat)    -> GEMINI_LIGHT_MODELS
+
+429 / 404 olgan model bir muddat CHETLAB o'tiladi (`_cooldown`): kvotasi tugagan
+modelga har chaqiruvda qayta urilish faqat kechikish va byudjet sanog'i.
 """
 from __future__ import annotations
 
@@ -13,6 +16,7 @@ import json
 import logging
 import math
 from datetime import date
+from time import monotonic
 
 import httpx
 from google import genai
@@ -38,8 +42,21 @@ from app.models.enums import DocType
 
 logger = logging.getLogger("ttpu.gemini")
 
-# Qayta urinishga arziydigan HTTP kodlari (yuklama / server / vaqtinchalik)
-_RETRYABLE = {429, 500, 502, 503, 504}
+# Keyingi modelga o'tishga arziydigan HTTP kodlari: yuklama / server / vaqtinchalik,
+# 404 esa — model Google tomonidan yopilgan (qaror KP: bitta yopilgan model
+# butun AI'ni to'xtatgan edi).
+_RETRYABLE = {404, 429, 500, 502, 503, 504}
+
+# Model -> qachongacha chetlab o'tiladi (monotonic soniya).
+# ponytail: jarayon xotirasida — har uvicorn/worker jarayoni 429 ni o'zi bir
+# marta ko'radi; jarayonlar ko'payib bu sezilsa Redis'ga ko'chiriladi.
+_cooldown: dict[str, float] = {}
+
+
+def _cooldown_seconds(exc: APIError) -> int:
+    # Yopilgan model (404) qaytmaydi; kunlik kvota tugagan bo'lsa (quotaId
+    # "...PerDay...") daqiqalik kutish befoyda — har daqiqa yana rad javobi.
+    return 3600 if exc.code == 404 or "PerDay" in str(exc) else 60
 
 
 class _GDoc(BaseModel):
@@ -114,15 +131,15 @@ class GeminiProvider(AIProvider):
 
     def __init__(self) -> None:
         self._client = genai.Client(api_key=settings.GEMINI_API_KEY)
-        self._model = settings.GEMINI_MODEL
         self._embed_model = settings.GEMINI_EMBEDDING_MODEL
 
-    async def _generate(self, *, contents, config, vision: bool = False):
-        """generate_content — 503/429/5xx/tarmoq xatosida 1 marta zaxira model bilan."""
-        fallback = (
-            settings.GEMINI_VISION_FALLBACK_MODEL if vision else settings.GEMINI_FALLBACK_MODEL
-        )
-        models = [self._model] if self._model == fallback else [self._model, fallback]
+    async def _generate(self, *, contents, config, heavy: bool = False):
+        """generate_content — zanjir bo'ylab: 404/429/5xx/tarmoq xatosida keyingi model."""
+        chain = settings.gemini_models if heavy else settings.gemini_light_models
+        now = monotonic()
+        # Hammasi chetlatilgan bo'lsa ham to'liq zanjir sinaladi — urinmasdan
+        # rad etish hozirgidan yomonroq bo'lardi.
+        models = [m for m in chain if _cooldown.get(m, 0) <= now] or chain
         last: Exception | None = None
         for i, model in enumerate(models):
             try:
@@ -130,14 +147,17 @@ class GeminiProvider(AIProvider):
                     model=model, contents=contents, config=config
                 )
             except APIError as exc:
-                if i + 1 < len(models) and getattr(exc, "code", None) in _RETRYABLE:
-                    logger.warning("Gemini %s (%s) -> zaxira %s", model, exc.code, fallback)
+                code = getattr(exc, "code", None)
+                if code in (404, 429):
+                    _cooldown[model] = monotonic() + _cooldown_seconds(exc)
+                if i + 1 < len(models) and code in _RETRYABLE:
+                    logger.warning("Gemini %s (%s) -> %s", model, code, models[i + 1])
                     last = exc
                     continue
                 raise
             except (httpx.TransportError, httpx.TimeoutException) as exc:  # tarmoq
                 if i + 1 < len(models):
-                    logger.warning("Gemini %s tarmoq xatosi -> zaxira %s: %s", model, fallback, exc)
+                    logger.warning("Gemini %s tarmoq xatosi -> %s: %s", model, models[i + 1], exc)
                     last = exc
                     continue
                 raise  # oxirgi model — tarmoq xatosini uzatamiz (avval `raise None` bo'lardi)
@@ -157,7 +177,7 @@ class GeminiProvider(AIProvider):
                 response_schema=_GDoc,
                 temperature=settings.AI_VERIFY_TEMPERATURE,
             ),
-            vision=True,
+            heavy=True,
         )
         data = _payload(resp)
         return DocumentVerificationResult(**_GDoc(**data).model_dump(), raw=data)
@@ -190,7 +210,6 @@ class GeminiProvider(AIProvider):
                 response_schema=_GResume,
                 temperature=settings.AI_PARSE_TEMPERATURE,
             ),
-            vision=True,
         )
         data = _payload(resp)
         return ResumeParseResult(**_GResume(**data).model_dump(), raw=data)
@@ -218,6 +237,7 @@ class GeminiProvider(AIProvider):
                 response_schema=_GMatch,
                 temperature=settings.AI_SHORTLIST_TEMPERATURE,
             ),
+            heavy=True,
         )
         return CandidateMatchResult(**_GMatch(**_payload(resp)).model_dump())
 

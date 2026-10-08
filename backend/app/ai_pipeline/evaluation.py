@@ -33,7 +33,8 @@ BASELINE = EVAL_DIR / "baseline.json"
 
 
 def model_id() -> str:
-    model = settings.GEMINI_MODEL if settings.AI_PROVIDER == "gemini" else settings.LOCAL_AI_MODEL
+    # Saralash bahosi OG'IR zanjirda (qaror LD) — o'lchov uning birinchi modeli bilan.
+    model = settings.gemini_models[0] if settings.AI_PROVIDER == "gemini" else settings.LOCAL_AI_MODEL
     return f"{settings.AI_PROVIDER}:{model}"
 
 
