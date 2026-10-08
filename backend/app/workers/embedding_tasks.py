@@ -120,6 +120,12 @@ async def _drain(
                 # suriladi. Eski vektor saqlanib qoladi (bo'lsa).
                 row.embedding_stale_at = datetime.now(UTC)
                 done["failed"] += 1
+                await db.commit()
+                # AI javob bermayapti (kvota / uzilish / byudjet) — qolgan 49 taga
+                # ham urilish faqat rad javoblari va kunlik byudjetni yoqadi:
+                # 2026-10 da kvota tugagach worker daqiqasiga ~100 marta urilib
+                # turdi. Keyingi tikda qayta uriniladi.
+                return
             else:
                 setattr(row, field, vec)
                 row.embedding_hash = digest
