@@ -540,7 +540,7 @@ async def test_identity_fix_keeps_verified_or_verifies() -> None:
             officer = await db.get(User, w.officer_id)
             assert st.registry_matched_at is not None and st.registry_verified_by == officer.id
 
-        new_id = f"MX{tag.upper()}"
+        new_id = f"MX{tag}"   # kichik harf: m16 `_purge` `%{tag}` bilan izlaydi
         async with AsyncSessionLocal() as db:   # 2) tasdiqlanmagan + reestrga mos ID
             st = await db.get(Student, w.student_id)
             st.registry_matched_at, st.registry_verified_by = None, None

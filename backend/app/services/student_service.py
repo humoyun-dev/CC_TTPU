@@ -604,6 +604,11 @@ async def staff_profile(db: AsyncSession, student_id) -> dict:
         "data_source": student.data_source.value,
         "share_with_employers": student.share_with_employers,
         "created_at": student.created_at,
+        "updated_at": student.updated_at,
+        "bio": student.bio,
+        "work_mode": student.work_mode.value if student.work_mode else None,
+        "available_from": student.available_from,
+        "portfolio_url": student.portfolio_url,
         "registry": {
             "verified": student.registry_matched_at is not None,
             "verified_at": student.registry_matched_at,

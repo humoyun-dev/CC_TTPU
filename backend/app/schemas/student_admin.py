@@ -45,6 +45,12 @@ class StaffStudentProfile(BaseModel):
     data_source: str
     share_with_employers: bool | None = None
     created_at: datetime
+    # Tahrirlash (qaror LG): `updated_at` — boshqa xodim o'zgartirganini aniqlash uchun.
+    updated_at: datetime
+    bio: str | None = None
+    work_mode: str | None = None
+    available_from: date | None = None
+    portfolio_url: str | None = None
     registry: RegistryInfo
     registration: dict[str, Any] | None = None
     surveys: list[SurveyOut] = []
