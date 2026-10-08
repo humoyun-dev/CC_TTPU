@@ -374,7 +374,8 @@ async def test_staff_email_is_vouched_and_cannot_be_reclaimed() -> None:
         async with _client() as c:
             assert (await c.patch(url, headers=w.headers, json={"email": "kimdir@gmail.com"})).status_code == 422
             assert (await c.patch(url, headers=w.headers, json={"email": new})).status_code == 200
-            await c.post("/auth/register", json={"email": new, "password": "Begona-parol-2026"})
+            # Parol ish vaqtida yasaladi — koddagi literal maxfiy kalit skanerini (GitGuardian) chalg'itardi.
+            await c.post("/auth/register", json={"email": new, "password": f"B-{uuid.uuid4().hex}"})
         st = await _student(w.student_id)
         assert st.user.email_verified is True, "xodim pochtani kafolatlaydi"
         assert st.user.password_hash == "eski-xesh", "begona odam talaba parolini almashtirdi"
