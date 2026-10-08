@@ -22,12 +22,22 @@ from app.core import audit
 from app.core.i18n import t
 from app.models.catalog import CatalogItem
 
-from app.models.enums import CatalogItemType, NotificationChannel, OutboxStatus
+from app.models.enums import CatalogItemType, NotificationChannel, OutboxStatus, SkillSource, SurveySource
 from app.models.event import NotificationOutbox
-from app.models.student import Student
+from app.models.student import Student, StudentLanguage, StudentProject, StudentSkill
 from app.models.user import User
-from app.schemas.student_edit import StaffStudentPatch
-from app.services import outbox_service, registry_service, student_service
+from app.schemas.student_edit import (
+    ProjectIn,
+    StaffEmploymentIn,
+    StaffLanguageIn,
+    StaffLanguagePatch,
+    StaffProjectPatch,
+    StaffSkillIn,
+    StaffSkillPatch,
+    StaffStudentPatch,
+)
+from app.schemas.survey import SurveyIn
+from app.services import outbox_service, registry_service, skill_catalog, student_service, survey_service
 
 DIGEST_DELAY = timedelta(minutes=10)
 _TEMPLATE = "notify.profile_edited"
@@ -192,4 +202,135 @@ async def edit_fields(db: AsyncSession, student_id: uuid.UUID, payload: StaffStu
     if IDENTITY & changes.keys():
         await _after_identity_change(db, st, actor)
     await changed(db, st, actor, list(changes), "student.edit", {"changes": changes})
+    return st
+
+
+# ── Ro'yxatlar ──────────────────────────────────────────────────────────
+
+def _find(items, item_id, lang: str):
+    found = next((x for x in items if x.id == item_id), None)
+    if found is None:
+        raise _err(404, "staff.item_not_found", lang)
+    return found
+
+
+async def add_skill(db, student_id, payload: StaffSkillIn, actor: User) -> Student:
+    lang = actor.language.value
+    st = await load(db, student_id, lang)
+    name = skill_catalog.canonical(payload.name, await skill_catalog.alias_map(db))[:100]
+    if any(skill_catalog.key(s.skill_name) == skill_catalog.key(name) for s in st.skills):
+        raise _err(409, "staff.skill_exists", lang)
+    st.skills.append(StudentSkill(skill_name=name, proficiency_level="—",
+                                  is_verified=payload.verified, source=SkillSource.STAFF.value))
+    await changed(db, st, actor, ["skills"], "student.skill_add",
+                  {"name": name, "verified": payload.verified})
+    return st
+
+
+async def set_skill(db, student_id, item_id, payload: StaffSkillPatch, actor: User) -> Student:
+    lang = actor.language.value
+    st = await load(db, student_id, lang)
+    skill = _find(st.skills, item_id, lang)
+    skill.is_verified = payload.verified
+    await changed(db, st, actor, ["skills"], "student.skill_verify",
+                  {"name": skill.skill_name, "verified": payload.verified})
+    return st
+
+
+async def remove_skill(db, student_id, item_id, actor: User) -> Student:
+    lang = actor.language.value
+    st = await load(db, student_id, lang)
+    skill = _find(st.skills, item_id, lang)
+    st.skills.remove(skill)
+    await changed(db, st, actor, ["skills"], "student.skill_remove", {"name": skill.skill_name})
+    return st
+
+
+async def add_language(db, student_id, payload: StaffLanguageIn, actor: User) -> Student:
+    lang = actor.language.value
+    st = await load(db, student_id, lang)
+    code = payload.code.strip().lower()
+    if any(x.language_code == code for x in st.languages):
+        raise _err(409, "staff.language_exists", lang)
+    st.languages.append(StudentLanguage(language_code=code, level=payload.level,
+                                        is_verified=payload.verified))
+    await changed(db, st, actor, ["languages"], "student.language_add",
+                  {"code": code, "level": payload.level.value})
+    return st
+
+
+async def set_language(db, student_id, item_id, payload: StaffLanguagePatch, actor: User) -> Student:
+    lang = actor.language.value
+    st = await load(db, student_id, lang)
+    row = _find(st.languages, item_id, lang)
+    meta = {"code": row.language_code}
+    if payload.level is not None:
+        meta["level"] = [row.level.value, payload.level.value]
+        row.level = payload.level
+    if payload.verified is not None:
+        meta["verified"] = payload.verified
+        row.is_verified = payload.verified
+    await changed(db, st, actor, ["languages"], "student.language_edit", meta)
+    return st
+
+
+async def remove_language(db, student_id, item_id, actor: User) -> Student:
+    lang = actor.language.value
+    st = await load(db, student_id, lang)
+    row = _find(st.languages, item_id, lang)
+    st.languages.remove(row)
+    await changed(db, st, actor, ["languages"], "student.language_remove", {"code": row.language_code})
+    return st
+
+
+async def add_project(db, student_id, payload: ProjectIn, actor: User) -> Student:
+    lang = actor.language.value
+    st = await load(db, student_id, lang)
+    data = payload.model_dump()
+    data["skills"] = await skill_catalog.normalize(db, data["skills"])
+    data["title"] = data["title"].strip()
+    st.projects.append(StudentProject(**data))
+    await changed(db, st, actor, ["projects"], "student.project_add", {"title": data["title"]})
+    return st
+
+
+async def set_project(db, student_id, item_id, payload: StaffProjectPatch, actor: User) -> Student:
+    lang = actor.language.value
+    st = await load(db, student_id, lang)
+    project = _find(st.projects, item_id, lang)
+    data = payload.model_dump(exclude_unset=True)
+    if "skills" in data and data["skills"] is not None:
+        data["skills"] = await skill_catalog.normalize(db, data["skills"])
+    if data.get("title") is not None:
+        data["title"] = data["title"].strip()
+    for k, v in data.items():
+        setattr(project, k, v)
+    await changed(db, st, actor, ["projects"], "student.project_edit",
+                  {"title": project.title, "fields": sorted(data)})
+    return st
+
+
+async def remove_project(db, student_id, item_id, actor: User) -> Student:
+    lang = actor.language.value
+    st = await load(db, student_id, lang)
+    project = _find(st.projects, item_id, lang)
+    st.projects.remove(project)
+    await changed(db, st, actor, ["projects"], "student.project_remove", {"title": project.title})
+    return st
+
+
+# ── Bandlik holati ──────────────────────────────────────────────────────
+
+async def record_employment(db, student_id, payload: StaffEmploymentIn, actor: User) -> Student:
+    """Yangi holat — `SURVEY` manbasi, `recorded_by` xodim (hisobotlar o'zi bildirgandan
+    ajratadi, qaror LA o'zgarmaydi). Eski holatlar tarix bo'lib qoladi."""
+    st = await load(db, student_id, actor.language.value)
+    await survey_service.record(
+        db, st.id,
+        SurveyIn(status=payload.status, company_name=payload.company_name,
+                 position=payload.position, answers={"via": "staff"}),
+        source=SurveySource.SURVEY, recorded_by=actor.id,
+    )
+    await changed(db, st, actor, ["employment"], "student.employment",
+                  {"status": payload.status.value, "company_name": payload.company_name})
     return st

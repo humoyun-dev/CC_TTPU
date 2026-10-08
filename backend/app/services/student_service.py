@@ -548,6 +548,7 @@ async def staff_profile(db: AsyncSession, student_id) -> dict:
             .options(
                 selectinload(Student.user), selectinload(Student.program), selectinload(Student.region),
                 selectinload(Student.skills), selectinload(Student.languages),
+                selectinload(Student.projects),
             )
             .where(Student.id == student_id)
         )
@@ -643,11 +644,17 @@ async def staff_profile(db: AsyncSession, student_id) -> dict:
         ],
         "assistant_memory": await memory_service.staff_view(db, student.id),
         "skills": [
-            {"name": s.skill_name, "verified": s.is_verified, "source": s.source} for s in student.skills
+            {"id": s.id, "name": s.skill_name, "verified": s.is_verified, "source": s.source}
+            for s in student.skills
         ],
         "languages": [
-            {"code": x.language_code, "level": x.level.value, "verified": x.is_verified}
+            {"id": x.id, "code": x.language_code, "level": x.level.value, "verified": x.is_verified}
             for x in student.languages
+        ],
+        "projects": [
+            {"id": p.id, "title": p.title, "description": p.description, "url": p.url,
+             "skills": list(p.skills)}
+            for p in student.projects
         ],
     }
 

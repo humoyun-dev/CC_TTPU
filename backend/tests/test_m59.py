@@ -289,3 +289,67 @@ async def test_identity_fix_keeps_verified_or_verifies() -> None:
         if w is not None:
             await _cleanup(tag, w.student_id)
         await _m16()._purge(tag)
+
+
+# ── 3. Ro'yxatlar va bandlik ──────────────────────────────────────────────
+
+async def test_skills_languages_projects_and_employment() -> None:
+    tag = uuid.uuid4().hex[:8]
+    w = None
+    try:
+        w = await _m16()._world(tag)
+        base = f"/admin/students/{w.student_id}"
+        skill = f"Zq{tag}"   # katalogda yo'q nom — natija katalog tarkibiga bog'liq bo'lmasin
+        async with _client() as c:
+            r = await c.post(f"{base}/skills", headers=w.headers, json={"name": skill, "verified": True})
+            assert r.status_code == 200, r.text
+            sk = next(s for s in r.json()["skills"] if s["name"] == skill)
+            assert sk["verified"] is True and sk["source"] == "STAFF"
+            assert (await c.post(f"{base}/skills", headers=w.headers,
+                                 json={"name": f"  {skill.lower()} "})).status_code == 409   # takror
+            r = await c.patch(f"{base}/skills/{sk['id']}", headers=w.headers, json={"verified": False})
+            assert next(s for s in r.json()["skills"] if s["id"] == sk["id"])["verified"] is False
+            r = await c.delete(f"{base}/skills/{sk['id']}", headers=w.headers)
+            assert all(s["name"] != skill for s in r.json()["skills"])
+            assert (await c.delete(f"{base}/skills/{sk['id']}", headers=w.headers)).status_code == 404
+
+            r = await c.post(f"{base}/languages", headers=w.headers, json={"code": "DE", "level": "A2"})
+            lang = next(x for x in r.json()["languages"] if x["code"] == "de")
+            assert (await c.post(f"{base}/languages", headers=w.headers,
+                                 json={"code": "de", "level": "B1"})).status_code == 409
+            r = await c.patch(f"{base}/languages/{lang['id']}", headers=w.headers,
+                              json={"level": "B1", "verified": True})
+            assert next(x for x in r.json()["languages"] if x["id"] == lang["id"])["level"] == "B1"
+            r = await c.delete(f"{base}/languages/{lang['id']}", headers=w.headers)
+            assert all(x["code"] != "de" for x in r.json()["languages"])
+
+            r = await c.post(f"{base}/projects", headers=w.headers,
+                             json={"title": "Robot qo'l", "skills": [skill, f" {skill.lower()}  "]})
+            pr = r.json()["projects"][-1]
+            assert pr["title"] == "Robot qo'l" and pr["skills"] == [skill]   # skill_catalog.normalize
+            r = await c.patch(f"{base}/projects/{pr['id']}", headers=w.headers,
+                              json={"description": "ROS bilan"})
+            assert r.json()["projects"][-1]["description"] == "ROS bilan"
+            r = await c.delete(f"{base}/projects/{pr['id']}", headers=w.headers)
+            assert all(p["id"] != pr["id"] for p in r.json()["projects"])
+
+            r = await c.post(f"{base}/employment", headers=w.headers,
+                             json={"status": "EMPLOYED", "company_name": "Uzauto", "position": "Muhandis"})
+            assert r.status_code == 200
+            latest = r.json()["surveys"][0]
+            assert (latest["status"], latest["company_name"]) == ("EMPLOYED", "Uzauto")
+        async with AsyncSessionLocal() as db:
+            actions = set((await db.execute(text(
+                "SELECT action FROM audit_log WHERE target_id = :s"), {"s": str(w.student_id)})).scalars())
+            rec = (await db.execute(text(
+                "SELECT recorded_by, source FROM employment_surveys WHERE student_id = :s"
+                " AND recorded_by IS NOT NULL"), {"s": w.student_id})).one()
+        assert {"student.skill_add", "student.skill_verify", "student.skill_remove",
+                "student.language_add", "student.language_edit", "student.language_remove",
+                "student.project_add", "student.project_edit", "student.project_remove",
+                "student.employment"} <= actions
+        assert rec.source == "SURVEY" and rec.recorded_by == w.officer_id
+    finally:
+        if w is not None:
+            await _cleanup(tag, w.student_id)
+        await _m16()._purge(tag)

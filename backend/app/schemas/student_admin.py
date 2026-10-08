@@ -51,6 +51,7 @@ class StaffStudentProfile(BaseModel):
     work_mode: str | None = None
     available_from: date | None = None
     portfolio_url: str | None = None
+    projects: list[dict[str, Any]] = []
     registry: RegistryInfo
     registration: dict[str, Any] | None = None
     surveys: list[SurveyOut] = []
