@@ -407,7 +407,8 @@ async def _chunk(doc_id, ord_: int, body: str, vec=None) -> uuid.UUID:
 def test_fts_query_prefixes_words() -> None:
     from app.services.knowledge_search import fts_query
 
-    assert fts_query("Hujjatni qanday yuklayman?") == "hujjat:* | qanday:* | yuklay:*"
+    # "qanday" — yordamchi so'z, qidiruvga kirmaydi (review, 2026-10-08).
+    assert fts_query("Hujjatni qanday yuklayman?") == "hujjat:* | yuklay:*"
     assert fts_query("o'qish") == "qish:*"         # apostrof — so'z chegarasi (tsvector ham shunday)
     assert fts_query("a, b!") is None
 
@@ -796,5 +797,102 @@ async def test_prune_keeps_knowledge_files(monkeypatch, capsys) -> None:
         await prune._orphan_objects(apply=False)
         out = capsys.readouterr().out
         assert f"junk/{tag}" in out and ours not in out, "bilim bazasi fayli yetim deb topildi"
+    finally:
+        await _purge(tag)
+
+
+# ── Yakuniy review tuzatishlari (2026-10-08) ──────────────────────────────
+
+async def test_nul_bytes_are_stripped(monkeypatch) -> None:
+    """UTF-16 .txt yoki ba'zi PDF shriftlari matnga NUL beradi — Postgres uni rad etadi."""
+    from app.services import knowledge_service
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        doc_id = await _doc(tag, status=PENDING, name="utf16.txt")
+        _bytes_for(monkeypatch, "Ariza tartibi".encode("utf-16-le"))
+        assert await knowledge_service.index_document(doc_id, 1) == "ok"
+        (c,) = await _chunks(doc_id)
+        assert "\x00" not in c.text and "Ariza" in c.text
+    finally:
+        await _purge(tag)
+
+
+async def test_bad_document_does_not_block_the_queue(monkeypatch) -> None:
+    """Kutilmagan xato (buzuq DOCX, zlib) bitta hujjatni FAILED qiladi — navbat to'xtamaydi.
+
+    Ilgari xato `index_pending` siklidan chiqib ketardi; hujjat PENDING va eng
+    eski bo'lib qolar, har tikda birinchi olinib, keyingi yuklanganlar hech
+    qachon indekslanmasdi.
+    """
+    from app.services import knowledge_service
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        bad = await _doc(tag, status=PENDING, name="buzuq.txt")
+        good = await _doc(tag, status=PENDING, name="yaxshi.txt")
+        async with AsyncSessionLocal() as db:   # yomoni navbatda birinchi
+            await db.execute(text("UPDATE knowledge_documents SET updated_at = '2000-01-01'"
+                                  " WHERE id = :i"), {"i": bad})
+            await db.commit()
+        _bytes_for(monkeypatch, b"Stajirovka tartibi.")
+        real = knowledge_service.extract_text
+
+        def flaky(data, key):
+            if key.endswith("buzuq.txt"):
+                raise RuntimeError("zlib.error: invalid stored block lengths")
+            return real(data, key)
+
+        monkeypatch.setattr(knowledge_service, "extract_text", flaky)
+        await knowledge_service.index_pending()
+        async with AsyncSessionLocal() as db:
+            got = {d.id: (d.status, d.error) for d in (await db.execute(
+                select(KnowledgeDocument).where(KnowledgeDocument.id.in_([bad, good])))).scalars()}
+        assert got == {bad: (FAILED, "unreadable"), good: (READY, None)}
+    finally:
+        await _purge(tag)
+
+
+async def test_common_words_do_not_pull_sources(monkeypatch) -> None:
+    """"haqida", "ma'lumot", "bering" hamma hujjatda bor — ular manba topmasin."""
+    from app.services import knowledge_search
+
+    monkeypatch.setattr(knowledge_search, "get_ai_provider", lambda: _Topics())
+    tag = uuid.uuid4().hex[:8]
+    try:
+        doc_id = await _doc(tag)
+        await _chunk(doc_id, 0, "Hujjat haqida ma'lumot bering: qachon va qanday topshiriladi.", None)
+        async with AsyncSessionLocal() as db:
+            off = await knowledge_search.search(db, "Yotoqxona haqida ma'lumot bering", staff=False)
+            on = await knowledge_search.search(db, "Hujjat qachon topshiriladi?", staff=False)
+        assert doc_id not in {h.document_id for h in off}, "yordamchi so'zlar manba topdi"
+        assert doc_id in {h.document_id for h in on}, "mazmunli so'z endi topilmayapti"
+    finally:
+        await _purge(tag)
+
+
+async def test_delete_survives_storage_failure(monkeypatch) -> None:
+    """Baza o'zgargach MinIO xatosi DELETE ni 500 qilmasin (fayl prune bilan tozalanadi)."""
+    from app.models.enums import UserRole
+    from app.services import knowledge_service
+
+    _no_minio(monkeypatch)
+
+    def boom(name):
+        raise ConnectionError("minio yo'q")
+
+    monkeypatch.setattr(knowledge_service.storage, "remove_document", boom)
+    tag = uuid.uuid4().hex[:8]
+    try:
+        h = await _token(tag, UserRole.PLACEMENT_OFFICER)
+        async with _client() as c:
+            r = await c.post("/admin/knowledge/documents", headers=h,
+                             data={"title": f"Nizom {tag}", "audience": "STUDENT"},
+                             files={"file": ("nizom.txt", b"Matn.", "text/plain")})
+            doc_id = r.json()["id"]
+            r = await c.delete(f"/admin/knowledge/documents/{doc_id}", headers=h)
+        assert r.status_code == 204
+        async with AsyncSessionLocal() as db:
+            assert await db.get(KnowledgeDocument, uuid.UUID(doc_id)) is None
     finally:
         await _purge(tag)

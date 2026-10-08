@@ -292,9 +292,11 @@ class Settings(BaseSettings):
     AI_DAILY_CALL_LIMIT: int = 2000
 
     # ── Bilim bazasi (RAG, qaror LE) ────────────────────────────────────
-    # Kosinus o'xshashligi shundan past bo'lak manba hisoblanmaydi. Jonli
-    # tekshiruvda kalibrlanadi (gemini-embedding-001, 768 o'lcham).
-    KNOWLEDGE_MIN_SIMILARITY: float = 0.6
+    # Kosinus o'xshashligi shundan past bo'lak manba hisoblanmaydi.
+    # Kalibrlash (2026-10-08, gemini-embedding-001, 768, qo'llanmaning 9 hujjati):
+    # mos savollar 0.588–0.812 (eng pasti ruscha — tillararo), mos emaslari
+    # 0.543–0.583 -> o'rtasi. Oraliq TOR: haqiqiy hujjatlar yuklangach qayta o'lchang.
+    KNOWLEDGE_MIN_SIMILARITY: float = 0.585
     # Bitta hujjat bo'laklari chegarasi: bitta ulkan fayl kunlik embedding
     # kvotasini yemasin ("hujjat juda katta — bo'lib yuklang").
     KNOWLEDGE_MAX_CHUNKS: int = 400

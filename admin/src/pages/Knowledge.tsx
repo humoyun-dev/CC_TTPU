@@ -191,6 +191,8 @@ function DocRow({ d, index, onDone }: { d: KnowledgeDoc; index: number; onDone: 
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
+              // Qiymat tozalanadi — o'sha nomli (tahrirlangan) faylni qayta tanlash ham ishlasin.
+              e.target.value = "";
               if (f) void run(() => knowledgeApi.update(d.id, { file: f }), t("knowledge.replaced"));
             }}
           />

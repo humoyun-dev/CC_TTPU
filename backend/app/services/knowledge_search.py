@@ -36,6 +36,24 @@ _RRF_K = 60
 _QCACHE_TTL = 24 * 3600
 _WORD = re.compile(r"\w+")
 _CITE = re.compile(r"\[(\d{1,2})\]")
+# Yordamchi so'zlar (6 harfli prefiks shaklida): `simple` lug'atida to'xtash
+# so'zlari yo'q, OR esa ularni hamma hujjatga moslab, manbasiz savolni ham
+# "manbali" qilardi ("Yotoqxona haqida ma'lumot bering" -> 4 ta qo'llanma).
+# ponytail: qo'lda ro'yxat; yetmasa ts_rank_cd chegarasi yoki IDF.
+_STOP = frozenset({
+    # uz
+    "haqida", "qanday", "qachon", "nima", "nimaga", "nega", "kerak", "mumkin", "uchun",
+    "bilan", "bering", "beradi", "lumot", "iltimo", "qayerd", "qaysi", "qancha", "qilish",
+    "qilama", "qilsam", "qilay", "bormi", "yoki", "edi", "menga", "sizga", "mening",
+    "siznin", "shu", "men", "siz", "biz", "kim", "bor",
+    # ru
+    "как", "что", "где", "когда", "для", "или", "это", "при", "мне", "нужно", "можно",
+    "какой", "какие", "какая", "пожалу", "подска", "расска", "есть", "если", "чтобы",
+    # en
+    "the", "and", "for", "how", "what", "when", "where", "can", "please", "about", "with",
+    "does", "need", "tell", "have", "you", "your", "this", "that", "there", "which", "who",
+    "why",
+})
 
 
 @dataclass
@@ -53,8 +71,8 @@ def fts_query(q: str) -> str | None:
     ponytail: 6 harfli prefiks — o'zbekcha qo'shimchalar (-ni, -lar, -ga) uchun
     sodda "o'zak"; yetmay qolsa lug'at yoki pg_trgm.
     """
-    terms = [f"{w[:6]}:*" for w in _WORD.findall(q.lower()) if len(w) >= 3]
-    return " | ".join(dict.fromkeys(terms)) or None
+    terms = (w[:6] for w in _WORD.findall(q.lower()) if len(w) >= 3)
+    return " | ".join(dict.fromkeys(f"{t}:*" for t in terms if t not in _STOP)) or None
 
 
 def search_query(turns: list) -> str:

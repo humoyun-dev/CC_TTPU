@@ -356,6 +356,7 @@
   "ops.embeddings": "Embedding queue",
   "ops.embStudents": "Students",
   "ops.embJobs": "Jobs",
+  "ops.embKnowledge": "Knowledge base",
   "ops.embMeaning": "Vectors are computed outside the request; a row queued for more than {{n}} min counts as stuck.",
   "ops.embWarning": "The embedding queue is stuck — check the AI service and the embedding worker. Shortlisting is running on stale vectors.",
   "ops.ai": "AI usage (today)",

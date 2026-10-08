@@ -26,6 +26,11 @@ class ExtractError(ValueError):
 
 
 def extract_text(data: bytes, filename: str) -> str:
+    # NUL (UTF-16 matn, ba'zi PDF shriftlari) — Postgres TEXT uni rad etadi.
+    return _extract(data, filename).replace("\x00", "")
+
+
+def _extract(data: bytes, filename: str) -> str:
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     if ext == "pdf":
         return _pdf(data)
@@ -53,7 +58,9 @@ def _docx(data: bytes) -> str:
                 raise ExtractError("too_large")
             # Yuklovchi — xodim; expat >= 2.4 "milliard kulgi" hujumini cheklaydi.
             root = ElementTree.fromstring(z.read("word/document.xml"))
-    except (zipfile.BadZipFile, KeyError, ElementTree.ParseError) as exc:
+    except ExtractError:
+        raise
+    except Exception as exc:  # noqa: BLE001 — zlib.error, shifrlangan yozuv, buzuq XML...
         raise ExtractError("unreadable") from exc
     paras = ("".join(t.text or "" for t in p.iter(f"{_W}t")) for p in root.iter(f"{_W}p"))
     return "\n\n".join(p for p in paras if p.strip())

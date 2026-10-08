@@ -356,6 +356,7 @@
   "ops.embeddings": "Embedding navbati",
   "ops.embStudents": "Talabalar",
   "ops.embJobs": "Vakansiyalar",
+  "ops.embKnowledge": "Bilim bazasi",
   "ops.embMeaning": "Vektor so'rovdan tashqarida hisoblanadi; {{n}} daqiqadan ortiq navbatda turgan qator tiqilib qolgan deb sanaladi.",
   "ops.embWarning": "Embedding navbati tiqilib qolgan — AI xizmati va embedding worker'i ishlayotganini tekshiring. Saralash eskirgan vektorlar bilan ishlayapti.",
   "ops.ai": "AI sarfi (bugun)",

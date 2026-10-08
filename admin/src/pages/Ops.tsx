@@ -168,8 +168,12 @@ export function Ops() {
                   {t("ops.embJobs")}: {data.embeddings.jobs.pending}
                 </Badge>
                 <Badge>
+                  {t("ops.embKnowledge")}: {data.embeddings.knowledge.pending}
+                </Badge>
+                <Badge>
                   {t("ops.stuck")}:{" "}
-                  {data.embeddings.students.stuck + data.embeddings.jobs.stuck}
+                  {data.embeddings.students.stuck + data.embeddings.jobs.stuck +
+                    data.embeddings.knowledge.stuck}
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground">

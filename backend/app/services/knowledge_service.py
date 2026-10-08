@@ -66,7 +66,11 @@ async def index_pending(limit: int = 3) -> int:
             .order_by(KnowledgeDocument.updated_at).limit(limit)
         )).all()
     for doc_id, version in rows:
-        await index_document(doc_id, version)
+        try:
+            await index_document(doc_id, version)
+        except Exception:  # noqa: BLE001 — bitta hujjat navbatni abadiy to'smasin
+            logger.exception("bilim bazasi: hujjat indekslanmadi (%s)", doc_id)
+            await _fail(doc_id, version, "unreadable", None)
     return len(rows)
 
 
@@ -229,7 +233,19 @@ def _remove_later(db: AsyncSession, file_key: str | None) -> None:
     """MinIO obyekti COMMIT'dan keyin o'chadi — rollback bo'lsa qator eski faylga qaraydi."""
     if file_key:
         key = storage.object_key(file_key)
-        run_after_commit(db, lambda: storage.remove_document(key))
+        run_after_commit(db, lambda: _remove_quietly(key))
+
+
+def _remove_quietly(key: str) -> None:
+    """Baza allaqachon o'zgargan — ombor xatosi so'rovni 500 qilmasin; qolgan
+    fayl `scripts/prune.py` bilan tozalanadi.
+
+    ponytail: sinxron (commit hook'ida) — MinIO sekinlashsa so'rov kutadi; sezilsa fonga.
+    """
+    try:
+        storage.remove_document(key)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("bilim bazasi: eski fayl o'chirilmadi (%s): %s", key, exc)
 
 
 async def get_upload(db: AsyncSession, doc_id: uuid.UUID, lang: str) -> KnowledgeDocument:
