@@ -64,6 +64,7 @@
   "assistant.placeholder": "Type your question...",
   "assistant.send": "Send",
   "assistant.sources": "Sources",
+  "assistant.memoryNotice": "To help you better, we keep a short summary of the conversation, and the Career Centre coordinator can see it. Please do not share personal data.",
   "assistant.career": "Advice",
   "assistant.interview": "Interview practice",
   "common.loading": "Loading...",

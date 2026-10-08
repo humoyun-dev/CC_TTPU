@@ -75,6 +75,11 @@ export function Assistant() {
             {t(`assistant.empty_${mode}`)}
           </p>
         )}
+        {history.length === 0 && !busy && mode === "career" && (
+          <p className="mx-auto max-w-[52ch] text-center text-xs text-muted-foreground">
+            {t("assistant.memoryNotice")}
+          </p>
+        )}
         {history.map((m, i) => (
           <div
             key={i}

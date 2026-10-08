@@ -64,6 +64,7 @@
   "assistant.placeholder": "Напишите вопрос...",
   "assistant.send": "Отправить",
   "assistant.sources": "Источники",
+  "assistant.memoryNotice": "Чтобы помогать вам лучше, мы сохраняем краткое резюме диалога, и его видит координатор Карьерного центра. Пожалуйста, не пишите личные данные.",
   "assistant.career": "Совет",
   "assistant.interview": "Тренировка интервью",
   "common.loading": "Загрузка...",

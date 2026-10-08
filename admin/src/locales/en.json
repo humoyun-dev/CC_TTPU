@@ -1128,5 +1128,14 @@
   "knowledge.deleted": "Document deleted",
   "knowledge.askEmpty": "Ask a question about the centre's documents and the guide.",
   "knowledge.askPlaceholder": "For example: what is the deadline for the internship application?",
-  "knowledge.askSend": "Ask"
+  "knowledge.askSend": "Ask",
+  "students.assistantMemory": "Assistant summary",
+  "students.assistantMemoryHint": "An automatic summary of the student's conversations with the career assistant. The student has been informed.",
+  "students.memory_goals": "Goals",
+  "students.memory_interests": "Interests",
+  "students.memory_concerns": "Concerns",
+  "students.memory_advice_given": "Advice given",
+  "students.memory_next_steps": "Agreed next steps",
+  "students.memoryUpdated": "Updated",
+  "students.noMemory": "The student has not talked to the assistant yet"
 }

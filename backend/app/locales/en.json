@@ -512,7 +512,7 @@
   "bot.doc_ask_file": "Now please send the document (photo or PDF).",
   "bot.doc_type_first": "Please choose the document type first.",
   "bot.doc_uploaded": "✅ Your document has been uploaded. Status: {status}. We will let you know the result of the review.",
-  "bot.assistant_start": "Please write your question — we will do our best to help. To end the conversation, send /stop.",
+  "bot.assistant_start": "Please write your question — we will do our best to help. To help you better, we keep a short summary of the conversation, and the Career Centre coordinator can see it, so please do not share personal data. To end the conversation, send /stop.",
   "bot.lang_set": "✅ Your language has been changed.",
   "docstatus.PENDING": "Under review",
   "docstatus.AI_VERIFIED": "Confirmed",

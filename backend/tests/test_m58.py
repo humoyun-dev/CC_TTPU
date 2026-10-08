@@ -375,3 +375,43 @@ async def test_only_career_turns_of_students_are_counted(monkeypatch) -> None:
         assert queued[0][-1] == {"role": "assistant", "content": "javob"}   # javob ham xulosaga
     finally:
         await _purge(tag)
+
+
+# ── 5. Ko'rinish va ogohlantirish ─────────────────────────────────────────
+
+async def test_coordinator_sees_memory_student_does_not() -> None:
+    import httpx
+
+    from app.core.security import create_access_token
+    from main import app
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        w = await _m16()._world(tag)
+        async with AsyncSessionLocal() as db:
+            db.add(StudentMemory(student_id=w.student_id, summary={"goals": ["Data analyst"]},
+                                 summarized_at=datetime.now(UTC)))
+            st = await db.get(Student, w.student_id)
+            stu_user = await db.get(User, st.user_id)
+            await db.commit()
+        stu = {"Authorization": f"Bearer {create_access_token(str(stu_user.id), stu_user.role.value)}"}
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                     base_url="http://t/api/v1") as c:
+            r = await c.get(f"/admin/students/{w.student_id}", headers=w.headers)
+            assert r.status_code == 200, r.text
+            mem = r.json()["assistant_memory"]
+            assert mem["summary"]["goals"] == ["Data analyst"] and mem["summarized_at"]
+            assert (await c.get(f"/admin/students/{w.student_id}", headers=stu)).status_code == 403
+            me = await c.get("/students/me", headers=stu)
+            assert "assistant_memory" not in me.text, "talaba o'z xulosasini ko'rmasligi kerak"
+    finally:
+        await _m16()._purge(tag)
+
+
+def test_students_are_told_about_memory() -> None:
+    import json
+
+    root = Path(__file__).resolve().parent.parent
+    for lang, word in (("uz", "koordinator"), ("ru", "координатор"), ("en", "coordinator")):
+        start = json.loads((root / "app" / "locales" / f"{lang}.json").read_text())["bot.assistant_start"]
+        assert word in start.lower(), f"{lang}: botda ogohlantirish yo'q"

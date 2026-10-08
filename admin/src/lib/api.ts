@@ -777,6 +777,8 @@ export type StaffStudentProfile = {
   applications: { id: string; job_id: string; job_title: string; company_name: string; candidacy_status: string; match_score: number | null; created_at: string }[];
   skills: { name: string; verified: boolean; source: string | null }[];
   languages: { code: string; level: string; verified: boolean }[];
+  /** Yordamchi xulosasi (qaror LF) — faqat xodimga. */
+  assistant_memory: { summary: Record<string, string[]>; summarized_at: string | null } | null;
 };
 /**
  * Hisobot javobi. `date_field` va `denominator` MAJBURIY tushuntirish

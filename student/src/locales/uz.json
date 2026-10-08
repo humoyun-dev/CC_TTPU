@@ -64,6 +64,7 @@
   "assistant.placeholder": "Savolingizni yozing...",
   "assistant.send": "Yuborish",
   "assistant.sources": "Manbalar",
+  "assistant.memoryNotice": "Sizga yaxshiroq yordam berish uchun suhbatning qisqa xulosasi saqlanadi va Karyera markazi koordinatoriga ko'rinadi. Iltimos, shaxsiy ma'lumotlaringizni yozmang.",
   "assistant.career": "Maslahat",
   "assistant.interview": "Intervyu mashqi",
   "common.loading": "Yuklanmoqda...",

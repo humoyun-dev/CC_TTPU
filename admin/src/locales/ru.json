@@ -1128,5 +1128,14 @@
   "knowledge.deleted": "Документ удалён",
   "knowledge.askEmpty": "Задайте вопрос по документам центра и руководству.",
   "knowledge.askPlaceholder": "Например: до какого числа подаётся заявка на практику?",
-  "knowledge.askSend": "Спросить"
+  "knowledge.askSend": "Спросить",
+  "students.assistantMemory": "Резюме помощника",
+  "students.assistantMemoryHint": "Автоматическое резюме бесед студента с карьерным помощником. Студент об этом предупреждён.",
+  "students.memory_goals": "Цели",
+  "students.memory_interests": "Интересы",
+  "students.memory_concerns": "Опасения",
+  "students.memory_advice_given": "Данные советы",
+  "students.memory_next_steps": "Согласованные шаги",
+  "students.memoryUpdated": "Обновлено",
+  "students.noMemory": "Студент ещё не общался с помощником"
 }

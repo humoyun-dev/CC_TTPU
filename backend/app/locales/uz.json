@@ -512,7 +512,7 @@
   "bot.doc_ask_file": "Endi hujjatni (rasm yoki PDF) yuboring.",
   "bot.doc_type_first": "Iltimos, avval hujjat turini tanlang.",
   "bot.doc_uploaded": "✅ Hujjatingiz yuklandi. Holati: {status}. Tekshiruv natijasi haqida sizga xabar beramiz.",
-  "bot.assistant_start": "Savolingizni yozing — sizga yordam berishga harakat qilamiz. Suhbatni yakunlash uchun /stop buyrug'ini yuboring.",
+  "bot.assistant_start": "Savolingizni yozing — sizga yordam berishga harakat qilamiz. Sizga yaxshiroq yordam berish uchun suhbatning qisqa xulosasi saqlanadi va Karyera markazi koordinatoriga ko'rinadi, shuning uchun iltimos, shaxsiy ma'lumotlaringizni yozmang. Suhbatni yakunlash uchun /stop buyrug'ini yuboring.",
   "bot.lang_set": "✅ Muloqot tili o'zgartirildi.",
   "docstatus.PENDING": "Tekshirilmoqda",
   "docstatus.AI_VERIFIED": "Tasdiqlandi",
