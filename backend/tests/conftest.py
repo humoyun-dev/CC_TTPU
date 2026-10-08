@@ -56,6 +56,7 @@ AI_CALL_SITES = (
     "app.services.coverage_service",
     "app.services.knowledge_service",
     "app.services.knowledge_search",
+    "app.services.memory_service",
     "app.workers.verification_tasks",
     "app.workers.shortlisting_tasks",
 )

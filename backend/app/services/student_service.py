@@ -31,7 +31,7 @@ from app.models.student import Student, StudentProject, StudentSkill
 from app.models.user import User
 from app.schemas.student import ProjectIn, SkillIn, StudentOnboarding, StudentProfileUpdate
 from app.schemas.survey import SurveyIn
-from app.services import outbox_service, registry_service, skill_catalog, survey_service
+from app.services import memory_service, outbox_service, registry_service, skill_catalog, survey_service
 
 logger = logging.getLogger("ttpu.student")
 
@@ -636,6 +636,7 @@ async def staff_profile(db: AsyncSession, student_id) -> dict:
              "created_at": a.created_at}
             for a in apps
         ],
+        "assistant_memory": await memory_service.staff_view(db, student.id),
         "skills": [
             {"name": s.skill_name, "verified": s.is_verified, "source": s.source} for s in student.skills
         ],

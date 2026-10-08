@@ -377,6 +377,23 @@ export function StudentProfile() {
         </TabsContent>
 
         <TabsContent value="history" className="mt-4">
+          <Section title={t("students.assistantMemory")} hint={t("students.assistantMemoryHint")}>
+            {p.assistant_memory ? (
+              <dl className="divide-y">
+                {(["goals", "interests", "concerns", "advice_given", "next_steps"] as const).map((f) => (
+                  <QA
+                    key={f}
+                    q={t(`students.memory_${f}`)}
+                    a={(p.assistant_memory?.summary[f] ?? []).join("; ")}
+                    none="—"
+                  />
+                ))}
+                <QA q={t("students.memoryUpdated")} a={date(p.assistant_memory.summarized_at)} none="—" />
+              </dl>
+            ) : (
+              <Nothing text={t("students.noMemory")} />
+            )}
+          </Section>
           <Section title={t("students.surveys")} hint={t("students.surveysHint")}>
             {p.surveys.length ? (
               <ol className="space-y-3 px-5 py-4">

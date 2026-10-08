@@ -1128,5 +1128,14 @@
   "knowledge.deleted": "Hujjat o'chirildi",
   "knowledge.askEmpty": "Markaz hujjatlari va qo'llanma bo'yicha savol bering.",
   "knowledge.askPlaceholder": "Masalan: amaliyot arizasi qachongacha topshiriladi?",
-  "knowledge.askSend": "So'rash"
+  "knowledge.askSend": "So'rash",
+  "students.assistantMemory": "Yordamchi xulosasi",
+  "students.assistantMemoryHint": "Talabaning karyera yordamchisi bilan suhbatlaridan avtomatik xulosa. Talabaga bu haqda aytilgan.",
+  "students.memory_goals": "Maqsadlari",
+  "students.memory_interests": "Qiziqishlari",
+  "students.memory_concerns": "Xavotirlari",
+  "students.memory_advice_given": "Berilgan maslahatlar",
+  "students.memory_next_steps": "Kelishilgan keyingi qadamlar",
+  "students.memoryUpdated": "Yangilangan",
+  "students.noMemory": "Talaba hali yordamchi bilan suhbatlashmagan"
 }

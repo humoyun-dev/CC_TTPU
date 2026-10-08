@@ -53,3 +53,5 @@ class StaffStudentProfile(BaseModel):
     applications: list[dict[str, Any]] = []
     skills: list[dict[str, Any]] = []
     languages: list[dict[str, Any]] = []
+    # Yordamchi xulosasi (qaror LF) — faqat xodimga; talaba endpointlarida YO'Q.
+    assistant_memory: dict[str, Any] | None = None

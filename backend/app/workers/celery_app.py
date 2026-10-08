@@ -31,6 +31,7 @@ celery_app = Celery(
         "app.workers.notification_tasks",
         "app.workers.followup_tasks",
         "app.workers.embedding_tasks",
+        "app.workers.memory_tasks",
     ],
 )
 
