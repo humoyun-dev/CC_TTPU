@@ -382,3 +382,134 @@ async def test_tick_indexes_and_embeds(monkeypatch) -> None:
             assert "knowledge" in await ops_service.embedding_health(db)
     finally:
         await _purge(tag)
+
+
+# ── 4. Qidiruv ────────────────────────────────────────────────────────────
+
+class _Topics:
+    """`amaliyot`/`internship` -> e0, qolgani -> e1 (bir-biriga perpendikulyar)."""
+
+    async def embed_text(self, text_: str):
+        v = [0.0] * 768
+        low = text_.lower()
+        v[0 if ("amaliyot" in low or "internship" in low) else 1] = 1.0
+        return v
+
+
+async def _chunk(doc_id, ord_: int, body: str, vec=None) -> uuid.UUID:
+    async with AsyncSessionLocal() as db:
+        c = KnowledgeChunk(document_id=doc_id, ord=ord_, text=body, text_hash=f"h{ord_}",
+                           embedding=vec)
+        db.add(c)
+        await db.commit()
+        return c.id
+
+
+def test_fts_query_prefixes_words() -> None:
+    from app.services.knowledge_search import fts_query
+
+    assert fts_query("Hujjatni qanday yuklayman?") == "hujjat:* | qanday:* | yuklay:*"
+    assert fts_query("o'qish") == "qish:*"         # apostrof — so'z chegarasi (tsvector ham shunday)
+    assert fts_query("a, b!") is None
+
+
+def test_short_follow_up_includes_previous_question() -> None:
+    from types import SimpleNamespace as T
+
+    from app.services.knowledge_search import search_query
+
+    turns = [T(role="user", content="Amaliyot arizasi qachongacha topshiriladi?"),
+             T(role="assistant", content="..."), T(role="user", content="ha, qanday?")]
+    assert search_query(turns) == "Amaliyot arizasi qachongacha topshiriladi? ha, qanday?"
+    assert search_query(turns[:1]) == "Amaliyot arizasi qachongacha topshiriladi?"
+
+
+def test_cited_returns_each_document_once() -> None:
+    from app.services.knowledge_search import Hit, cited
+
+    d1, d2 = uuid.uuid4(), uuid.uuid4()
+    hits = [Hit(1, uuid.uuid4(), d1, "Nizom", "a"), Hit(2, uuid.uuid4(), d1, "Nizom", "b"),
+            Hit(3, uuid.uuid4(), d2, "Qo'llanma", "c")]
+    assert [h.n for h in cited("Javob [2] va [1].", hits)] == [1]
+    assert cited("Manbasiz javob", hits) == []
+
+
+async def test_student_never_gets_staff_chunks(monkeypatch) -> None:
+    from app.services import knowledge_search
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        stu = await _doc(tag, audience=STUDENT)
+        stf = await _doc(tag, audience=STAFF)
+        await _chunk(stu, 0, f"maxfiy{tag} talaba uchun", [0.1] * 768)
+        await _chunk(stf, 0, f"maxfiy{tag} faqat xodim", [0.1] * 768)
+        async with AsyncSessionLocal() as db:
+            staff_docs = set((await db.execute(select(KnowledgeDocument.id).where(
+                KnowledgeDocument.audience == STAFF))).scalars())
+            # Vektor yo'li (soxta provayder — hamma vektor bir yo'nalishda) va matn yo'li.
+            student_hits = await knowledge_search.search(db, f"maxfiy{tag}", staff=False)
+            staff_hits = await knowledge_search.search(db, f"maxfiy{tag}", staff=True)
+        assert stu in {h.document_id for h in student_hits}
+        assert not {h.document_id for h in student_hits} & staff_docs, "xodim hujjati talabaga chiqdi"
+        assert stf in {h.document_id for h in staff_hits}
+    finally:
+        await _purge(tag)
+
+
+async def test_hybrid_finds_by_meaning_and_by_word_and_fuses(monkeypatch) -> None:
+    from app.services import knowledge_search
+
+    monkeypatch.setattr(knowledge_search, "get_ai_provider", lambda: _Topics())
+    tag = uuid.uuid4().hex[:8]
+    e0, e1 = await _Topics().embed_text("amaliyot"), await _Topics().embed_text("boshqa")
+    try:
+        doc_id = await _doc(tag)
+        both = await _chunk(doc_id, 0, f"Amaliyot muddati {tag} 1-iyun", e0)
+        word = await _chunk(doc_id, 1, f"Muddati {tag} boshqa narsa", e1)
+        novec = await _chunk(doc_id, 2, f"Vektorsiz {tag} bo'lak", None)
+        async with AsyncSessionLocal() as db:
+            # Inglizcha savol o'zbekcha bo'lakni MA'NO bo'yicha topadi.
+            meaning = await knowledge_search.search(db, f"internship deadline zz{tag}", staff=False)
+            assert both in {h.chunk_id for h in meaning}
+            # Ikkala ro'yxatda ham bor bo'lak birinchi (RRF).
+            fused = await knowledge_search.search(db, f"amaliyot muddati {tag}", staff=False)
+            assert fused[0].chunk_id == both and word in {h.chunk_id for h in fused}
+            # Vektori hali yo'q bo'lak matn orqali topiladi.
+            assert novec in {h.chunk_id for h in await knowledge_search.search(
+                db, f"vektorsiz {tag}", staff=False)}
+            assert [h.n for h in fused] == list(range(1, len(fused) + 1))
+    finally:
+        await _purge(tag)
+
+
+async def test_nothing_relevant_returns_nothing(monkeypatch) -> None:
+    from app.services import knowledge_search
+
+    monkeypatch.setattr(knowledge_search, "get_ai_provider", lambda: _Topics())
+    tag = uuid.uuid4().hex[:8]
+    try:
+        doc_id = await _doc(tag)
+        await _chunk(doc_id, 0, "Amaliyot muddati", await _Topics().embed_text("amaliyot"))
+        async with AsyncSessionLocal() as db:
+            assert await knowledge_search.search(db, f"qwzx{tag} plmk{tag}", staff=False) == []
+    finally:
+        await _purge(tag)
+
+
+async def test_embedding_failure_falls_back_to_words(monkeypatch) -> None:
+    from app.services import knowledge_search
+
+    class _Down:
+        async def embed_text(self, text_):
+            raise RuntimeError("429 RESOURCE_EXHAUSTED")
+
+    monkeypatch.setattr(knowledge_search, "get_ai_provider", lambda: _Down())
+    tag = uuid.uuid4().hex[:8]
+    try:
+        doc_id = await _doc(tag)
+        cid = await _chunk(doc_id, 0, f"Stajirovka {tag} tartibi", [0.1] * 768)
+        async with AsyncSessionLocal() as db:
+            hits = await knowledge_search.search(db, f"stajirovka {tag} pq{uuid.uuid4().hex[:6]}", staff=False)
+        assert cid in {h.chunk_id for h in hits}
+    finally:
+        await _purge(tag)

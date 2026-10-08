@@ -1,0 +1,132 @@
+"""Bilim bazasidan gibrid qidiruv (qaror LE).
+
+Ikki ro'yxat Reciprocal Rank Fusion bilan birlashadi:
+  - vektor (kosinus, `KNOWLEDGE_MIN_SIMILARITY` dan past tashlanadi) —
+    ma'no bo'yicha va tillararo ("internship" -> "amaliyot");
+  - to'liq matnli (`simple`, so'z prefiksi) — aniq atama, raqam, nom;
+    vektori hali tayyor bo'lmagan bo'lakni ham topadi.
+Auditoriya SQL'da: talabaga faqat `STUDENT` hujjatlari.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import re
+import uuid
+from dataclasses import dataclass
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.ai_pipeline.factory import get_ai_provider
+from app.core import tokens
+from app.core.config import settings
+from app.models.knowledge import READY, STAFF, STUDENT, KnowledgeChunk, KnowledgeDocument
+
+logger = logging.getLogger("ttpu.knowledge")
+
+_TOP_K = 5
+_CANDIDATES = 20
+_RRF_K = 60
+_QCACHE_TTL = 24 * 3600
+_WORD = re.compile(r"\w+")
+_CITE = re.compile(r"\[(\d{1,2})\]")
+
+
+@dataclass
+class Hit:
+    n: int                 # promptdagi raqam, 1 dan
+    chunk_id: uuid.UUID
+    document_id: uuid.UUID
+    title: str
+    text: str
+
+
+def fts_query(q: str) -> str | None:
+    """`Hujjatni qanday yuklayman` -> `hujjat:* | qanday:* | yuklay:*`.
+
+    ponytail: 6 harfli prefiks — o'zbekcha qo'shimchalar (-ni, -lar, -ga) uchun
+    sodda "o'zak"; yetmay qolsa lug'at yoki pg_trgm.
+    """
+    terms = [f"{w[:6]}:*" for w in _WORD.findall(q.lower()) if len(w) >= 3]
+    return " | ".join(dict.fromkeys(terms)) or None
+
+
+def search_query(turns: list) -> str:
+    """Oxirgi talaba xabari; juda qisqa bo'lsa ("ha", "qanday?") oldingisi ham."""
+    users = [t.content for t in turns if t.role == "user"]
+    if not users:
+        return ""
+    if len(users[-1].split()) < 4 and len(users) > 1:
+        return f"{users[-2]} {users[-1]}"
+    return users[-1]
+
+
+def cited(reply: str, hits: list[Hit]) -> list[Hit]:
+    """Javobda `[n]` bilan iqtibos keltirilgan manbalar, har hujjat bir marta."""
+    nums = {int(n) for n in _CITE.findall(reply)}
+    seen: set[uuid.UUID] = set()
+    out: list[Hit] = []
+    for h in hits:
+        if h.n in nums and h.document_id not in seen:
+            seen.add(h.document_id)
+            out.append(h)
+    return out
+
+
+async def _query_vector(query: str) -> list[float] | None:
+    """Savol vektori — 24 soat keshda: takroriy savol AI'ga qayta ketmaydi."""
+    norm = " ".join(query.lower().split())
+    key = "knowledge:q:" + hashlib.sha256(norm.encode()).hexdigest()[:32]
+    r = tokens.client()
+    hit = await r.get(key)
+    if hit:
+        return json.loads(hit)
+    try:
+        vec = await get_ai_provider().embed_text(norm)
+    except Exception as exc:  # noqa: BLE001 — qidiruv matn bilan davom etadi
+        logger.warning("bilim bazasi: savol vektori qurilmadi: %s", exc)
+        return None
+    await r.set(key, json.dumps(vec), ex=_QCACHE_TTL)
+    return vec
+
+
+async def search(db: AsyncSession, query: str, *, staff: bool) -> list[Hit]:
+    if not query.strip():
+        return []
+    audiences = [STUDENT, STAFF] if staff else [STUDENT]
+    base = (
+        select(KnowledgeChunk.id, KnowledgeChunk.document_id, KnowledgeDocument.title,
+               KnowledgeChunk.text)
+        .join(KnowledgeDocument, KnowledgeDocument.id == KnowledgeChunk.document_id)
+        .where(KnowledgeDocument.status == READY, KnowledgeDocument.audience.in_(audiences))
+    )
+    ranked: list[list] = []
+    vec = await _query_vector(query)
+    if vec is not None:
+        dist = KnowledgeChunk.embedding.cosine_distance(vec)
+        ranked.append((await db.execute(
+            base.where(KnowledgeChunk.embedding.is_not(None),
+                       dist <= 1 - settings.KNOWLEDGE_MIN_SIMILARITY)
+            .order_by(dist).limit(_CANDIDATES)
+        )).all())
+    tsq = fts_query(query)
+    if tsq:
+        q = func.to_tsquery("simple", tsq)
+        ranked.append((await db.execute(
+            base.where(KnowledgeChunk.tsv.op("@@")(q))
+            .order_by(func.ts_rank_cd(KnowledgeChunk.tsv, q).desc()).limit(_CANDIDATES)
+        )).all())
+    score: dict[uuid.UUID, float] = {}
+    row_of: dict[uuid.UUID, object] = {}
+    for rows in ranked:
+        for pos, r in enumerate(rows):
+            score[r.id] = score.get(r.id, 0.0) + 1 / (_RRF_K + pos + 1)
+            row_of[r.id] = r
+    best = sorted(score, key=score.__getitem__, reverse=True)[:_TOP_K]
+    return [
+        Hit(n=i + 1, chunk_id=c, document_id=row_of[c].document_id, title=row_of[c].title,
+            text=row_of[c].text)
+        for i, c in enumerate(best)
+    ]
