@@ -50,6 +50,32 @@
 
 ---
 
+## Bilim bazasi (RAG) — qaror LE (2026-10-08)
+
+Spec: `docs/superpowers/specs/2026-10-08-bilim-bazasi-rag-design.md` · reja:
+`docs/superpowers/plans/2026-10-08-bilim-bazasi-rag.md` · migratsiya 0027.
+
+| Qism | Qilingani |
+|---|---|
+| Manbalar | Xodim yuklagan PDF / .docx / .txt / .md (MinIO) va repodagi qo'llanma `app/knowledge/guide/{talaba,xodim}` (9 fayl, o'zbekcha) |
+| Indekslash | Embedding worker tikida: matn ajratish (`pypdf`, DOCX — `zipfile`), ~1200 belgilik ustma-ust bo'laklar; o'zgarmagan bo'lak vektori qayta ishlatiladi; versiya tekshiruvi; qo'llanma har tikda xesh bilan sinxronlanadi |
+| Qidiruv | Gibrid: pgvector kosinus (≥ 0.585) + `simple` tsvector (6 harfli prefiks), RRF, top 5; auditoriya SQL'da; savol vektori Redis'da 24 soat |
+| Javob | Talaba yordamchisi (`career`): `MANBALAR` bloki, `[n]` iqtiboslari, manbada yo'q bo'lsa "ma'lumotim yo'q, Karyera markaziga murojaat qiling"; manbalar web va botda |
+| Xodim | Admin "Bilim bazasi" sahifasi (hujjatlar, savol-javob); ruxsatlar `KNOWLEDGE_MANAGE`, `KNOWLEDGE_ASK` |
+| Himoya | `scripts/prune.py` bilim bazasi fayllarini yetim deb o'chirmaydi; bo'laklar soniga chegara; DOCX zip-bomba chegarasi |
+
+### Tekshiruv
+
+- `test_m57` (33 test): sxema, ajratish va bo'laklash, indekslash va vektorni qayta ishlatish, xatolar, qo'llanma sinxroni, tik, gibrid qidiruv (tillararo, RRF, chegara, embedding'siz), `STAFF` hujjati talabaga chiqmasligi, yordamchi va bot, admin API, ruxsatlar, prune.
+- Jonli (dev, haqiqiy kalit): qo'llanma 9 hujjat vektorlandi. Kalibrlash: mos savollar 0.588–0.812, mos emaslari 0.543–0.583 → chegara 0.585 (oraliq tor — haqiqiy hujjatlar yuklangach qayta o'lchash kerak; ruscha savol o'zbekcha qo'llanmaga eng zaif). Talaba savoli `[1]` bilan javob oldi, "yotoqxona" — "ma'lumotim yo'q"; xodim savoliga xodim qo'llanmasidan javob.
+- Brauzer (admin): yuklash → MinIO → indekslash → savol-javob yuklangan hujjatdan `[1]` bilan; manba bosilganda bo'lak matni; o'chirishda MinIO obyekti ham ketdi.
+
+### Keyingi qadam
+
+Talaba xotirasi (egasi so'ragan ikkinchi qism) — alohida spec.
+
+---
+
 ## Bosqich 0 — auditi (2026-09-18)
 
 Branch: `feature/employment-crm` (`main` dan ajratilgan; `main` ga yozilmadi).

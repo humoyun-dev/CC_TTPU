@@ -17,6 +17,7 @@ from app.schemas.assistant import (
     PrepareOut,
     SkillGapIn,
     SkillGapOut,
+    SourceOut,
 )
 from app.services import assistant_service, career_service
 
@@ -27,10 +28,10 @@ DB = Annotated[AsyncSession, Depends(get_db)]
 
 @router.post("/chat", response_model=ChatOut)
 async def chat(payload: ChatIn, user: ActingUser, db: DB) -> ChatOut:
-    reply = await assistant_service.chat(
+    reply, hits = await assistant_service.chat(
         user, payload.messages, payload.mode, db=db, job_id=payload.job_id
     )
-    return ChatOut(reply=reply)
+    return ChatOut(reply=reply, sources=[SourceOut(n=h.n, title=h.title) for h in hits])
 
 
 @router.post("/skill-gap", response_model=SkillGapOut)

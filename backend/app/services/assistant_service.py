@@ -16,6 +16,7 @@ from app.ai_pipeline.prompts.assistant import (
     CAREER_SYSTEM,
     INTERVIEW_SYSTEM,
     interview_system,
+    knowledge_block,
     skill_gap_prompt,
 )
 from app.ai_pipeline.schemas import ChatMessage
@@ -23,7 +24,7 @@ from app.core.config import settings
 from app.core.i18n import t
 from app.models.user import User
 from app.schemas.assistant import ChatTurn, SkillGapOut
-from app.services import job_service, student_service
+from app.services import job_service, knowledge_search, student_service
 
 logger = logging.getLogger("ttpu.assistant")
 
@@ -47,7 +48,7 @@ async def _chat(messages: list[ChatMessage], system: str, lang: str, temperature
 async def chat(
     user: User, turns: list[ChatTurn], mode: str, *, db: AsyncSession | None = None,
     job_id=None,
-) -> str:
+) -> tuple[str, list[knowledge_search.Hit]]:
     # Server tomonда kontekst oynasi cheklovi (mijozga ishonilmaydi)
     window = settings.CHAT_HISTORY_LIMIT * 2
     msgs = [ChatMessage(role=x.role, content=x.content) for x in turns[-window:]]
@@ -66,7 +67,13 @@ async def chat(
             requirements=[*job.required_skills, *job.preferred_skills],
             program=student.program.name_uz if student.program else None,
         )
-    return await _chat(msgs, system, user.language.value, _TEMPERATURE[mode])
+    hits: list[knowledge_search.Hit] = []
+    if mode == "career" and db is not None:
+        # Bilim bazasi (qaror LE): tartib savollariga faqat manbadan.
+        hits = await knowledge_search.search(db, knowledge_search.search_query(msgs), staff=False)
+        system = system + knowledge_block(hits)
+    reply = await _chat(msgs, system, user.language.value, _TEMPERATURE[mode])
+    return reply, knowledge_search.cited(reply, hits)
 
 
 async def skill_gap(db: AsyncSession, user: User, job_id) -> SkillGapOut:

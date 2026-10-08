@@ -257,7 +257,7 @@ async def test_menu_button_during_ai_chat_is_not_sent_to_ai(monkeypatch) -> None
 
     async def fake_chat(tg, history):
         chat.append(history)
-        return "javob"
+        return {"reply": "javob", "sources": []}
 
     monkeypatch.setattr(api_client, "assistant_chat", fake_chat)
     sent, _ = await _feed(

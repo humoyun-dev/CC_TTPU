@@ -20,6 +20,7 @@ from app.models.company import (
 from app.models.document import StudentDocument
 from app.models.event import NotificationOutbox, StatusEvent
 from app.models.job import Job
+from app.models.knowledge import KnowledgeChunk, KnowledgeDocument
 from app.models.report import ReportSnapshot
 from app.models.placement import (
     CandidateList,
@@ -47,6 +48,8 @@ __all__ = [
     "StudentLanguage",
     "StudentDocument",
     "Job",
+    "KnowledgeDocument",
+    "KnowledgeChunk",
     "ReportSnapshot",
     "Application",
     "AssessmentOverride",

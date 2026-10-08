@@ -21,8 +21,15 @@ class ChatIn(BaseModel):
     job_id: uuid.UUID | None = None
 
 
+class SourceOut(BaseModel):
+    n: int
+    title: str
+
+
 class ChatOut(BaseModel):
     reply: str
+    # Javobda `[n]` bilan iqtibos keltirilgan bilim bazasi manbalari (qaror LE).
+    sources: list[SourceOut] = []
 
 
 class SkillGapIn(BaseModel):

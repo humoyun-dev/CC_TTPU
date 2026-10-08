@@ -308,7 +308,7 @@ export const api = {
   // assistant
   // `jobId` — sinov suhbati TANLANGAN vakansiya uchun (5-bosqich).
   chat: (messages: ChatTurn[], mode: "career" | "interview" = "career", jobId?: string | null) =>
-    req<{ reply: string }>("/assistant/chat", {
+    req<{ reply: string; sources?: ChatSource[] }>("/assistant/chat", {
       method: "POST",
       body: JSON.stringify({ messages, mode, job_id: jobId ?? null }),
     }),
@@ -518,6 +518,8 @@ export type PendingQuestion = {
   attempt: number;
 };
 export type ChatTurn = { role: "user" | "assistant"; content: string };
+// Bilim bazasi manbasi (qaror LE) — javobda `[n]` bilan keltirilgan.
+export type ChatSource = { n: number; title: string };
 
 // ── Bandlik arizasi ────────────────────────────────────────────────────────
 // `internal_notes` va `assigned_to` bu tipda ATAYLAB YO'Q — backend ularni

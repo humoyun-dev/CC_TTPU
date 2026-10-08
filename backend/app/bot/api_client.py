@@ -303,9 +303,10 @@ async def pending_followups(tg: int) -> list[dict]:
     return (await _request("GET", "/followups/pending", headers=_svc_headers(tg))).json()
 
 
-async def assistant_chat(tg: int, messages: list[dict], mode: str = "career") -> str:
+async def assistant_chat(tg: int, messages: list[dict], mode: str = "career") -> dict:
+    """`{"reply": str, "sources": [{"n", "title"}]}` — manbalar qaror LE."""
     r = await _request(
         "POST", "/assistant/chat", headers=_svc_headers(tg),
         json={"messages": messages, "mode": mode},
     )
-    return r.json()["reply"]
+    return r.json()

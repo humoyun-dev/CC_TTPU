@@ -42,6 +42,7 @@ qrcode[pil]==8.0
 # Dekanat talabalar ro'yxatini import qilish (scripts/import_registry.py).
 # Faqat SKRIPT uchun — API va workerlar unga tegmaydi.
 openpyxl==3.1.5
+pypdf==6.18.1                     # bilim bazasi: PDF dan matn (qaror LE)
 
 # HTTP klient (lokal AI provayder / tashqi so'rovlar)
 httpx==0.28.1

@@ -922,6 +922,7 @@ export type OpsHealth = {
   embeddings: {
     students: { pending: number; stuck: number };
     jobs: { pending: number; stuck: number };
+    knowledge: { pending: number; stuck: number };   // bilim bazasi bo'laklari (qaror LE)
     stuck_after_minutes: number;
     needs_attention: number;
   };

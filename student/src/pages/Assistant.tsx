@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { api, ApiError, type ChatTurn } from "@/lib/api";
+import { api, ApiError, type ChatSource, type ChatTurn } from "@/lib/api";
 import { PageHeader } from "@/components/AppShell";
 import { Markdown } from "@/components/Markdown";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,8 @@ import { Input } from "@/components/ui/input";
 // backend CHAT_HISTORY_LIMIT (8) * 2 — user+model juftliklari; server ham cheklaydi
 const CHAT_WINDOW = 16;
 
+type Msg = ChatTurn & { sources?: ChatSource[] };
+
 export function Assistant() {
   const { t } = useTranslation();
   // `?job=<id>` — sinov suhbati TANLANGAN vakansiya uchun (5-bosqich): savollar
@@ -17,20 +19,22 @@ export function Assistant() {
   const [params] = useSearchParams();
   const jobId = params.get("job");
   const [mode, setMode] = useState<"career" | "interview">(jobId ? "interview" : "career");
-  const [history, setHistory] = useState<ChatTurn[]>([]);
+  const [history, setHistory] = useState<Msg[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
 
   const send = async () => {
     const content = text.trim();
     if (!content) return;
-    const next: ChatTurn[] = [...history, { role: "user", content }];
+    const next: Msg[] = [...history, { role: "user", content }];
     setHistory(next);
     setText("");
     setBusy(true);
     try {
-      const r = await api.chat(next.slice(-CHAT_WINDOW), mode, mode === "interview" ? jobId : null);
-      setHistory([...next, { role: "assistant", content: r.reply }]);
+      // Serverga faqat rol va matn — manbalar qayta yuborilmaydi.
+      const turns: ChatTurn[] = next.slice(-CHAT_WINDOW).map(({ role, content }) => ({ role, content }));
+      const r = await api.chat(turns, mode, mode === "interview" ? jobId : null);
+      setHistory([...next, { role: "assistant", content: r.reply, sources: r.sources }]);
     } catch (e) {
       setHistory([
         ...next,
@@ -85,6 +89,12 @@ export function Assistant() {
                 markdown yozmaydi va yozsa ham o'zi ko'rgani chiqishi kerak.
                 AI javobi esa markdown bilan keladi. */}
             {m.role === "user" ? m.content : <Markdown text={m.content} />}
+            {m.sources && m.sources.length > 0 && (
+              <p className="mt-2 border-t border-border pt-1.5 text-xs text-muted-foreground">
+                {t("assistant.sources")}:{" "}
+                {m.sources.map((s) => `[${s.n}] ${s.title}`).join("; ")}
+              </p>
+            )}
           </div>
         ))}
         {busy && <div className="text-xs text-muted-foreground/70">…</div>}
