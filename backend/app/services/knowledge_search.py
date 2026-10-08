@@ -16,12 +16,16 @@ import re
 import uuid
 from dataclasses import dataclass
 
+from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai_pipeline.factory import get_ai_provider
+from app.ai_pipeline.prompts.assistant import STAFF_KNOWLEDGE_SYSTEM, knowledge_block
+from app.ai_pipeline.schemas import ChatMessage
 from app.core import tokens
 from app.core.config import settings
+from app.core.i18n import t
 from app.models.knowledge import READY, STAFF, STUDENT, KnowledgeChunk, KnowledgeDocument
 
 logger = logging.getLogger("ttpu.knowledge")
@@ -130,3 +134,21 @@ async def search(db: AsyncSession, query: str, *, staff: bool) -> list[Hit]:
             text=row_of[c].text)
         for i, c in enumerate(best)
     ]
+
+
+async def ask(db: AsyncSession, user, question: str, history: list) -> tuple[str, list[Hit]]:
+    """Xodim savoli — xodim doirasida qidiruv (STUDENT + STAFF), bir xil manba qoidalari."""
+    window = settings.CHAT_HISTORY_LIMIT * 2
+    msgs = [ChatMessage(role=h.role, content=h.content) for h in history[-window:]]
+    msgs.append(ChatMessage(role="user", content=question))
+    hits = await search(db, search_query(msgs), staff=True)
+    lang = user.language.value
+    try:
+        reply = await get_ai_provider().chat(
+            messages=msgs, system=STAFF_KNOWLEDGE_SYSTEM + knowledge_block(hits),
+            language=lang, temperature=settings.AI_CHAT_TEMPERATURE,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("bilim bazasi: xodim savoliga javob yo'q: %s", exc)
+        raise HTTPException(status_code=503, detail=t("assistant.unavailable", lang)) from exc
+    return reply, cited(reply, hits)

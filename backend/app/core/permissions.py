@@ -60,6 +60,8 @@ class Perm(str, enum.Enum):
     AUDIT_READ = "AUDIT_READ"
     USER_ADMIN = "USER_ADMIN"
     CATALOG_WRITE = "CATALOG_WRITE"
+    KNOWLEDGE_MANAGE = "KNOWLEDGE_MANAGE"      # bilim bazasi hujjatlari (qaror LE)
+    KNOWLEDGE_ASK = "KNOWLEDGE_ASK"            # xodim savol-javobi
 
 
 _OFFICER = UserRole.PLACEMENT_OFFICER
@@ -92,6 +94,8 @@ MATRIX: dict[Perm, frozenset[UserRole]] = {
     # emas — reja §5 "avtomatik kengaytirma" deydi): bo'sh katalogni ishga
     # tushirish va buzilganini tuzatish tizim sozlash vazifasi.
     Perm.CATALOG_WRITE: frozenset({_HEAD, _ADMIN}),
+    Perm.KNOWLEDGE_MANAGE: frozenset({_OFFICER, _HEAD}),
+    Perm.KNOWLEDGE_ASK: frozenset({_OFFICER, _HEAD}),
 }
 
 

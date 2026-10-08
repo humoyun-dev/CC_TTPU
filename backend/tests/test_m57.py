@@ -620,3 +620,182 @@ async def test_bot_shows_sources_escaped(monkeypatch) -> None:
     sent, _ = await _feed(monkeypatch, ChatFlow.active, {"history": []}, "Amaliyot qachon?")
     body = "\n".join(getattr(m, "text", "") or "" for m in sent)
     assert "Manbalar" in body and "Nizom &lt;2026&gt; &amp; tartib" in body
+
+
+# ── 6. Admin API ──────────────────────────────────────────────────────────
+
+def _client():
+    import httpx
+
+    from main import app
+
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t/api/v1")
+
+
+async def _token(tag: str, role) -> dict:
+    from app.core.security import create_access_token
+    from app.models.user import User
+
+    async with AsyncSessionLocal() as db:
+        u = User(corporate_email=f"m57.{tag}.{role.value.lower()}@turin.uz", email_verified=True,
+                 role=role, full_name=f"Xodim {tag}")
+        db.add(u)
+        await db.commit()
+        return {"Authorization": f"Bearer {create_access_token(str(u.id), u.role.value)}"}
+
+
+def _no_minio(monkeypatch) -> dict:
+    from app.services import knowledge_service
+
+    seen = {"put": [], "removed": []}
+    monkeypatch.setattr(knowledge_service.storage, "put_document",
+                        lambda name, data, ct: seen["put"].append(name) or f"student-documents/{name}")
+    monkeypatch.setattr(knowledge_service.storage, "remove_document",
+                        lambda name: seen["removed"].append(name))
+    return seen
+
+
+async def test_permissions() -> None:
+    from app.models.enums import UserRole
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        async with _client() as c:
+            for role, code in ((UserRole.STUDENT, 403), (UserRole.SUPER_ADMIN, 403),
+                               (UserRole.PLACEMENT_OFFICER, 200), (UserRole.DEPARTMENT_HEAD, 200)):
+                r = await c.get("/admin/knowledge/documents", headers=await _token(tag, role))
+                assert r.status_code == code, (role, r.text)
+    finally:
+        await _purge(tag)
+
+
+async def test_upload_replace_delete_flow(monkeypatch) -> None:
+    from app.models.enums import UserRole
+
+    seen = _no_minio(monkeypatch)
+    tag = uuid.uuid4().hex[:8]
+    try:
+        h = await _token(tag, UserRole.PLACEMENT_OFFICER)
+        async with _client() as c:
+            r = await c.post("/admin/knowledge/documents", headers=h,
+                             data={"title": f"Nizom {tag}", "audience": "STUDENT"},
+                             files={"file": ("nizom.txt", b"Amaliyot tartibi.", "text/plain")})
+            assert r.status_code == 201, r.text
+            doc = r.json()
+            assert (doc["status"], doc["source"], doc["created_by_name"]) == ("PENDING", "UPLOAD", f"Xodim {tag}")
+            assert seen["put"][0].startswith("knowledge/") and seen["put"][0].endswith("nizom.txt")
+
+            r = await c.put(f"/admin/knowledge/documents/{doc['id']}", headers=h,
+                            data={"audience": "STAFF"},
+                            files={"file": ("yangi.txt", b"Yangi matn.", "text/plain")})
+            assert r.status_code == 200 and r.json()["audience"] == "STAFF"
+            assert r.json()["status"] == "PENDING"
+            assert seen["removed"] == [seen["put"][0]], "eski fayl o'chirilmadi"
+
+            r = await c.delete(f"/admin/knowledge/documents/{doc['id']}", headers=h)
+            assert r.status_code == 204
+            assert seen["removed"][-1] == seen["put"][1]
+        async with AsyncSessionLocal() as db:
+            assert await db.get(KnowledgeDocument, uuid.UUID(doc["id"])) is None
+            actions = set((await db.execute(text(
+                "SELECT action FROM audit_log WHERE target_id = :i"), {"i": doc["id"]})).scalars())
+        assert {"knowledge.upload", "knowledge.update", "knowledge.delete"} <= actions
+    finally:
+        await _purge(tag)
+
+
+async def test_upload_rejects_bad_type_and_size(monkeypatch) -> None:
+    from app.core.config import settings
+    from app.models.enums import UserRole
+
+    _no_minio(monkeypatch)
+    tag = uuid.uuid4().hex[:8]
+    try:
+        h = await _token(tag, UserRole.PLACEMENT_OFFICER)
+        async with _client() as c:
+            r = await c.post("/admin/knowledge/documents", headers=h,
+                             data={"title": f"X {tag}", "audience": "STUDENT"},
+                             files={"file": ("dastur.exe", b"MZ", "application/octet-stream")})
+            assert r.status_code == 422 and ".docx" in r.json()["detail"]
+            monkeypatch.setattr(settings, "MAX_UPLOAD_MB", 0)
+            r = await c.post("/admin/knowledge/documents", headers=h,
+                             data={"title": f"X {tag}", "audience": "STUDENT"},
+                             files={"file": ("a.txt", b"x", "text/plain")})
+            assert r.status_code == 413
+    finally:
+        await _purge(tag)
+
+
+async def test_guide_is_read_only() -> None:
+    from app.models.enums import UserRole
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        async with AsyncSessionLocal() as db:
+            g = KnowledgeDocument(title=f"Qo'llanma {tag}", audience=STUDENT, source=GUIDE,
+                                  guide_path=f"talaba/{tag}.md", version=1, status=READY)
+            db.add(g)
+            await db.commit()
+        h = await _token(tag, UserRole.PLACEMENT_OFFICER)
+        async with _client() as c:
+            assert (await c.put(f"/admin/knowledge/documents/{g.id}", headers=h,
+                                data={"title": "x"})).status_code == 409
+            assert (await c.delete(f"/admin/knowledge/documents/{g.id}", headers=h)).status_code == 409
+            assert (await c.post(f"/admin/knowledge/documents/{g.id}/reindex", headers=h)).status_code == 409
+    finally:
+        await _purge(tag)
+
+
+async def test_reindex_bumps_version() -> None:
+    from app.models.enums import UserRole
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        doc_id = await _doc(tag, status=FAILED)
+        h = await _token(tag, UserRole.PLACEMENT_OFFICER)
+        async with _client() as c:
+            r = await c.post(f"/admin/knowledge/documents/{doc_id}/reindex", headers=h)
+        assert r.status_code == 200 and r.json()["status"] == "PENDING"
+        async with AsyncSessionLocal() as db:
+            assert (await db.get(KnowledgeDocument, doc_id)).version == 2
+    finally:
+        await _purge(tag)
+
+
+async def test_staff_ask_sees_staff_documents(monkeypatch) -> None:
+    from app.models.enums import UserRole
+    from app.services import knowledge_search
+
+    rec = _Rec("Xodim javobi [1]")
+    monkeypatch.setattr(knowledge_search, "get_ai_provider", lambda: rec)
+    tag = uuid.uuid4().hex[:8]
+    try:
+        doc_id = await _doc(tag, audience=STAFF, title=f"Ichki tartib {tag}")
+        await _chunk(doc_id, 0, f"ichki{tag} 2FA tiklash tartibi", None)
+        h = await _token(tag, UserRole.DEPARTMENT_HEAD)
+        async with _client() as c:
+            r = await c.post("/admin/knowledge/ask", headers=h,
+                             json={"question": f"ichki{tag} qanday?", "history": []})
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert "Ichki tartib" in rec.system
+        if body["sources"]:
+            assert {"n", "title", "document_id", "text"} <= set(body["sources"][0])
+    finally:
+        await _purge(tag)
+
+
+async def test_prune_keeps_knowledge_files(monkeypatch, capsys) -> None:
+    from app.core import storage
+    from scripts import prune
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        await _doc(tag, name="nizom.pdf")
+        ours = f"knowledge/{tag}/nizom.pdf"
+        monkeypatch.setattr(storage, "iter_object_keys", lambda: [ours, f"junk/{tag}"])
+        await prune._orphan_objects(apply=False)
+        out = capsys.readouterr().out
+        assert f"junk/{tag}" in out and ours not in out, "bilim bazasi fayli yetim deb topildi"
+    finally:
+        await _purge(tag)

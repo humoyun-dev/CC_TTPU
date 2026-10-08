@@ -17,6 +17,7 @@ from app.api.v1.endpoints import (
     export,
     followups,
     jobs,
+    knowledge,
     lists,
     mfa,
     notifications,
@@ -50,6 +51,7 @@ api_router.include_router(followups.router, prefix="/followups", tags=["followup
 api_router.include_router(
     notifications.router, prefix="/notifications", tags=["notifications"]
 )
+api_router.include_router(knowledge.router, prefix="/admin/knowledge", tags=["knowledge"])
 api_router.include_router(admin.router, prefix="/admin", tags=["admin"])
 api_router.include_router(reports.router, prefix="/admin/reports", tags=["reports"])
 api_router.include_router(ops.router, prefix="/admin/ops", tags=["ops"])

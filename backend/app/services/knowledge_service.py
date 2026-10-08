@@ -12,17 +12,21 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
+from fastapi import HTTPException
 from sqlalchemy import delete, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from app.ai_pipeline.factory import get_ai_provider
 from app.core import storage
 from app.core.config import settings
-from app.core.database import AsyncSessionLocal
+from app.core.database import AsyncSessionLocal, run_after_commit
+from app.core.i18n import t
 from app.models.knowledge import (
     FAILED,
     GUIDE,
@@ -34,6 +38,7 @@ from app.models.knowledge import (
     KnowledgeChunk,
     KnowledgeDocument,
 )
+from app.models.user import User
 from app.services.knowledge_text import ExtractError, chunk_text, extract_text
 
 logger = logging.getLogger("ttpu.knowledge")
@@ -196,3 +201,102 @@ async def build_embedding(db, chunk: KnowledgeChunk) -> list[float] | None:
     except Exception as exc:  # noqa: BLE001 — bo'lak navbatda qoladi, matnli qidiruv ishlaydi
         logger.warning("bilim bazasi: bo'lak vektori qurilmadi: %s", exc)
         return None
+
+
+# ── Hujjat amallari (admin API) ─────────────────────────────────────────
+
+ALLOWED_EXT = ("pdf", "docx", "txt", "md")
+
+
+def _object_name(filename: str) -> str:
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", filename)[-100:] or "file"
+    return f"knowledge/{uuid.uuid4().hex}/{safe}"
+
+
+def _check_ext(filename: str, lang: str) -> None:
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    if ext not in ALLOWED_EXT:
+        raise HTTPException(status_code=422, detail=t("knowledge.bad_type", lang))
+
+
+async def _put(filename: str, data: bytes, content_type: str | None) -> str:
+    return await run_in_threadpool(
+        storage.put_document, _object_name(filename), data, content_type or "application/octet-stream"
+    )
+
+
+def _remove_later(db: AsyncSession, file_key: str | None) -> None:
+    """MinIO obyekti COMMIT'dan keyin o'chadi — rollback bo'lsa qator eski faylga qaraydi."""
+    if file_key:
+        key = storage.object_key(file_key)
+        run_after_commit(db, lambda: storage.remove_document(key))
+
+
+async def get_upload(db: AsyncSession, doc_id: uuid.UUID, lang: str) -> KnowledgeDocument:
+    doc = await db.get(KnowledgeDocument, doc_id)
+    if doc is None:
+        raise HTTPException(status_code=404, detail=t("knowledge.not_found", lang))
+    if doc.source == GUIDE:
+        raise HTTPException(status_code=409, detail=t("knowledge.guide_readonly", lang))
+    return doc
+
+
+async def create_upload(db: AsyncSession, *, title: str, audience: str, filename: str,
+                        data: bytes, content_type: str | None, user: User) -> KnowledgeDocument:
+    _check_ext(filename, user.language.value)
+    doc = KnowledgeDocument(
+        title=title.strip(), audience=audience, source=UPLOAD,
+        file_key=await _put(filename, data, content_type), mime_type=content_type,
+        version=1, status=PENDING, created_by=user.id,
+    )
+    db.add(doc)
+    await db.flush()
+    await db.refresh(doc)
+    return doc
+
+
+async def update_document(db: AsyncSession, doc: KnowledgeDocument, *, title: str | None,
+                          audience: str | None, filename: str | None, data: bytes | None,
+                          content_type: str | None, lang: str) -> KnowledgeDocument:
+    if title is not None:
+        doc.title = title.strip()
+    if audience is not None:
+        doc.audience = audience
+    if data is not None and filename:
+        _check_ext(filename, lang)
+        _remove_later(db, doc.file_key)
+        doc.file_key, doc.mime_type = await _put(filename, data, content_type), content_type
+        doc.version, doc.status, doc.error = doc.version + 1, PENDING, None
+    await db.flush()
+    await db.refresh(doc)
+    return doc
+
+
+async def reindex(db: AsyncSession, doc: KnowledgeDocument) -> KnowledgeDocument:
+    doc.version, doc.status, doc.error = doc.version + 1, PENDING, None
+    await db.flush()
+    await db.refresh(doc)
+    return doc
+
+
+async def delete_document(db: AsyncSession, doc: KnowledgeDocument) -> None:
+    _remove_later(db, doc.file_key)
+    await db.delete(doc)        # bo'laklar ON DELETE CASCADE
+
+
+async def list_documents(db: AsyncSession) -> list[dict]:
+    rows = (await db.execute(
+        select(KnowledgeDocument, User.full_name)
+        .outerjoin(User, User.id == KnowledgeDocument.created_by)
+        .order_by(KnowledgeDocument.source.desc(), KnowledgeDocument.updated_at.desc())
+    )).all()
+    return [doc_out(d, name) for d, name in rows]
+
+
+def doc_out(d: KnowledgeDocument, created_by_name: str | None) -> dict:
+    return {
+        "id": d.id, "title": d.title, "audience": d.audience, "source": d.source,
+        "status": d.status, "error": d.error, "chunk_count": d.chunk_count,
+        "created_by_name": created_by_name, "created_at": d.created_at,
+        "updated_at": d.updated_at, "indexed_at": d.indexed_at,
+    }

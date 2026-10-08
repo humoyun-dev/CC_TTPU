@@ -113,6 +113,7 @@ async def _orphan_objects(apply: bool) -> None:
     """
     from app.core import storage
     from app.models.document import StudentDocument
+    from app.models.knowledge import KnowledgeDocument
     from sqlalchemy import select
 
     print("obyektlar ombori       yetim fayllar (DB'da qatori yo'q)")
@@ -125,6 +126,10 @@ async def _orphan_objects(apply: bool) -> None:
     async with AsyncSessionLocal() as db:
         rows = (await db.execute(select(StudentDocument.file_path))).scalars()
         known = {storage.object_key(p) for p in rows}
+        # Bilim bazasi fayllari ham shu omborda (qaror LE) — ular yetim EMAS.
+        kb = (await db.execute(select(KnowledgeDocument.file_key)
+                               .where(KnowledgeDocument.file_key.is_not(None)))).scalars()
+        known |= {storage.object_key(p) for p in kb}
 
     orphans = sorted(keys - known)
     missing = len(known - keys)
