@@ -32,7 +32,7 @@ Arxivlangan talaba (`archived_at`) tahrirlanmaydi (409).
 ## 3. API
 
 **Asosiy maydonlar** — `PATCH /admin/students/{id}`, tana: bir yoki bir nechta maydon +
-`expected_updated_at` (talaba qatorining oxirgi `updated_at`; mos kelmasa 409 `stale`):
+`expected_updated_at` (talaba qatorining oxirgi `updated_at`; mos kelmasa **412** — amalga oshirishda: 409 band ID/email uchun qoldi, UI 412 da sahifani o'zi yangilaydi):
 
 | Guruh | Maydonlar | Tekshiruv |
 |---|---|---|
@@ -47,7 +47,7 @@ Arxivlangan talaba (`archived_at`) tahrirlanmaydi (409).
 - `POST …/projects` `{title, description?, url?, skills[]}`; `PATCH …/projects/{id}`; `DELETE …/projects/{id}`
 
 **Bandlik holati** — `POST …/employment` `{status, company_name?, position?}` → yangi
-`EmploymentSurvey` (`source = SURVEY`, `answers = {"recorded_by": <xodim id>, "via": "staff"}`).
+`EmploymentSurvey` (`source = SURVEY`, `recorded_by` ustuni = xodim, `answers = {"via": "staff"}`).
 Eskilari tarix bo'lib qoladi. Yangi enum qiymati YO'Q — hisobotlar va qaror LA o'zgarmaydi.
 
 **Tahrirlanmaydi:** arizalar, hujjatlar, ro'yxat bo'yicha rozilik yozuvlari (rozilikni faqat
@@ -58,14 +58,16 @@ talaba beradi — mavjud qoida).
 1. **Jurnal:** `audit.record(action="student.edit", meta={"changes": {field: [eski, yangi]}})`;
    ro'yxatlar uchun `student.skill_add` / `skill_remove` / `skill_verify`, `language_*`, `project_*`,
    `student.employment`.
-2. **Vektor:** mazmunli maydon (yo'nalish, ko'nikma, loyiha, bio, GPA, til) o'zgarsa
-   `student_service._refresh_embedding` (saralash uchun).
+2. **Vektor:** har tahrirda `student_service.refresh_embedding` (saralash uchun); matn o'zgarmagan
+   bo'lsa worker AI'ga chiqmaydi (amalga oshirishda soddalashtirildi).
 3. **Reestr** — shaxs maydonlari (ID, ism, familiya, tug'ilgan sana) o'zgarsa:
    - talaba avval tasdiqlangan bo'lsa — tasdiqlangan qoladi, `registry_verified_by = xodim`
      (xodim qo'lda tasdiqlagan deb yoziladi; imlo tuzatish bot menyusini yopmaydi);
    - tasdiqlanmagan bo'lsa — `registry_service.lookup` bilan qayta solishtiriladi, mos kelsa
      avtomatik tasdiqlanadi.
 4. **Talabaga xabar** (§5).
+5. **Login:** talaba ID o'zgarsa web login (0017) yangi ID'ga ergashadi; yangi nom band bo'lsa eskisi qoladi
+   (amalga oshirishda qo'shildi).
 
 ## 5. Talabaga umumiy xabar (debounce)
 
@@ -84,7 +86,7 @@ Faqat `STUDENT_EDIT` bo'lsa; aks holda hozirgidek faqat o'qish.
 
 - Asosiy maydonlar: ustiga borilganda qalam; bosilganda o'sha joyda tahrirlash maydoni (matn,
   sana, raqam, katalog tanlovi, enum tanlovi, almashtirgich). Enter/✓ — saqlash, Esc/✕ — bekor.
-  Saqlanganda qisqa "Saqlandi"; xato maydon tagida (qanday tuzatish bilan); 409 `stale` —
+  Saqlanganda qisqa "Saqlandi"; xato maydon tagida (qanday tuzatish bilan); 412 —
   "Ma'lumot yangilandi — qayta ko'ring" va sahifa yangilanadi.
 - Ko'nikmalar/tillar: belgilar, ✕ (o'chirish), "tasdiqlangan" belgisini bosish, "+ qo'shish"
   (ko'nikma — `/catalog/SKILL/options` taklifi; til — kod + CEFR).
@@ -100,7 +102,7 @@ Faqat `STUDENT_EDIT` bo'lsa; aks holda hozirgidek faqat o'qish.
 |---|---|
 | Format (ID, GPA, sana, URL) | 422 — maydon va qanday tuzatish |
 | Talaba ID yoki email band | 409 |
-| `expected_updated_at` mos emas | 409 `stale` |
+| `expected_updated_at` mos emas | 412 |
 | Katalogda yo'q yo'nalish/hudud | 422 |
 | Talaba, texnik admin | 403 |
 | Arxivlangan talaba | 409 |
@@ -111,7 +113,7 @@ Faqat `STUDENT_EDIT` bo'lsa; aks holda hozirgidek faqat o'qish.
 - Har maydon guruhi saqlanadi; jurnalda eski → yangi; mazmunli maydonda vektor eskiradi.
 - Shaxs maydonlari: tasdiqlangan qoladi va `registry_verified_by = xodim`; tasdiqlanmagan + reestrga
   mos → avtomatik tasdiqlanadi.
-- 409: `stale`, band ID, band email; arxivlangan talaba.
+- 412: boshqa xodim o'zgartirgan; 409: band ID, band email, arxivlangan talaba.
 - Ro'yxatlar: qo'shish, o'chirish, tasdiq belgisi.
 - Bandlik: yangi `SURVEY` qator `via=staff` bilan, eski tarixda.
 - Xabar: 3 ta tahrir → 1 xabar, 3 maydon; yuborilgandan keyingi tahrir → yangi xabar; matnda qiymat yo'q.
