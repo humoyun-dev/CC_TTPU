@@ -896,3 +896,26 @@ async def test_delete_survives_storage_failure(monkeypatch) -> None:
             assert await db.get(KnowledgeDocument, uuid.UUID(doc_id)) is None
     finally:
         await _purge(tag)
+
+
+async def test_one_incidental_word_is_not_a_source(monkeypatch) -> None:
+    """Jonli tekshiruv: "Futbol natijalari" faqat "natija" so'zi bilan manba topardi.
+
+    Savolda 2+ mazmunli so'z bo'lsa, matnli moslik kamida ikkitasini topishi shart.
+    """
+    from app.services import knowledge_search
+
+    monkeypatch.setattr(knowledge_search, "get_ai_provider", lambda: _Topics())
+    tag = uuid.uuid4().hex[:8]
+    try:
+        doc_id = await _doc(tag)
+        await _chunk(doc_id, 0, "Natija botga va portaldagi bildirishnomalarga keladi.", None)
+        async with AsyncSessionLocal() as db:
+            off = await knowledge_search.search(db, "Futbol natijalari", staff=False)
+            two = await knowledge_search.search(db, "Natija botga qachon keladi?", staff=False)
+            one = await knowledge_search.search(db, "natijalar", staff=False)
+        assert doc_id not in {h.document_id for h in off}, "bitta tasodifiy so'z manba topdi"
+        assert doc_id in {h.document_id for h in two}
+        assert doc_id in {h.document_id for h in one}, "bir so'zli savol topilmay qoldi"
+    finally:
+        await _purge(tag)

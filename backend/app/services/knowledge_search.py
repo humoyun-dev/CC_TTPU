@@ -17,7 +17,7 @@ import uuid
 from dataclasses import dataclass
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import Integer, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai_pipeline.factory import get_ai_provider
@@ -71,8 +71,12 @@ def fts_query(q: str) -> str | None:
     ponytail: 6 harfli prefiks — o'zbekcha qo'shimchalar (-ni, -lar, -ga) uchun
     sodda "o'zak"; yetmay qolsa lug'at yoki pg_trgm.
     """
-    terms = (w[:6] for w in _WORD.findall(q.lower()) if len(w) >= 3)
-    return " | ".join(dict.fromkeys(f"{t}:*" for t in terms if t not in _STOP)) or None
+    return " | ".join(f"{t}:*" for t in _terms(q)) or None
+
+
+def _terms(q: str) -> list[str]:
+    stems = (w[:6] for w in _WORD.findall(q.lower()) if len(w) >= 3)
+    return list(dict.fromkeys(t for t in stems if t not in _STOP))
 
 
 def search_query(turns: list) -> str:
@@ -133,11 +137,17 @@ async def search(db: AsyncSession, query: str, *, staff: bool) -> list[Hit]:
                        dist <= 1 - settings.KNOWLEDGE_MIN_SIMILARITY)
             .order_by(dist).limit(_CANDIDATES)
         )).all())
-    tsq = fts_query(query)
-    if tsq:
-        q = func.to_tsquery("simple", tsq)
+    terms = _terms(query)
+    if terms:
+        q = func.to_tsquery("simple", " | ".join(f"{t}:*" for t in terms))
+        # 2+ mazmunli so'zli savolda bitta tasodifiy moslik manba emas
+        # ("Futbol natijalari" -> faqat "natija").
+        matched = sum(
+            KnowledgeChunk.tsv.op("@@")(func.to_tsquery("simple", f"{t}:*")).cast(Integer)
+            for t in terms
+        )
         ranked.append((await db.execute(
-            base.where(KnowledgeChunk.tsv.op("@@")(q))
+            base.where(KnowledgeChunk.tsv.op("@@")(q), matched >= min(2, len(terms)))
             .order_by(func.ts_rank_cd(KnowledgeChunk.tsv, q).desc()).limit(_CANDIDATES)
         )).all())
     score: dict[uuid.UUID, float] = {}
