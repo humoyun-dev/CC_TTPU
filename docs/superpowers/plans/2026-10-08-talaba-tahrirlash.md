@@ -120,7 +120,7 @@ async def _cleanup(tag: str, student_id) -> None:
              " AND recipient_user_id IN (SELECT user_id FROM students WHERE id = :s)", {"s": student_id}),
             ("DELETE FROM employment_surveys WHERE student_id = :s AND recorded_by IS NOT NULL",
              {"s": student_id}),
-            ("DELETE FROM student_registry_entries WHERE source_file = :f", {"f": f"m59-{tag}"}),
+            ("DELETE FROM student_registry WHERE source_file = :f", {"f": f"m59-{tag}"}),
             ("DELETE FROM audit_log WHERE actor_email LIKE :u", {"u": f"m59.{tag}%"}),
             ("DELETE FROM users WHERE corporate_email LIKE :u", {"u": f"m59.{tag}%"}),
         ):
