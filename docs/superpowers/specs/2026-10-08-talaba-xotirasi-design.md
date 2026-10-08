@@ -33,11 +33,13 @@ uzun suhbatda har xabar narxi kamayadi.
 |---|---|
 | `student_id` UUID PK, FK `students(id) ON DELETE CASCADE` | |
 | `summary` JSONB NOT NULL DEFAULT `{}` | kalitlar: `goals`, `interests`, `concerns`, `advice_given`, `next_steps` — har biri `list[str]`, ko'pi bilan 5 band, band ≤ 160 belgi |
-| `pending_turns` INTEGER NOT NULL DEFAULT 0 | oxirgi xulosadan beri talaba xabarlari |
+| `pending_turns` INTEGER NOT NULL DEFAULT 0 | buferdagi talaba xabarlari |
+| `pending_messages` JSONB NOT NULL DEFAULT `[]` | xulosaga HALI kirmagan xabarlar (≤16, `scrub_text`, ≤1000 belgi); muvaffaqiyatli yangilanishda qamralgan qismi o'chadi; xodimga ko'rinmaydi |
 | `summarized_at` TIMESTAMPTZ | oxirgi muvaffaqiyatli xulosa |
 | `created_at`, `updated_at` | |
 
-To'liq suhbat SAQLANMAYDI. Har yangilanish eski xulosani almashtiradi (tarix to'planmaydi).
+To'liq suhbat SAQLANMAYDI — faqat xulosaga hali kirmagan kichik bufer (review, 2026-10-08: busiz suhbat
+oxiridagi 1–2 xabar hech qachon xulosaga kirmasdi). Har yangilanish eski xulosani almashtiradi.
 
 ## 3. Xulosani yangilash
 

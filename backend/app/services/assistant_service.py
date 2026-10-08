@@ -59,8 +59,14 @@ async def chat(
             memory = await memory_service.get(db, student.id)
     # Server tomonда kontekst oynasi cheklovi (mijozga ishonilmaydi). Xulosa bor
     # bo'lsa oyna qisqa — eskisini xulosa qamraydi.
-    window = (memory_service.MEMORY_WINDOW if memory_service.has_summary(memory)
-              else settings.CHAT_HISTORY_LIMIT * 2)
+    # Faqat xulosa YANGI bo'lsa (buferda MEMORY_EVERY dan kam xabar): xulosa ortda
+    # qolsa qisqa oyna xabarlarni xulosadan ham, oynadan ham tushirib qo'yardi.
+    fresh = (memory_service.has_summary(memory)
+             and memory.pending_turns < memory_service.MEMORY_EVERY)
+    window = memory_service.MEMORY_WINDOW if fresh else settings.CHAT_HISTORY_LIMIT * 2
+    # Xotira faqat career suhbatidan: pastdagi intervyu tarmog'i `student` ni qayta
+    # o'rnatadi — vakansiyali sinov suhbati xulosaga tushmasin (review, 2026-10-08).
+    remember = student is not None
     msgs = [ChatMessage(role=x.role, content=x.content) for x in turns[-window:]]
     system = _SYSTEM[mode]
     if mode == "interview" and job_id is not None and db is not None:
@@ -86,9 +92,8 @@ async def chat(
         hits = await knowledge_search.search(db, knowledge_search.search_query(msgs), staff=False)
         system = system + knowledge_block(hits)
     reply = await _chat(msgs, system, user.language.value, _TEMPERATURE[mode])
-    if student is not None:
-        await memory_service.note_turn(
-            db, student.id, [*msgs, ChatMessage(role="assistant", content=reply)])
+    if remember and msgs and msgs[-1].role == "user":
+        await memory_service.note_turn(db, student.id, msgs[-1].content, reply)
     return reply, knowledge_search.cited(reply, hits)
 
 

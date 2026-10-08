@@ -1,10 +1,12 @@
 """Talaba xotirasi (qaror LF): suhbatning ixcham tuzilgan xulosasi.
 
-To'liq suhbat SAQLANMAYDI. Har `career` chat so'rovi hisoblagichni oshiradi;
-har `MEMORY_EVERY` talaba xabarida commit'dan keyin fon vazifasi oxirgi
-`SUMMARY_TURNS` xabar bilan xulosani yangilaydi (yengil zanjir, qaror LD).
-Xulosa bor bo'lsa chat faqat oxirgi `MEMORY_WINDOW` xabarni yuboradi —
-eskisini xulosa qamraydi (arzonroq).
+To'liq suhbat SAQLANMAYDI. Har `career` chat so'rovi YANGI juftlikni
+(talaba xabari + javob) buferga qo'shadi; buferda `MEMORY_EVERY` talaba xabari
+bo'lsa commit'dan keyin fon vazifasi buferdagi xabarlar bilan xulosani
+yangilaydi (yengil zanjir, qaror LD) va faqat o'zi qamragan xabarlarni
+buferdan olib tashlaydi. Bufer suhbatlararo yashaydi — suhbat oxiridagi 1–2
+xabar ham keyingi xulosaga kiradi. Xulosa YANGI bo'lsa (bufer kichik) chat faqat
+oxirgi `MEMORY_WINDOW` xabarni yuboradi — eskisini xulosa qamraydi (arzonroq).
 """
 from __future__ import annotations
 
@@ -14,7 +16,6 @@ import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import select
-from sqlalchemy import update as sql_update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +25,7 @@ from app.ai_pipeline.pii_masker import (
     mask_job_context,
     mask_student_profile,
     scrub_text,
+    strip_names,
 )
 from app.ai_pipeline.prompts.assistant import MEMORY_SYSTEM, memory_update_prompt
 from app.ai_pipeline.schemas import ChatMessage
@@ -43,7 +45,8 @@ MEMORY_EVERY = 3     # har shuncha talaba xabarida xulosa yangilanadi
 # Xulosa bor bo'lsa yuboriladigan oxirgi xabarlar. >= 2 * MEMORY_EVERY bo'lishi SHART:
 # aks holda xulosaga hali kirmagan xabar oynadan ham tushib qoladi.
 MEMORY_WINDOW = 6
-SUMMARY_TURNS = 8    # xulosaga beriladigan oxirgi xabarlar (oyna + bitta juft ustma-ust)
+BUFFER_MAX = 16      # xulosaga hali kirmagan xabarlar chegarasi (uzoq nosozlikda eskisi tushadi)
+MESSAGE_MAX = 1000   # buferdagi bitta xabar uzunligi
 ITEM_MAX = 160
 ITEMS_MAX = 5
 
@@ -67,14 +70,18 @@ def clean_summary(data: object) -> dict[str, list[str]]:
 
 
 def parse_summary(raw: str) -> dict[str, list[str]] | None:
-    """Model javobidagi JSON; topilmasa yoki maydon yo'q bo'lsa — None (eski xulosa qoladi)."""
+    """Model javobidagi JSON — faqat UNDA BOR maydonlar (yo'g'i eski qiymatda qoladi).
+
+    Topilmasa yoki ma'lum maydon yo'q bo'lsa — None (eski xulosa qoladi).
+    """
     try:
         data = json.loads(raw[raw.index("{"): raw.rindex("}") + 1])
     except (ValueError, TypeError):
         return None
     if not isinstance(data, dict) or not any(f in data for f in FIELDS):
         return None
-    return clean_summary(data)
+    cleaned = clean_summary(data)
+    return {f: cleaned[f] for f in FIELDS if f in data}
 
 
 def has_summary(memory: StudentMemory | None) -> bool:
@@ -85,46 +92,59 @@ async def get(db: AsyncSession, student_id: uuid.UUID) -> StudentMemory | None:
     return await db.get(StudentMemory, student_id)
 
 
-async def note_turn(db: AsyncSession, student_id: uuid.UUID, turns: list[ChatMessage]) -> bool:
-    """Hisoblagichni so'rov tranzaksiyasida oshiradi; har MEMORY_EVERY da navbatga qo'yadi."""
-    stmt = (
-        insert(StudentMemory)
-        .values(student_id=student_id, pending_turns=1, summary={})
-        .on_conflict_do_update(
-            index_elements=[StudentMemory.student_id],
-            set_={"pending_turns": StudentMemory.pending_turns + 1, "updated_at": datetime.now(UTC)},
-        )
-        .returning(StudentMemory.pending_turns)
-    )
-    if (await db.execute(stmt)).scalar_one() < MEMORY_EVERY:
+def _pair(user_text: str, reply: str) -> list[dict]:
+    return [{"role": "user", "content": scrub_text(user_text)[:MESSAGE_MAX]},
+            {"role": "assistant", "content": scrub_text(reply)[:MESSAGE_MAX]}]
+
+
+def _users(messages: list[dict]) -> int:
+    return sum(1 for m in messages if m.get("role") == "user")
+
+
+async def note_turn(db: AsyncSession, student_id: uuid.UUID, user_text: str, reply: str) -> bool:
+    """YANGI juftlikni buferga qo'shadi (so'rov tranzaksiyasida); xulosa ortda bo'lsa navbatga.
+
+    Qator `FOR UPDATE` bilan olinadi: bot va web bir vaqtda yozsa ham bufer
+    buzilmaydi. `populate_existing` — chat boshida `get()` yuklagan eski nusxa
+    o'rniga bazadagi joriy qiymat.
+    """
+    await db.execute(insert(StudentMemory).values(student_id=student_id)
+                     .on_conflict_do_nothing(index_elements=[StudentMemory.student_id]))
+    row = (await db.execute(
+        select(StudentMemory).where(StudentMemory.student_id == student_id)
+        .with_for_update().execution_options(populate_existing=True))).scalar_one()
+    row.pending_messages = [*(row.pending_messages or []), *_pair(user_text, reply)][-BUFFER_MAX:]
+    row.pending_turns = _users(row.pending_messages)
+    if row.pending_turns < MEMORY_EVERY:
         return False
-    await db.execute(sql_update(StudentMemory)
-                     .where(StudentMemory.student_id == student_id).values(pending_turns=0))
-    payload = [{"role": t.role, "content": t.content} for t in turns[-SUMMARY_TURNS:]]
+    # Xulosa ortda — har xabarda navbat (oldingi yangilanish yiqilgan bo'lsa ham o'zi tiklanadi).
     sid = str(student_id)
-    run_after_commit(db, lambda: enqueue_update(sid, payload))
+    run_after_commit(db, lambda: enqueue_update(sid))
     return True
 
 
-def enqueue_update(student_id: str, turns: list[dict]) -> None:
+def enqueue_update(student_id: str) -> None:
     try:
         from app.workers.memory_tasks import update_memory
 
-        update_memory.delay(student_id, turns)
-    except Exception as exc:  # noqa: BLE001 — chat javobi allaqachon tayyor; keyingi 3 xabarda qayta
+        update_memory.delay(student_id)
+    except Exception as exc:  # noqa: BLE001 — chat javobi allaqachon tayyor; keyingi xabarda qayta
         logger.warning("xotira yangilanishi navbatga qo'yilmadi (%s): %s", student_id, exc)
 
 
-async def update(student_id: uuid.UUID, turns: list[dict]) -> str:
-    """Eski xulosa + yangi xabarlar -> yangilangan xulosa. Xatoda eski xulosa qoladi."""
+async def update(student_id: uuid.UUID) -> str:
+    """Eski xulosa + buferdagi xabarlar -> yangilangan xulosa. Xatoda HECH NARSA o'zgarmaydi."""
     async with AsyncSessionLocal() as db:
         row = await db.get(StudentMemory, student_id)
         if row is None:
             return "missing"
         old = clean_summary(row.summary)
+        batch = list(row.pending_messages or [])
+    if not batch:
+        return "empty"
     try:
         raw = await get_ai_provider().chat(
-            messages=[ChatMessage(role="user", content=memory_update_prompt(old, turns))],
+            messages=[ChatMessage(role="user", content=memory_update_prompt(old, batch))],
             system=MEMORY_SYSTEM, language="uz", temperature=0.2,
         )
     except Exception as exc:  # noqa: BLE001
@@ -135,12 +155,18 @@ async def update(student_id: uuid.UUID, turns: list[dict]) -> str:
         logger.warning("xotira: model JSON qaytarmadi (%s)", student_id)
         return "kept"
     # Qator faqat YOZISH paytida bloklanadi: AI chaqiruvi davomida bloklansa
-    # talabaning keyingi chat so'rovi kutib qolardi.
+    # talabaning keyingi chat so'rovi kutib qolardi. Shu orada kelgan xabarlar
+    # buferda QOLADI — faqat qamralgan qism olib tashlanadi.
     async with AsyncSessionLocal() as db:
         row = await db.get(StudentMemory, student_id, with_for_update=True)
         if row is None:
             return "missing"
-        row.summary, row.summarized_at = new, datetime.now(UTC)
+        current = list(row.pending_messages or [])
+        rest = (current[len(batch):] if current[:len(batch)] == batch
+                else [m for m in current if m not in batch])
+        row.summary = {**clean_summary(row.summary), **new}
+        row.pending_messages, row.pending_turns = rest, _users(rest)
+        row.summarized_at = datetime.now(UTC)
         await db.commit()
     return "ok"
 
@@ -155,29 +181,33 @@ _CLOSED_CANDIDACY = (
 
 async def build_profile(db: AsyncSession, student: Student) -> dict:
     """Ism, telefon, talaba ID, korxona nomi YO'Q — `mask_student_profile` + qo'shimchalar."""
+    sid = student.id
+    cv = (await db.execute(
+        select(StudentDocument).where(StudentDocument.student_id == sid,
+                                      StudentDocument.doc_type == DocType.RESUME_CV)
+        .order_by(StudentDocument.created_at.desc()).limit(1))).scalar_one_or_none()
+    data = (cv.ai_extracted_data or {}) if cv else {}
+    # Ism-familiya AI yozgan CV xulosasida va talaba bio'sida uchraydi (review, 2026-10-08).
+    names = (student.first_name, student.last_name, data.get("full_name"))
     profile = mask_student_profile(
         {
             "program": student.program.name_uz if student.program else None,
             "current_gpa": student.current_gpa,
             "graduation_year": student.graduation_year,
-            "bio": student.bio,
+            "bio": strip_names(student.bio or "", names),
             "skills": [s.skill_name for s in student.skills if s.is_verified],
             "claimed_skills": [s.skill_name for s in student.skills if not s.is_verified],
-            "projects": [{"title": p.title, "skills": list(p.skills)} for p in student.projects],
+            "projects": [{"title": strip_names(p.title, names), "skills": list(p.skills)}
+                         for p in student.projects],
         },
         anon_token=build_anon_token(student.id),
     )
-    sid = student.id
     langs = (await db.execute(
         select(StudentLanguage.language_code, StudentLanguage.level)
         .where(StudentLanguage.student_id == sid))).all()
     survey = (await db.execute(
         select(EmploymentSurvey.status).where(EmploymentSurvey.student_id == sid)
         .order_by(EmploymentSurvey.created_at.desc()).limit(1))).scalar_one_or_none()
-    cv = (await db.execute(
-        select(StudentDocument).where(StudentDocument.student_id == sid,
-                                      StudentDocument.doc_type == DocType.RESUME_CV)
-        .order_by(StudentDocument.created_at.desc()).limit(1))).scalar_one_or_none()
     reqs = (await db.execute(
         select(EmploymentRequest.type, EmploymentRequest.status)
         .where(EmploymentRequest.student_id == sid,
@@ -187,7 +217,6 @@ async def build_profile(db: AsyncSession, student: Student) -> dict:
         .join(Job, Job.id == Application.job_id)
         .where(Application.student_id == sid,
                Application.candidacy_status.not_in(_CLOSED_CANDIDACY)))).all()
-    data = (cv.ai_extracted_data or {}) if cv else {}
     profile.update({
         "course": student.course_year,
         "employment_status": survey.value if survey else None,
@@ -196,7 +225,7 @@ async def build_profile(db: AsyncSession, student: Student) -> dict:
         "cv": None if not data or "error" in data else {
             "ats_score": float(cv.ai_confidence_score) if cv.ai_confidence_score is not None else None,
             "skills": [str(s) for s in (data.get("skills") or [])][:20],
-            "summary": scrub_text(str(data.get("summary") or ""))[:600],
+            "summary": scrub_text(strip_names(str(data.get("summary") or ""), names))[:600],
         },
         "open_requests": [{"type": t.value, "status": s.value} for t, s in reqs],
         "candidacies": [

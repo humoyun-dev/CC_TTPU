@@ -24,4 +24,8 @@ class StudentMemory(TimestampMixin, Base):
         JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
     )
     pending_turns: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    # Xulosaga HALI kirmagan xabarlar (≤16, tozalangan) — muvaffaqiyatli yangilanishda bo'shatiladi.
+    pending_messages: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
     summarized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

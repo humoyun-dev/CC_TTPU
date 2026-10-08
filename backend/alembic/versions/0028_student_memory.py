@@ -6,8 +6,10 @@ Create Date: 2026-10-08
 
 Karyera yordamchisi talabani eslaydi: suhbatning IXCHAM tuzilgan xulosasi
 (maqsadlar, qiziqishlar, xavotirlar, berilgan maslahatlar, keyingi qadamlar).
-To'liq suhbat SAQLANMAYDI. `pending_turns` — oxirgi xulosadan beri talaba
-xabarlari; har 3 tasida fon vazifasi xulosani yangilaydi.
+To'liq suhbat SAQLANMAYDI: `pending_messages` — faqat xulosaga HALI kirmagan
+xabarlar (≤16, tozalangan, muvaffaqiyatli yangilanishdan keyin bo'shatiladi).
+Suhbat oxiridagi 1–2 xabar shu bilan keyingi xulosaga kiradi. `pending_turns` —
+buferdagi talaba xabarlari; 3 ga yetganda fon vazifasi xulosani yangilaydi.
 """
 from __future__ import annotations
 
@@ -24,6 +26,7 @@ UPGRADE = [
         student_id UUID PRIMARY KEY REFERENCES students(id) ON DELETE CASCADE,
         summary JSONB NOT NULL DEFAULT '{}'::jsonb,
         pending_turns INTEGER NOT NULL DEFAULT 0 CHECK (pending_turns >= 0),
+        pending_messages JSONB NOT NULL DEFAULT '[]'::jsonb,
         summarized_at TIMESTAMPTZ,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

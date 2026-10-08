@@ -69,6 +69,18 @@ def scrub_text(text: str) -> str:
     return text
 
 
+def strip_names(text: str, names) -> str:
+    """Ism va familiyani (butun so'z, katta-kichik harfga qaramay) olib tashlaydi.
+
+    AI yozgan matnlar (CV xulosasi) va talaba o'zi yozgan bio ism-familiyani
+    o'z ichiga oladi — `scrub_text` faqat telefon/email/pasportni ushlaydi.
+    """
+    words = {w for n in names if n for w in str(n).split() if len(w) >= 2}
+    for w in sorted(words, key=len, reverse=True):
+        text = re.sub(rf"(?<!\w){re.escape(w)}(?!\w)", "[NAME_REDACTED]", text, flags=re.IGNORECASE)
+    return text
+
+
 def mask_student_profile(student: dict, *, anon_token: str) -> dict:
     """Bazadagi talaba yozuvidan Gemini'ga xavfsiz uzatiladigan anonim profil.
 

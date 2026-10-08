@@ -32,7 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.ai_pipeline.factory import get_ai_provider
-from app.ai_pipeline.pii_masker import mask_job_context, scrub_text
+from app.ai_pipeline.pii_masker import mask_job_context, scrub_text, strip_names
 from app.ai_pipeline.schemas import ChatMessage, CVReviewResult
 from app.core import tokens
 from app.core.config import settings
@@ -305,12 +305,15 @@ async def cv_review(db: AsyncSession, user: User, job_id=None) -> dict:
 
     # 1) AJRATIB OLINGAN ma'lumot — talaba ko'radi va profilda tuzatadi.
     #    Ism va aloqa ma'lumotlari ATAYLAB yo'q (worker ham saqlamaydi).
+    # Ism-familiya AI yozgan CV xulosasida ham bo'ladi — u AI'ga qayta ketadi
+    # (review, 2026-10-08; tashqi AI siyosati: mazmun ketadi, atributsiya ketmaydi).
+    names = (st.first_name, st.last_name, data.get("full_name"))
     extraction = {
         "skills": list(data.get("skills") or []),
-        "education": [scrub_text(x) for x in data.get("education") or []],
-        "projects": [scrub_text(x) for x in data.get("projects") or []],
+        "education": [scrub_text(strip_names(x, names)) for x in data.get("education") or []],
+        "projects": [scrub_text(strip_names(x, names)) for x in data.get("projects") or []],
         "languages": list(data.get("languages") or []),
-        "summary": scrub_text(data.get("summary") or ""),
+        "summary": scrub_text(strip_names(data.get("summary") or "", names)),
     }
     amap = await skill_catalog.alias_map(db)
     job = None
