@@ -619,13 +619,19 @@ async def chat_turn(msg: Message, state: FSMContext) -> None:
     history = data.get("history", [])
     history.append({"role": "user", "content": msg.text})
     try:
-        reply = await api.assistant_chat(msg.from_user.id, history[-_CHAT_WINDOW:])
+        out = await api.assistant_chat(msg.from_user.id, history[-_CHAT_WINDOW:])
     except api.BackendError as exc:
         await msg.answer(exc.detail)
         return
+    reply = out["reply"]
     history.append({"role": "assistant", "content": reply})
     await state.update_data(history=history[-_CHAT_WINDOW:])
-    await msg.answer(_fit_html(reply))
+    tail = ""
+    if out.get("sources"):
+        lang = await lang_of(state, msg.from_user.id)
+        items = "; ".join(f"[{s['n']}] {html.escape(s['title'])}" for s in out["sources"])
+        tail = "\n\n" + tr("assistant.sources", lang, items=items)
+    await msg.answer(_fit_html(reply, _TG_LIMIT - len(tail)) + tail)
 
 
 # ── Web uchun parol (0017) ───────────────────────────────────────────

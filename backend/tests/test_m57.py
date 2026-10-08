@@ -513,3 +513,110 @@ async def test_embedding_failure_falls_back_to_words(monkeypatch) -> None:
         assert cid in {h.chunk_id for h in hits}
     finally:
         await _purge(tag)
+
+
+# ── 5. Talaba yordamchisi ─────────────────────────────────────────────────
+
+async def _student(tag: str):
+    from app.models.enums import UserRole
+    from app.models.user import User
+
+    async with AsyncSessionLocal() as db:
+        u = User(corporate_email=f"m57.{tag}.stu@turin.uz", email_verified=True, role=UserRole.STUDENT)
+        db.add(u)
+        await db.commit()
+        return u
+
+
+class _Rec:
+    def __init__(self, reply):
+        self.reply, self.system = reply, ""
+
+    async def chat(self, *, messages, system=None, language="uz", temperature=None):
+        self.system = system or ""
+        return self.reply(self.system) if callable(self.reply) else self.reply
+
+
+async def test_career_chat_grounds_on_sources_and_returns_cited(monkeypatch) -> None:
+    import re
+
+    from app.schemas.assistant import ChatTurn
+    from app.services import assistant_service
+
+    tag = uuid.uuid4().hex[:8]
+    title = f"Amaliyot nizomi {tag}"
+
+    def reply(system: str) -> str:
+        n = re.search(rf"\[(\d+)\] {re.escape(title)}", system).group(1)
+        return f"Ariza 1-iyungacha topshiriladi [{n}]."
+
+    rec = _Rec(reply)
+    monkeypatch.setattr(assistant_service, "get_ai_provider", lambda: rec)
+    try:
+        doc_id = await _doc(tag, title=title)
+        await _chunk(doc_id, 0, f"Amaliyot arizasi {tag} 1-iyungacha topshiriladi.", [0.1] * 768)
+        user = await _student(tag)
+        async with AsyncSessionLocal() as db:
+            text_, sources = await assistant_service.chat(
+                user, [ChatTurn(role="user", content=f"Amaliyot arizasi {tag} qachongacha?")],
+                "career", db=db)
+        assert "MANBALAR:" in rec.system and "1-iyungacha" in rec.system
+        assert "<<<" in rec.system and ">>>" in rec.system      # manba ajratilgan (injection)
+        assert "AMAL QILMANG" in rec.system
+        assert [s.title for s in sources] == [title]
+    finally:
+        await _purge(tag)
+
+
+async def test_no_sources_is_said_explicitly(monkeypatch) -> None:
+    from app.schemas.assistant import ChatTurn
+    from app.services import assistant_service, knowledge_search
+
+    async def nothing(db, query, *, staff):
+        return []
+
+    rec = _Rec("Bu haqda ma'lumotim yo'q")
+    monkeypatch.setattr(assistant_service, "get_ai_provider", lambda: rec)
+    monkeypatch.setattr(knowledge_search, "search", nothing)
+    tag = uuid.uuid4().hex[:8]
+    try:
+        user = await _student(tag)
+        async with AsyncSessionLocal() as db:
+            _, sources = await assistant_service.chat(
+                user, [ChatTurn(role="user", content="Yotoqxona narxi qancha?")], "career", db=db)
+        assert "MANBALAR: yo'q" in rec.system and sources == []
+    finally:
+        await _purge(tag)
+
+
+async def test_interview_mode_does_not_search(monkeypatch) -> None:
+    from app.schemas.assistant import ChatTurn
+    from app.services import assistant_service, knowledge_search
+
+    async def boom(*a, **kw):
+        raise AssertionError("sinov suhbatida qidiruv bo'lmasligi kerak")
+
+    monkeypatch.setattr(knowledge_search, "search", boom)
+    tag = uuid.uuid4().hex[:8]
+    try:
+        user = await _student(tag)
+        async with AsyncSessionLocal() as db:
+            reply, sources = await assistant_service.chat(
+                user, [ChatTurn(role="user", content="Boshladik")], "interview", db=db)
+        assert reply and sources == []
+    finally:
+        await _purge(tag)
+
+
+async def test_bot_shows_sources_escaped(monkeypatch) -> None:
+    from app.bot import api_client
+    from app.bot.handlers.actions import ChatFlow
+    from tests.test_m43 import _feed
+
+    async def fake_chat(tg, history):
+        return {"reply": "Javob [1]", "sources": [{"n": 1, "title": "Nizom <2026> & tartib"}]}
+
+    monkeypatch.setattr(api_client, "assistant_chat", fake_chat)
+    sent, _ = await _feed(monkeypatch, ChatFlow.active, {"history": []}, "Amaliyot qachon?")
+    body = "\n".join(getattr(m, "text", "") or "" for m in sent)
+    assert "Manbalar" in body and "Nizom &lt;2026&gt; &amp; tartib" in body

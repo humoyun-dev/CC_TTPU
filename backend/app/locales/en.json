@@ -123,6 +123,7 @@
   "summary.staff_with_2fa_now": "Staff with 2FA",
   "summary.staff_seen_30d": "Signed in during the last 30 days",
   "assistant.unavailable": "The AI assistant is temporarily unavailable. Please try again later.",
+  "assistant.sources": "<i>Sources: {items}</i>",
   "verify.internal_error": "An internal error occurred — a placement officer will review it manually.",
   "auth.email_domain_invalid": "Only your @turin.uz corporate email is accepted.",
   "auth.register_accepted": "If this address is eligible, a verification link has been sent.",

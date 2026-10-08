@@ -123,6 +123,7 @@
   "summary.staff_with_2fa_now": "Сотрудников с 2FA",
   "summary.staff_seen_30d": "Входили в систему за 30 дней",
   "assistant.unavailable": "AI-ассистент временно недоступен. Попробуйте позже.",
+  "assistant.sources": "<i>Источники: {items}</i>",
   "verify.internal_error": "Произошла внутренняя ошибка — документ проверит ответственный сотрудник.",
   "auth.email_domain_invalid": "Принимается только корпоративная почта @turin.uz.",
   "auth.register_accepted": "Если эта почта пригодна для регистрации, ссылка для подтверждения отправлена.",
