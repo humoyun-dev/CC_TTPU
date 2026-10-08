@@ -415,3 +415,13 @@ def test_students_are_told_about_memory() -> None:
     for lang, word in (("uz", "koordinator"), ("ru", "координатор"), ("en", "coordinator")):
         start = json.loads((root / "app" / "locales" / f"{lang}.json").read_text())["bot.assistant_start"]
         assert word in start.lower(), f"{lang}: botda ogohlantirish yo'q"
+
+
+def test_prompts_keep_students_words_and_hide_block_name() -> None:
+    """Jonli sinov (2026-10-08): talaba "backend dasturchi" degan, xulosaga
+    "muhandislik karyerasi" yozildi; javobda "[Oldingi suhbatlar xulosasi]"
+    manba kabi chiqdi."""
+    from app.ai_pipeline.prompts.assistant import MEMORY_SYSTEM, memory_block
+
+    assert "O'Z so'zlari" in MEMORY_SYSTEM
+    assert "tilga olmang" in memory_block({"goals": ["Backend"]})
