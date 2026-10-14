@@ -163,6 +163,25 @@ export async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   return payload as T;
 }
 
+/** Fayl yuklab olish — token sarlavhada (oddiy havola 403 olardi), `downloadReportCsv` naqshi. */
+export async function downloadFile(path: string, filename: string): Promise<void> {
+  const headers = new Headers({ "Accept-Language": storage.get("ttpu_lang") ?? "uz" });
+  const tk = token.get();
+  if (tk) headers.set("Authorization", `Bearer ${tk}`);
+  const res = await fetch(`${BASE}${path}`, { headers });
+  if (!res.ok) {
+    const ct = res.headers.get("content-type") ?? "";
+    const d = ct.includes("json") ? (await res.json()).detail : await res.text();
+    throw new ApiError(res.status, detailToText(d));
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 export const api = {
   // Ilova ichidagi bildirishnomalar (reja §9). Yetkazilmagan xabarlar
   // ham qaytadi — talaba ularni boshqa hech qayerdan ko'rmaydi.

@@ -37,6 +37,7 @@ const Staff = page(() => import("@/pages/Staff"), "Staff");
 const Security = page(() => import("@/pages/Security"), "Security");
 const Audit = page(() => import("@/pages/Audit"), "Audit");
 const Knowledge = page(() => import("@/pages/Knowledge"), "Knowledge");
+const Registry = page(() => import("@/pages/Registry"), "Registry");
 
 function Shell() {
   const { me, loading, logout } = useAuth();
@@ -101,6 +102,7 @@ function Shell() {
         <Route path="/registrations" element={<Registrations />} />
         <Route path="/students" element={<Students />} />
         <Route path="/students/:studentId" element={<StudentProfile />} />
+        <Route path="/registry" element={<Registry />} />
         <Route path="/review" element={<Review />} />
         <Route path="/approvals" element={<Approvals />} />
         <Route path="/staff" element={<Staff />} />

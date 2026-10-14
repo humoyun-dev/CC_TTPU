@@ -33,7 +33,7 @@ const CATEGORIES: { key: string; prefix: string }[] = [
   { key: "lists", prefix: "list.,employer_link." },
   { key: "documents", prefix: "document." },
   { key: "jobs", prefix: "job.,company." },
-  { key: "students", prefix: "student.,registration." },
+  { key: "students", prefix: "student.,registration.,registry." },
   { key: "exports", prefix: "report.,dossier." },
   { key: "catalog", prefix: "catalog." },
 ];
