@@ -409,14 +409,18 @@ def test_same_id_on_two_sheets_collapses_but_two_people_do_not(tmp_path) -> None
 async def test_backfill_verifies_students_who_registered_before_the_registry(tmp_path) -> None:
     """Reestrdan OLDIN kirgan talaba ham tasdiqlanadi, noaniqlar TEGILMAYDI.
 
-    `onboard()` dagi tekshiruv faqat yangi talabaga ishlaydi. Bu SQL bo'lmasa
-    pilotda allaqachon ro'yxatdan o'tganlar abadiy "tasdiqlanmagan" bo'lib
-    qolardi.
+    `onboard()` dagi tekshiruv faqat yangi talabaga ishlaydi. Qayta solishtirish
+    bo'lmasa pilotda allaqachon ro'yxatdan o'tganlar abadiy "tasdiqlanmagan" bo'lib
+    qolardi. Qaror LH dan beri bu `registry_import.replace_snapshot` ichida — web
+    yuklash ham, CLI skript ham shu yo'ldan yozadi. (Tasdiqlanmaganlarga ommaviy
+    "kelib tasdiqlang" xabari egasi qarori bilan olib tashlandi — `test_m60`.)
     """
-    from scripts.import_registry import _backfill
+    from app.services import registry_import
 
     tag = uuid.uuid4().hex[:8]
     ok_id, dup_id = f"YD{tag[:4]}666", f"YE{tag[:4]}777"
+    async with AsyncSessionLocal() as db:   # umumiy jadval: to'liq almashtiriladi, keyin tiklanadi
+        active = list((await db.execute(text("SELECT id FROM student_registry WHERE is_active"))).scalars())
     try:
         async with AsyncSessionLocal() as db:
             _, s_ok = await _onboard(db, f"ok.{tag}", ok_id)
@@ -424,15 +428,15 @@ async def test_backfill_verifies_students_who_registered_before_the_registry(tmp
             await db.commit()
             ok_pk, dup_pk = s_ok.id, s_dup.id
 
+        rows = [
+            {"student_id_number": registry_service.normalize_id(sid), "full_name": name, "birth_date": None,
+             "group_name": None, "course_year": None, "program_hint": None, "source_sheet": _SHEET}
+            for sid, name in ((ok_id, "TALABOV TEST"), (dup_id, "BIRINCHI"), (dup_id, "IKKINCHI"))
+        ]
         async with AsyncSessionLocal() as db:
-            db.add(_entry(ok_id, "TALABOV TEST"))
-            db.add(_entry(dup_id, "BIRINCHI"))
-            db.add(_entry(dup_id, "IKKINCHI"))
+            result = await registry_import.replace_snapshot(db, rows, source_file="test_m32.xlsx", actor=None)
             await db.commit()
-
-        async with AsyncSessionLocal() as db:
-            assert await _backfill(db) == 1
-            await db.commit()
+        assert result["verified"] == 1
 
         async with AsyncSessionLocal() as db:
             from app.models.student import Student
@@ -443,65 +447,10 @@ async def test_backfill_verifies_students_who_registered_before_the_registry(tmp
         await _purge(f"ok.{tag}")
         await _purge(f"dup.{tag}")
         await _purge(tag)
-
-
-async def test_import_tells_students_who_were_registered_before_the_list_arrived() -> None:
-    """Import tasdiqlanmagan talabalarga xabar QO'YADI va takrorlamaydi.
-
-    Kerak, chunki reestr bo'sh bo'lganda ro'yxatdan o'tgan talabaga hech
-    narsa aytilmaydi (o'sha paytda solishtiradigan narsa yo'q). Import
-    bo'lgach u to'satdan ariza bera olmay qoladi va SABABINI bilmasdi —
-    bu aynan pilotdagi birinchi import holati.
-    """
-    from scripts.import_registry import _NOTIFY_UNMATCHED
-
-    tag = uuid.uuid4().hex[:8]
-    try:
         async with AsyncSessionLocal() as db:
-            user, student = await _onboard(db, tag, f"YF{tag[:4]}888")
+            await db.execute(text("UPDATE student_registry SET is_active = true WHERE id = ANY(:ids)"),
+                             {"ids": active})
             await db.commit()
-            assert student.registry_matched_at is None
-
-        # "Reestr BO'SH paytda ro'yxatdan o'tgan" holatini takrorlaymiz:
-        # o'shanda `onboard()` xabar qo'ymaydi (solishtiradigan narsa yo'q).
-        async with AsyncSessionLocal() as db:
-            await db.execute(
-                text(
-                    "DELETE FROM notification_outbox WHERE recipient_user_id = :u"
-                    " AND template_key = 'notify.registry_unverified'"
-                ),
-                {"u": user.id},
-            )
-            await db.commit()
-
-        async with AsyncSessionLocal() as db:
-            await db.execute(
-                _NOTIFY_UNMATCHED, {"office": settings.REGISTRY_VERIFY_OFFICE}
-            )
-            await db.commit()
-
-        async with AsyncSessionLocal() as db:
-            rows = (
-                await db.execute(
-                    select(NotificationOutbox).where(
-                        NotificationOutbox.recipient_user_id == user.id,
-                        NotificationOutbox.template_key == "notify.registry_unverified",
-                    )
-                )
-            ).scalars().all()
-            assert len(rows) == 1, "import xabar qo'ymadi"
-            assert rows[0].payload["office"] == settings.REGISTRY_VERIFY_OFFICE
-
-            # Ikkinchi import TAKRORLAMAYDI (`dedup_key`).
-            again = (
-                await db.execute(
-                    _NOTIFY_UNMATCHED, {"office": settings.REGISTRY_VERIFY_OFFICE}
-                )
-            ).rowcount
-            await db.commit()
-            assert again == 0, "takroriy import ikkinchi xabar yozdi"
-    finally:
-        await _purge(tag)
 
 
 async def test_id_alone_does_not_verify_name_and_birth_date_must_match() -> None:

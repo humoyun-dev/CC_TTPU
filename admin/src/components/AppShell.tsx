@@ -10,6 +10,7 @@ import {
   BookOpen,
   Briefcase,
   Building2,
+  FileSpreadsheet,
   LayoutDashboard,
   GraduationCap,
   History,
@@ -87,6 +88,8 @@ export function useNavItems(): NavItem[] {
     { to: "/students", label: t("nav.students"), icon: GraduationCap, perm: "CANDIDATE_READ", group: "work" },
     // GET /admin/registrations -> PROFILE_VERIFY (chala anketalar + qo'lda tasdiq, 0022)
     { to: "/registrations", label: t("nav.registrations"), icon: UserCheck, perm: "PROFILE_VERIFY", group: "work" },
+    // /admin/registry -> REGISTRY_IMPORT (koordinator + rahbar; qaror LH)
+    { to: "/registry", label: t("nav.registry"), icon: FileSpreadsheet, perm: "REGISTRY_IMPORT", group: "work" },
     { to: "/companies", label: t("nav.companies"), icon: Building2, perm: "CANDIDATE_READ", group: "work" },
     // GET /lists -> LIST_MANAGE (taqdim etish alohida: LIST_SHARE)
     { to: "/lists", label: t("nav.lists"), icon: Users, perm: "LIST_MANAGE", group: "work" },

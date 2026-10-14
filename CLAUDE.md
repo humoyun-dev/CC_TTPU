@@ -63,7 +63,7 @@ Nginx log guard (`node scripts/check-nginx-logs.mjs`) → ruff → compileall �
 
 - The bot is the primary registration channel. It does **not** touch the DB. It calls the backend over HTTP via `bot/api_client.py` with `Authorization: Bearer <TELEGRAM_BOT_TOKEN>` + `X-Telegram-Id`, and the backend acts as that user.
 - Router order in `bot_instance.build_dispatcher()` matters: `registration` first, the stale-button catch-all last. Tests share one dispatcher instance (`tests/_helpers.dispatcher()`), because aiogram routers can't be attached twice.
-- Registration is one server-driven survey. Step order is defined **only** in `registration_service.next_step()`; handlers ask whatever the server returns next. The main menu is shown only to students verified against the dean's registry (`registry_service`, imported from Excel via `scripts/import_registry.py`).
+- Registration is one server-driven survey. Step order is defined **only** in `registration_service.next_step()`; handlers ask whatever the server returns next. The main menu is shown only to students verified against the dean's registry (`registry_service`; staff upload it on the admin "Talabalar reestri" page from the template, or the server script `scripts/import_registry.py` reads the dean's raw Excel — both write through `registry_import.replace_snapshot`, qaror LH).
 - A button left on screen after its step is treated as a bug. Use `close_buttons` / `clear_prompt` from `bot/texts.py`.
 
 ### Texts and i18n

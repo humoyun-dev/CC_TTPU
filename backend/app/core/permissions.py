@@ -63,6 +63,7 @@ class Perm(str, enum.Enum):
     KNOWLEDGE_MANAGE = "KNOWLEDGE_MANAGE"      # bilim bazasi hujjatlari (qaror LE)
     KNOWLEDGE_ASK = "KNOWLEDGE_ASK"            # xodim savol-javobi
     STUDENT_EDIT = "STUDENT_EDIT"              # talaba ma'lumotlarini tahrirlash (qaror LG)
+    REGISTRY_IMPORT = "REGISTRY_IMPORT"        # talabalar reestrini yuklash (qaror LH)
 
 
 _OFFICER = UserRole.PLACEMENT_OFFICER
@@ -98,6 +99,7 @@ MATRIX: dict[Perm, frozenset[UserRole]] = {
     Perm.KNOWLEDGE_MANAGE: frozenset({_OFFICER, _HEAD}),
     Perm.KNOWLEDGE_ASK: frozenset({_OFFICER, _HEAD}),
     Perm.STUDENT_EDIT: frozenset({_OFFICER, _HEAD}),
+    Perm.REGISTRY_IMPORT: frozenset({_OFFICER, _HEAD}),
 }
 
 
