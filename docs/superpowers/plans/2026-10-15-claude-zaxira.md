@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-10-15-claude-zaxira-design.md` (qaror LI)
 
+> **Yakuniy review tuzatishi (2026-10-15):** quyidagi 3-vazifa kodidagi `max_tokens=4096` va `messages.parse` o'rniga `max_tokens=16000` va `messages.create` + `output_config.format` (qo'lda tekshiruv, sanoq tekshiruvdan oldin) qo'llangan — spec §4 ga qarang.
+
 ## Global Constraints
 
 - Foydalanuvchi bilan muloqot, kod izohlari, commit va UI matni — **o'zbekcha**; commit: `feat(ai): … (qaror LI)`.

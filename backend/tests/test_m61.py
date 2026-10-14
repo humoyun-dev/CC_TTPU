@@ -136,6 +136,11 @@ class _Messages:
         self.calls.append(("parse", kw))
         if self.exc:
             raise self.exc
+        # Haqiqiy SDK shunday: sxemaga mos kelmagan matn `ValidationError` ko'taradi —
+        # `usage` hisobiga yetmasdan (review, qaror LI).
+        text = next((b.text for b in self.resp.content if b.type == "text"), None)
+        if kw.get("output_format") is not None and text is not None:
+            kw["output_format"].model_validate_json(text)
         return self.resp
 
     async def create(self, **kw):
@@ -151,6 +156,8 @@ def _fake(resp=None, exc=None):
 
 def _resp(parsed=None, text=None, stop="end_turn"):
     content = [types.SimpleNamespace(type="thinking", thinking="")]
+    if text is None and parsed is not None:
+        text = parsed.model_dump_json()
     if text is not None:
         content.append(types.SimpleNamespace(type="text", text=text))
     return types.SimpleNamespace(stop_reason=stop, parsed_output=parsed, content=content,
@@ -196,9 +203,12 @@ async def test_pdf_goes_as_document_with_cheapest_settings(spent) -> None:
     res = await _claude(client).verify_document(file_bytes=b"%PDF-1.7 ...", mime_type="application/pdf",
                                                 doc_type=DocType.LANGUAGE_CERTIFICATE, language="uz")
     ((kind, kw),) = client.messages.calls
-    assert kind == "parse" and kw["output_format"] is DocumentOut
-    assert kw["model"] == "claude-haiku-5-5" and kw["max_tokens"] == 4096
-    assert kw["thinking"] == {"type": "adaptive"} and kw["output_config"] == {"effort": "low"}
+    assert kind == "create" and "output_format" not in kw
+    assert kw["model"] == "claude-haiku-5-5"
+    assert kw["thinking"] == {"type": "adaptive"}
+    assert kw["output_config"]["effort"] == "low"
+    assert kw["output_config"]["format"]["type"] == "json_schema"
+    assert kw["output_config"]["format"]["schema"]["additionalProperties"] is False
     assert "temperature" not in kw
     doc, prompt = kw["messages"][0]["content"]
     assert doc["type"] == "document" and doc["source"]["media_type"] == "application/pdf"
@@ -438,3 +448,87 @@ async def test_eval_can_measure_a_claude_model() -> None:
     report = await evaluation.run(_Scorer(), evaluation.load_samples()[:2], model="anthropic:claude-haiku-5-5")
     assert report["model"] == "anthropic:claude-haiku-5-5"
     assert report["metrics"]["scored"] == 2
+
+
+# ── 6. Yakuniy review tuzatishlari ────────────────────────────────────────
+
+async def test_max_tokens_leaves_room_for_thinking(spent) -> None:
+    """Moslashuvchan o'ylash tokenlari ham `max_tokens` ichida: 4096 da uzun CV tahlili uziladi,
+    Sonnet'ga (20x narx) o'tib, kunlik joyni yoqardi. Gemini'ning standarti 8192+."""
+    from app.ai_pipeline.output_schemas import MatchOut
+
+    c1 = _fake(_resp(MatchOut(semantic_score=60, reasoning="ok")))
+    await _claude(c1).score_candidate(job_context={}, candidate_context={})
+    c2 = _fake(_resp(text="Javob"))
+    await _claude(c2).chat(messages=[_msg("user", "Salom")])
+    for c in (c1, c2):
+        assert c.messages.calls[0][1]["max_tokens"] >= 8192
+
+
+async def test_schema_failure_still_counts_tokens(spent) -> None:
+    """Sxemaga mos kelmagan yoki uzilgan javob uchun ham pul ketdi — sarfda ko'rinishi shart.
+    Aynan shu holat Sonnet'ga o'tishni boshlaydi."""
+    from app.ai_pipeline.base import FatalAIError
+
+    bad = _resp(text='{"semantic_score": 500, "reasoning": "x"}')               # ge/le buzilgan
+    cut = _resp(text='{"semantic_score": 70, "reaso', stop="max_tokens")        # uzilgan
+    for resp in (bad, cut):
+        spent.clear()
+        with pytest.raises(Exception) as err:
+            await _claude(_fake(resp)).score_candidate(job_context={}, candidate_context={})
+        assert not isinstance(err.value, FatalAIError), "boshqa model yordam berishi mumkin"
+        assert ("tokens", "claude-haiku-5-5", 120, 30) in spent, "pul ketdi — sanalishi shart"
+
+
+async def test_real_sdk_client_serialises_the_request(spent) -> None:
+    """Soxta mijoz emas — HAQIQIY `AsyncAnthropic` (faqat tarmoq transporti soxta): so'rov tanasi
+    API kutgan shaklda ketadi va javob sxema bo'yicha tekshiriladi. Haqiqiy kalit bilan
+    chaqirilmagan bo'shliqni kamaytiradi (review, qaror LI)."""
+    import json
+
+    import anthropic
+    import httpx2
+
+    from app.ai_pipeline.providers.anthropic import AnthropicProvider
+
+    seen: list[dict] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(json.loads(request.content))
+        return httpx2.Response(200, json={
+            "id": "msg_test", "type": "message", "role": "assistant", "model": "claude-haiku-5-5",
+            "content": [{"type": "text", "text": json.dumps({
+                "semantic_score": 72, "reasoning": "mos", "matched_skills": ["Python"], "missing_skills": []})}],
+            "stop_reason": "end_turn", "stop_sequence": None,
+            "usage": {"input_tokens": 50, "output_tokens": 20},
+        })
+
+    client = anthropic.AsyncAnthropic(
+        api_key="sk-test", max_retries=0,
+        http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(handler)),
+    )
+    res = await AnthropicProvider("claude-haiku-5-5", client=client).score_candidate(
+        job_context={"title": "Muhandis"}, candidate_context={"skills": ["Python"]}, language="uz")
+    (body,) = seen
+    assert body["model"] == "claude-haiku-5-5" and body["max_tokens"] >= 8192
+    assert body["thinking"] == {"type": "adaptive"}
+    assert body["output_config"]["effort"] == "low"
+    fmt = body["output_config"]["format"]
+    assert fmt["type"] == "json_schema" and fmt["schema"]["additionalProperties"] is False
+    assert {"semantic_score", "reasoning"} <= set(fmt["schema"]["required"])
+    assert "temperature" not in body and body["messages"][0]["role"] == "user"
+    assert res.semantic_score == 72 and res.matched_skills == ["Python"]
+    assert ("tokens", "claude-haiku-5-5", 50, 20) in spent
+
+
+def test_all_output_schemas_transform_for_the_api() -> None:
+    """Hamma umumiy sxema Anthropic sxema o'zgartirishidan o'tadi (date, ge/le, ichma-ich model)."""
+    import anthropic
+    from pydantic import TypeAdapter
+
+    from app.ai_pipeline import output_schemas as o
+
+    for model in (o.DocumentOut, o.ResumeOut, o.MatchOut, o.CVReviewOut):
+        schema = anthropic.transform_schema(TypeAdapter(model).json_schema())
+        assert schema["additionalProperties"] is False, model
+        assert schema["type"] == "object"

@@ -57,7 +57,7 @@ Spec: `docs/superpowers/specs/2026-10-15-claude-zaxira-design.md` · reja:
 
 | Qism | Qilingani |
 |---|---|
-| Provayder | `providers/anthropic.py` — Haiku/Sonnet, kuch `low`, harorat yo'q, `messages.parse`; PDF → document, rasm → image; suhbat navbati normallashadi |
+| Provayder | `providers/anthropic.py` — Haiku/Sonnet, kuch `low`, harorat yo'q, `messages.create` + `output_config.format` (qo'lda tekshiriladi; sxemaga mos kelmagan javob ham sanaladi), `max_tokens`=16000; PDF → document, rasm → image; suhbat navbati normallashadi |
 | Zanjir | `fallback.py` — Gemini → Haiku → Sonnet; `FatalAIError` to'xtatadi, `ProviderSkipped` o'tkazadi; embedding faqat Gemini; `factory.py` kalit bo'lsa quradi |
 | Umumiy | `output_schemas.py` (javob sxemalari), `prompts.chat_system` / `resume_prompt` |
 | Sarf | `budget.py`: Sonnet kunlik chegarasi (`take_slot`), javob bergan modellar, Claude tokenlari va ≈ $ → admin "Ops" |

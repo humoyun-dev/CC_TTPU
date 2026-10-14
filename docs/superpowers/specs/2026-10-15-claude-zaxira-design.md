@@ -65,9 +65,11 @@ Har o'tish `logger.warning` bilan yoziladi (qaysi provayder/model, xato turi).
   model murakkab joyda o'zi qisqa o'ylaydi.
 - **Harorat yuborilmaydi:** Haiku 5.5 / Sonnet 5.5 standartdan boshqa qiymatni 400 bilan rad etadi.
   `AI_*_TEMPERATURE` sozlamalari faqat Gemini uchun.
-- **Tuzilgan javob:** `client.messages.parse(..., output_format=<umumiy sxema>)` → `parsed_output`
-  (kutubxona tekshiradi). `parsed_output` yo'q yoki `stop_reason` `refusal` / `max_tokens` bo'lsa —
-  xato (keyingi modelga o'tiladi).
+- **Tuzilgan javob:** `client.messages.create(..., output_config={"effort": "low", "format": json_schema})`;
+  javob matni QO'LDA tekshiriladi (`model_validate_json`). `messages.parse` ishlatilmaydi: u sxemaga mos
+  kelmagan matnda `usage` hisoblanishidan OLDIN `ValidationError` ko'taradi — pul ketadi, sarfda
+  ko'rinmasdi. Token sanog'i har doim tekshiruvdan OLDIN yoziladi. Matn yo'q, sxemaga mos emas yoki
+  `stop_reason` `refusal` / `max_tokens` bo'lsa — xato (keyingi modelga o'tiladi).
 - **Fayllar:** `application/pdf` → `{"type": "document", "source": {"type": "base64", ...}}`;
   `image/jpeg|png|webp|gif` → `{"type": "image", ...}`; boshqa turdagi fayl — `ValueError` (so'rov xatosi,
   keyingi modelga o'tilmaydi). Fayl blokidan keyin ko'rsatma matni.
@@ -77,7 +79,8 @@ Har o'tish `logger.warning` bilan yoziladi (qaysi provayder/model, xato turi).
   Claude suhbati foydalanuvchi xabaridan boshlanishi kerak: server oynasi (`turns[-window:]`)
   yordamchi xabari bilan boshlanishi mumkin — boshidagi yordamchi xabarlari tashlanadi, ketma-ket
   bir xil roldagi xabarlar birlashtiriladi.
-- **Javob uzunligi:** `max_tokens=4096`.
+- **Javob uzunligi:** `max_tokens=16000` — moslashuvchan o'ylash tokenlari ham shu chegara ichida; 4096
+  da uzun CV tahlili uzilib, Sonnet'ga (20x narx) o'tardi. Faqat ishlatilgani to'lanadi.
 - **Natija:** hozirgi natija turlari (`DocumentVerificationResult` + `raw`, `ResumeParseResult` + `raw`,
   `CandidateMatchResult`, `CVReviewResult`, `str`) — chaqiruvchilar farqni sezmaydi.
 
