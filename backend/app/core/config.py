@@ -195,6 +195,10 @@ class Settings(BaseSettings):
     @property
     def gemini_light_models(self) -> list[str]:
         return [m.strip() for m in self.GEMINI_LIGHT_MODELS.split(",") if m.strip()]
+
+    @property
+    def anthropic_sonnet_tasks(self) -> frozenset[str]:
+        return frozenset(t.strip() for t in self.ANTHROPIC_SONNET_TASKS.split(",") if t.strip())
     # Tasdiqlash/bog'lash havolalari shu manzil asosida quriladi (frontend origin'i)
     PUBLIC_BASE_URL: str = "http://localhost:8080"
 
@@ -244,6 +248,19 @@ class Settings(BaseSettings):
     # Embedding'da zanjir YO'Q: boshqa model boshqa vektor fazosi — aralashtirib
     # bo'lmaydi (almashtirish = migratsiya + scripts/reembed.py).
     GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
+
+    # ── Claude (Anthropic) — Gemini'ning ZAXIRASI (qaror LI) ────────────────
+    # Kalit bo'sh — zaxira o'chiq, hammasi hozirgidek faqat Gemini'da. Tartib:
+    # Gemini zanjiri -> arzon model (Haiku) -> kuchli model (Sonnet, oxirgi chora).
+    # Embedding'da zaxira yo'q: Anthropic'da embedding yo'q, vektor fazosi aralashmaydi.
+    ANTHROPIC_API_KEY: str = ""
+    ANTHROPIC_CHEAP_MODEL: str = "claude-haiku-5-5"
+    ANTHROPIC_STRONG_MODEL: str = "claude-sonnet-5-5"   # bo'sh — Sonnet ishlatilmaydi
+    # Sonnet Haiku'dan 20 barobar qimmat: kunlik urinishlar chegarasi (0 — urinilmaydi).
+    ANTHROPIC_SONNET_DAILY_LIMIT: int = 50
+    # Haiku'ni chetlab to'g'ri Sonnet'ga boradigan vazifalar (vergul bilan). Faqat
+    # `scripts.ai_eval --model` Haiku'ni sifatsiz ko'rsatgan vazifa yoziladi.
+    ANTHROPIC_SONNET_TASKS: str = ""
 
     # Vazifaga qarab harorat (temperature)
     AI_VERIFY_TEMPERATURE: float = 0.0      # hujjat verifikatsiyasi — qat'iy faktlar
@@ -313,6 +330,16 @@ class Settings(BaseSettings):
         # Bo'sh zanjir — har AI chaqiruvi jimgina yiqiladi; ishga tushishda to'xtatamiz.
         if not any(m.strip() for m in v.split(",")):
             raise ValueError("Gemini model zanjiri bo'sh bo'la olmaydi")
+        return v
+
+    @field_validator("ANTHROPIC_SONNET_TASKS")
+    @classmethod
+    def _known_tasks(cls, v: str) -> str:
+        # Imlo xatosi jimgina e'tiborsiz qolsa, Haiku'ni chetlash umuman ishlamasdi.
+        known = {"verify_document", "parse_resume", "score_candidate", "review_cv", "chat"}
+        bad = {t.strip() for t in v.split(",") if t.strip()} - known
+        if bad:
+            raise ValueError(f"ANTHROPIC_SONNET_TASKS: noma'lum vazifa {sorted(bad)}; mumkin: {sorted(known)}")
         return v
 
     @field_validator("BACKEND_CORS_ORIGINS", mode="before")

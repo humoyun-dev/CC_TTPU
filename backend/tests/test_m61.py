@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import sys
+import uuid
 from pathlib import Path
 
 os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://ttpu:ttpu_secret@db:5432/ttpu_placement")
@@ -48,3 +49,75 @@ def test_prompts_carry_language() -> None:
     assert chat_system("Siz maslahatchisiz.", "ru") == "Siz maslahatchisiz.\nJavobni rus tilida ber."
     assert chat_system(None, "en") == "Javobni ingliz tilida ber."
     assert "summary maydonini o'zbek tilida" in resume_prompt("uz")
+
+
+# ── 2. Sozlamalar va sarf hisobi ──────────────────────────────────────────
+
+def test_unknown_sonnet_task_is_rejected() -> None:
+    """Imlo xatosi (`skoring`) jimgina e'tiborsiz qolsa, Haiku'ni chetlash umuman ishlamasdi."""
+    from pydantic import ValidationError
+
+    from app.core.config import Settings
+
+    with pytest.raises(ValidationError):
+        Settings(ANTHROPIC_SONNET_TASKS="score_candidate,skoring")
+    s = Settings(ANTHROPIC_SONNET_TASKS=" score_candidate , chat")
+    assert s.anthropic_sonnet_tasks == {"score_candidate", "chat"}
+    assert Settings().anthropic_sonnet_tasks == frozenset()
+
+
+def test_usd_estimate() -> None:
+    from app.ai_pipeline.budget import usd
+
+    assert usd("claude-haiku-5-5", 1_000_000, 1_000_000) == pytest.approx(0.60)
+    assert usd("claude-sonnet-5-5", 1000, 1000) == pytest.approx(0.012)
+    assert usd("gemini", 10**6, 10**6) == 0.0
+
+
+async def test_take_slot_daily_limit() -> None:
+    from app.ai_pipeline import budget
+    from app.core import tokens
+
+    name = f"m61-{uuid.uuid4().hex[:8]}"
+    key = f"{budget._PREFIX}{budget._today()}:limit:{name}"
+    try:
+        assert [await budget.take_slot(name, 2) for _ in range(3)] == [True, True, False]
+        assert await budget.take_slot(name, 0) is False, "0 — urinilmaydi"
+    finally:
+        await tokens.client().delete(key)
+
+
+async def test_usage_shows_models_tokens_and_cost(monkeypatch) -> None:
+    from app.ai_pipeline import budget
+    from app.core import tokens
+    from app.core.config import settings
+
+    model = f"claude-m61-{uuid.uuid4().hex[:6]}"
+    monkeypatch.setitem(budget._PRICES, model, (1.0, 2.0))
+    monkeypatch.setattr(settings, "ANTHROPIC_CHEAP_MODEL", model)
+    monkeypatch.setattr(settings, "ANTHROPIC_STRONG_MODEL", "")
+    base = f"{budget._PREFIX}{budget._today()}"
+    keys = [f"{base}:served:{model}", f"{base}:tokens:{model}:in", f"{base}:tokens:{model}:out"]
+    try:
+        await budget.record_served(model)
+        await budget.record_tokens(model, 1000, 500)
+        use = await budget.usage()
+        assert use["modellar"][model] == 1
+        assert use["claude_tokens"][model] == {"in": 1000, "out": 500}
+        assert use["claude_usd"] == pytest.approx(0.002)
+    finally:
+        await tokens.client().delete(*keys)
+
+
+async def test_redis_down_does_not_break_ai(monkeypatch) -> None:
+    """Sarf sanog'i — ko'rinish uchun; u yiqilsa AI javobi yiqilmasin. Sonnet joyi esa YOPIQ."""
+    from app.ai_pipeline import budget
+    from app.core import tokens
+
+    def boom():
+        raise ConnectionError("redis yo'q")
+
+    monkeypatch.setattr(tokens, "client", boom)
+    await budget.record_served("gemini")
+    await budget.record_tokens("claude-haiku-5-5", 10, 5)
+    assert await budget.take_slot("claude-sonnet-5-5", 50) is False

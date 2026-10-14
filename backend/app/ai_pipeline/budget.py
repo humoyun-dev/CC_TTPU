@@ -36,6 +36,17 @@ _PREFIX = "ai:calls:"
 # mintaqasi farqi va yarim tundagi so'rovlar uchun).
 _TTL_SECONDS = 60 * 60 * 48
 
+# Claude narxlari, USD / 1M token (kirish, chiqish) — 2026-10, 100K tokengacha prompt.
+# Faqat TAXMINIY sarf ko'rsatish uchun; aniq hisob Anthropic konsolida (qaror LI).
+_PRICES = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.00, 10.00)}
+
+
+def usd(model: str, tokens_in: int, tokens_out: int) -> float:
+    price = _PRICES.get(model)
+    if price is None:
+        return 0.0
+    return (tokens_in * price[0] + tokens_out * price[1]) / 1_000_000
+
 
 class AIBudgetExceeded(RuntimeError):
     """Kunlik chegaradan oshdi. Chaqiruvchilar buni ODDIY xato deb yutadi."""
@@ -74,6 +85,50 @@ async def _spend(method: str) -> None:
         )
 
 
+async def take_slot(name: str, limit: int) -> bool:
+    """Qimmat model uchun kunlik urinish joyi (qaror LI). Chegara oshsa — False.
+
+    Redis ishlamasa ham False: sanoqsiz qimmat modelga yo'l ochib qo'ygandan ko'ra
+    zaxirasiz qolgan yaxshi (pul xavfi).
+    """
+    if limit <= 0:
+        return False
+    from app.core import tokens
+
+    try:
+        r = tokens.client()
+        key = f"{_PREFIX}{_today()}:limit:{name}"
+        used = await r.incr(key)
+        if used == 1:
+            await r.expire(key, _TTL_SECONDS)
+        return used <= limit
+    except Exception:  # noqa: BLE001
+        logger.exception("AI chegara sanog'i ishlamadi (%s) — model o'tkazib yuboriladi", name)
+        return False
+
+
+async def _bump(*pairs: tuple[str, int]) -> None:
+    from app.core import tokens
+
+    try:
+        r = tokens.client()
+        for key, n in pairs:
+            if n and await r.incrby(key, n) == n:
+                await r.expire(key, _TTL_SECONDS)
+    except Exception:  # noqa: BLE001 — sarf ko'rinishi AI javobini buzmasin
+        logger.exception("AI sarf sanog'i yozilmadi")
+
+
+async def record_served(name: str) -> None:
+    """Qaysi provayder/model javob bergani — "AI sarfi" (qaror LI)."""
+    await _bump((f"{_PREFIX}{_today()}:served:{name}", 1))
+
+
+async def record_tokens(model: str, tokens_in: int, tokens_out: int) -> None:
+    key = f"{_PREFIX}{_today()}:tokens:{model}"
+    await _bump((f"{key}:in", tokens_in), (f"{key}:out", tokens_out))
+
+
 async def usage() -> dict:
     """Bugungi sarf — `admin/ops/health` uchun."""
     from app.core import tokens
@@ -92,6 +147,22 @@ async def usage() -> dict:
         v = await r.get(f"{key}:{m}")
         if v:
             out["usullar"][m] = int(v)
+    # Qaysi model javob bergani va Claude'ning taxminiy narxi (qaror LI).
+    names = [n for n in ("gemini", settings.ANTHROPIC_CHEAP_MODEL, settings.ANTHROPIC_STRONG_MODEL) if n]
+    out["modellar"] = {}
+    for n in names:
+        v = await r.get(f"{key}:served:{n}")
+        if v:
+            out["modellar"][n] = int(v)
+    out["claude_tokens"] = {}
+    cost = 0.0
+    for m in names[1:]:
+        tin = int(await r.get(f"{key}:tokens:{m}:in") or 0)
+        tout = int(await r.get(f"{key}:tokens:{m}:out") or 0)
+        if tin or tout:
+            out["claude_tokens"][m] = {"in": tin, "out": tout}
+            cost += usd(m, tin, tout)
+    out["claude_usd"] = round(cost, 4)
     limit = settings.AI_DAILY_CALL_LIMIT
     # Chegara yaqinlashgani OLDINDAN ko'rinishi kerak: "tugadi" xabari
     # kechikkan xabar.
