@@ -25,7 +25,7 @@ from app.models.registry import StudentRegistryEntry
 from app.models.student import Student
 from app.models.user import User
 from app.services import registration_service, registry_service, student_service
-from app.services.registry_service import is_valid_student_id, normalize_id, normalize_name
+from app.services.registry_service import _APOSTROPHES, is_valid_student_id, normalize_id, normalize_name
 
 FIELDS = ("student_id_number", "full_name", "birth_date", "group_name", "course_year", "program_hint")
 REQUIRED = ("student_id_number", "full_name")
@@ -54,6 +54,7 @@ class Parsed:
     errors: list[RowError] = field(default_factory=list)
     collapsed: int = 0   # aynan takror qatorlar (bittalangan)
     sheet: str = ""
+    ignored: list[str] = field(default_factory=list)   # tanilmagan sarlavhalar
 
 
 def _text(value) -> str:
@@ -61,8 +62,10 @@ def _text(value) -> str:
 
 
 def _norm_header(value) -> str:
-    """`"  Talaba ID * "` -> `"talaba id"`: `*` va bo'shliqlar xodim qo'lida o'zgaradi."""
-    return " ".join(_text(value).replace("*", " ").split()).lower()
+    """`"  Tugʻilgan sana * "` -> `"tugilgansana"`: `*`, bo'shliq, nuqta va apostrof turlari
+    (`'`, `ʻ`, `’`) xodim qo'lida va Excel'da o'zgaradi — solishtirishda ular yo'q. Aks holda
+    ixtiyoriy ustun (sana) JIMGINA tushib qolardi va hamma ID + ism bo'yicha tasdiqlanardi."""
+    return re.sub(r"[\W_]+", "", _text(value).translate(_APOSTROPHES).lower())
 
 
 def _header(field_name: str, lang: str) -> str:
@@ -70,15 +73,24 @@ def _header(field_name: str, lang: str) -> str:
     return f"{label} *" if field_name in REQUIRED else label
 
 
-def _columns(header: tuple) -> dict[str, int]:
-    """Sarlavha qatori -> {maydon: ustun indeksi}. Sarlavha uch tilning istalganida."""
+def _columns(header: tuple) -> tuple[dict[str, int], list[str]]:
+    """Sarlavha qatori -> ({maydon: ustun indeksi}, tanilmagan sarlavhalar).
+
+    Sarlavha uch tilning istalganida. Tanilmagan (yoki takror) sarlavha ko'rib chiqishda
+    KO'RSATILADI — xodim ustun nega hisobga olinmaganini ko'radi.
+    """
     known = {_norm_header(t(f"registry.col.{f}", lang)): f for f in FIELDS for lang in _LANGS}
     cols: dict[str, int] = {}
+    ignored: list[str] = []
     for i, cell in enumerate(header):
+        if not _text(cell):
+            continue
         name = known.get(_norm_header(cell))
         if name and name not in cols:
             cols[name] = i
-    return cols
+        else:
+            ignored.append(_text(cell))
+    return cols, ignored
 
 
 _DMY = re.compile(r"^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$")
@@ -167,7 +179,7 @@ def parse(data: bytes) -> Parsed:
         ws = wb.worksheets[0]
         out.sheet = ws.title[:64]
         it = ws.iter_rows(values_only=True)
-        cols = _columns(next(it, None) or ())
+        cols, out.ignored = _columns(next(it, None) or ())
         missing = [f for f in REQUIRED if f not in cols]
         if missing:
             out.errors += [RowError(1, f, "missing_column") for f in missing]
@@ -263,6 +275,7 @@ async def preview(db: AsyncSession, parsed: Parsed, data: bytes, lang: str) -> d
         "token": make_token(data, await registry_version(db)),
         "errors": [_error_out(e, lang) for e in parsed.errors[:MAX_ERRORS]],
         "error_total": len(parsed.errors),
+        "ignored_columns": parsed.ignored,
         "rows": None, "current_active": None, "new_ids": None, "deactivated": None,
         "large_drop": None, "will_verify": None, "verified_missing": None, "warnings": None,
     }

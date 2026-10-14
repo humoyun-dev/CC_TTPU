@@ -1212,6 +1212,7 @@
   "registry.duplicateWarning": "{{n}} ta ID turli odamlarda uchraydi ({{ids}}) — bu talabalar avtomatik tasdiqlanmaydi.",
   "registry.collapsed": "{{n}} ta aynan takror qator bittaga qisqartirildi.",
   "registry.noBirth": "{{n}} ta qatorda tug'ilgan sana yo'q — ular ID va ism bo'yicha tasdiqlanadi.",
+  "registry.ignoredColumns": "Bu ustunlar tanilmadi va hisobga olinmaydi: {{cols}}. Kerakli ustun bo'lsa, sarlavhani shablondagidek yozing.",
   "registry.largeDrop": "Diqqat: faol {{total}} qatordan {{n}} ta talaba ID reestrdan chiqadi. Fayl to'liq ro'yxat ekaniga ishonch hosil qiling.",
   "registry.acceptDrop": "Tushunaman: {{n}} ta talaba ID reestrdan chiqadi",
   "registry.cancel": "Bekor qilish",

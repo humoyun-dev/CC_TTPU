@@ -29,6 +29,7 @@ import sys
 from datetime import date, datetime
 from pathlib import Path
 
+from app.core import audit
 from app.core.database import AsyncSessionLocal
 from app.services import registry_import
 from app.services.registry_service import normalize_id, normalize_name
@@ -280,6 +281,11 @@ async def write(entries: list[dict], source_file: str) -> dict:
     async with AsyncSessionLocal() as db:
         await registry_import.lock(db)
         result = await registry_import.replace_snapshot(db, entries, source_file=source_file, actor=None)
+        # Jurnal web import bilan BIR XIL amal: admin "oxirgi yangilanish" shu yozuvdan
+        # o'qiydi — busiz CLI'dan keyin ham eski web fayl ko'rsatilardi.
+        audit.record(db, action="registry.import", target_type="registry", target_id=result["batch"],
+                     meta={"file": source_file, "via": "cli", "rows": result["inserted"],
+                           "verified": result["verified"]})
         await db.commit()
     return result
 

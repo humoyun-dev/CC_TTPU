@@ -1212,6 +1212,7 @@
   "registry.duplicateWarning": "{{n}} IDs belong to different people ({{ids}}) — these students are not verified automatically.",
   "registry.collapsed": "{{n}} exact duplicate rows were merged into one.",
   "registry.noBirth": "{{n}} rows have no date of birth — they are verified by ID and name.",
+  "registry.ignoredColumns": "These columns were not recognised and are ignored: {{cols}}. If a column is needed, write its header as in the template.",
   "registry.largeDrop": "Note: {{n}} of {{total}} active student IDs will leave the registry. Make sure the file is the complete list.",
   "registry.acceptDrop": "I understand: {{n}} student IDs will leave the registry",
   "registry.cancel": "Cancel",

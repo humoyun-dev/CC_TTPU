@@ -11,11 +11,13 @@ export type RegistryStatus = {
   last_import: { at: string; by: string | null; file: string | null } | null;
 };
 export type RegistryError = { row: number | null; column: string | null; message: string };
-/** Xato bo'lsa `token`, `errors`, `error_total` dan boshqasi `null`. */
+/** Xato bo'lsa `token`, `errors`, `error_total`, `ignored_columns` dan boshqasi `null`. */
 export type RegistryPreview = {
   token: string;
   errors: RegistryError[];
   error_total: number;
+  /** Tanilmagan sarlavhalar — bu ustunlar hisobga olinmadi. */
+  ignored_columns: string[];
   rows: number | null;
   current_active: number | null;
   new_ids: number | null;

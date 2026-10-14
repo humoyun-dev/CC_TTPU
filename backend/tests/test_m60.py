@@ -216,7 +216,8 @@ async def _purge(tag: str) -> None:
             "DELETE FROM notification_outbox WHERE recipient_user_id IN"
             " (SELECT id FROM users WHERE corporate_email LIKE :u)",
             "DELETE FROM audit_log WHERE actor_email LIKE :u OR target_id IN"
-            " (SELECT id::text FROM students WHERE student_id_number ILIKE :s)",
+            " (SELECT id::text FROM students WHERE student_id_number ILIKE :s)"
+            " OR (action = 'registry.import' AND meta->>'file' ILIKE :s)",
             "DELETE FROM employment_surveys WHERE student_id IN"
             " (SELECT id FROM students WHERE student_id_number ILIKE :s)",
             "DELETE FROM consent_records WHERE student_id IN"
@@ -431,5 +432,54 @@ async def test_errors_block_and_registry_stays(registry_guard, monkeypatch) -> N
             monkeypatch.setattr(settings, "MAX_UPLOAD_MB", 0)
             assert (await c.post("/admin/registry/preview", headers=h,
                                  files=_file(good, tag))).status_code == 413
+    finally:
+        await _purge(tag)
+
+
+# ── 5. Yakuniy review tuzatishlari ────────────────────────────────────────
+
+def test_header_typographic_apostrophes_and_dots() -> None:
+    """Sarlavhani Excel/nusxa-ko'chirish o'zgartiradi: `ʻ`/`’` apostrof, nuqtasiz `F.I.Sh`.
+    Aks holda sana ustuni JIMGINA tushib qolardi va hamma ID + ism bo'yicha tasdiqlanardi."""
+    from app.services import registry_import as ri
+
+    p = ri.parse(_xlsx([["U13045", "Aliyeva Sevinch", "17.05.2004", "Computer engineering"]],
+                       header=["TALABA ID", "F.I.Sh", "Tugʻilgan sana", "Yo’nalish"]))
+    assert not p.errors, p.errors
+    assert p.rows[0]["birth_date"] == date(2004, 5, 17)
+    assert p.rows[0]["program_hint"] == "Computer engineering"
+    assert p.ignored == []
+
+
+async def test_unrecognised_columns_are_reported(registry_guard) -> None:
+    from app.services import registry_import as ri
+
+    data = _xlsx([["U13045", "Aliyeva Sevinch", "AA1234567", "17-may"]],
+                 header=["Talaba ID", "F.I.Sh.", "Pasport", "Tug sana"])
+    parsed = ri.parse(data)
+    assert parsed.ignored == ["Pasport", "Tug sana"]
+    async with AsyncSessionLocal() as db:
+        report = await ri.preview(db, parsed, data, "uz")
+    assert report["ignored_columns"] == ["Pasport", "Tug sana"]
+
+
+async def test_status_shows_cli_import_after_web_import(registry_guard) -> None:
+    """Web importdan keyin CLI import bo'lsa, holat sahifasi CLI faylini ko'rsatadi (eskisini emas)."""
+    from app.models.enums import UserRole
+    from scripts import import_registry
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        h = await _headers(await _staff(tag, UserRole.PLACEMENT_OFFICER), "PLACEMENT_OFFICER")
+        web = _xlsx([[f"M60{tag}1", "Talaba Ismi1"]], header=["Talaba ID", "F.I.Sh."])
+        async with _client() as c:
+            p = (await c.post("/admin/registry/preview", headers=h, files=_file(web, tag))).json()
+            assert (await c.post("/admin/registry/import", headers=h, files=_file(web, tag),
+                                 data={"token": p["token"], "accept_drop": "true"})).status_code == 200
+            entry = {"student_id_number": f"M60{tag}2".upper(), "full_name": "Talaba Ismi2", "group_name": None,
+                     "course_year": None, "program_hint": None, "birth_date": None, "source_sheet": "ALL"}
+            await import_registry.write([entry], f"m60-{tag}-cli.xlsx")
+            s = (await c.get("/admin/registry", headers=h)).json()
+        assert s["last_import"]["file"] == f"m60-{tag}-cli.xlsx" and s["last_import"]["by"] is None
     finally:
         await _purge(tag)

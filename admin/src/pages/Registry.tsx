@@ -217,10 +217,17 @@ function PreviewView({
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  // Tanilmagan sarlavha: masalan, sana ustuni boshqacha yozilgan — jim tushib qolmasin.
+  const ignored = p.ignored_columns.length > 0 && (
+    <Alert variant="warning">
+      <AlertDescription>{t("registry.ignoredColumns", { cols: p.ignored_columns.join(", ") })}</AlertDescription>
+    </Alert>
+  );
 
   if (p.errors.length) {
     return (
       <div className="space-y-2">
+        {ignored}
         <Alert variant="destructive">
           <AlertDescription>{t("registry.hasErrors", { n: p.error_total })}</AlertDescription>
         </Alert>
@@ -256,6 +263,7 @@ function PreviewView({
   const verify = p.will_verify ?? [];
   return (
     <div className="space-y-3">
+      {ignored}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label={t("registry.inFile")} value={p.rows ?? 0} />
         <Stat label={t("registry.newIds")} value={p.new_ids ?? 0} />
