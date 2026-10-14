@@ -34,6 +34,10 @@ tar xzf backend.tgz -C ~/ttpu_placement/app && find ~/ttpu_placement/app -name '
 sudo supervisorctl restart ttpu-new:*
 ```
 
+**Claude zaxirasi (qaror LI):** mavjud `.env` ga `ANTHROPIC_API_KEY=<kalit>` qatorini qo'shing
+(`chmod 600` saqlanadi) va xizmatlarni qayta ishga tushiring. Kalit bo'lmasa AI faqat Gemini'da
+ishlaydi. Sarf: admin "Ops" → "AI sarfi" (javob bergan modellar, Claude ≈ $).
+
 `seed` ni prodda ishga TUSHIRMANG (demo talabalar va xodimlar yaratadi).
 Xodim: `run.sh python -m scripts.create_superadmin --username …` → parol havolasi.
 

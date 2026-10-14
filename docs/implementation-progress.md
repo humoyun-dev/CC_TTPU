@@ -50,6 +50,22 @@
 
 ---
 
+## Claude — Gemini zaxirasi — qaror LI (2026-10-15)
+
+Spec: `docs/superpowers/specs/2026-10-15-claude-zaxira-design.md` · reja:
+`docs/superpowers/plans/2026-10-15-claude-zaxira.md` · migratsiya yo'q.
+
+| Qism | Qilingani |
+|---|---|
+| Provayder | `providers/anthropic.py` — Haiku/Sonnet, kuch `low`, harorat yo'q, `messages.parse`; PDF → document, rasm → image; suhbat navbati normallashadi |
+| Zanjir | `fallback.py` — Gemini → Haiku → Sonnet; `FatalAIError` to'xtatadi, `ProviderSkipped` o'tkazadi; embedding faqat Gemini; `factory.py` kalit bo'lsa quradi |
+| Umumiy | `output_schemas.py` (javob sxemalari), `prompts.chat_system` / `resume_prompt` |
+| Sarf | `budget.py`: Sonnet kunlik chegarasi (`take_slot`), javob bergan modellar, Claude tokenlari va ≈ $ → admin "Ops" |
+| Baholash | `scripts.ai_eval --model claude-haiku-5-5` |
+| Testlar | `test_m61` |
+
+---
+
 ## Xodim reestrni shablon bilan yuklaydi — qaror LH (2026-10-14)
 
 Spec: `docs/superpowers/specs/2026-10-14-reestr-yuklash-design.md` · reja:

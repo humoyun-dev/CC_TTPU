@@ -85,7 +85,7 @@ Celery queues are `verification`, `shortlisting`, `default`. Beat runs outbox dr
 
 ### AI pipeline (`app/ai_pipeline/`)
 
-- Every AI call goes through `get_ai_provider()` (`factory.py`), which returns Gemini or `local` (an OpenAI-compatible vLLM or Ollama server) depending on `AI_PROVIDER`.
+- Every AI call goes through `get_ai_provider()` (`factory.py`). With `AI_PROVIDER=gemini` and `ANTHROPIC_API_KEY` set it returns a fallback chain (qaror LI): Gemini (its own model chain) → Claude Haiku (`claude-haiku-5-5`) → Claude Sonnet (last resort, daily-capped). Without the key it is Gemini only; `AI_PROVIDER=local` uses an OpenAI-compatible vLLM or Ollama server. Embeddings are Gemini/local only — never Claude.
 - PII such as names, phone numbers and passport data stays in Postgres. The model only sees anonymous tokens (`pii_masker.py`). The external AI policy is to send content, not attribution.
 - Embeddings are `vector(768)`, tied to `EMBEDDING_DIM`. Changing providers or dimensions requires a migration plus `scripts/reembed.py`.
 - **Tests never call real AI.** `tests/conftest.py` autouse-patches `get_ai_provider` in every module listed in `AI_CALL_SITES`. If you add a new module that imports `get_ai_provider`, add it to that tuple. A test fails otherwise.
