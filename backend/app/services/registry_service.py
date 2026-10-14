@@ -12,6 +12,7 @@ chiqarib tashlardi.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
@@ -124,6 +125,34 @@ class RegistryMatch:
         return f"{self.mismatch}_mismatch"
 
 
+def match(
+    rows: Sequence[StudentRegistryEntry],
+    *,
+    first_name: str | None = None,
+    last_name: str | None = None,
+    birth_date: date | None = None,
+) -> RegistryMatch:
+    """Bitta ID'ning faol qatorlari bo'yicha qaror (ID + ism + sana, qaror KG).
+
+    SOF funksiya: `lookup` ham, reestr importining ko'rib chiqishi ham (qaror LH)
+    SHU qoidadan o'tadi — xodimga "tasdiqlanadi" deb ko'rsatilgan talaba importda
+    aynan tasdiqlanadi, ikki joyda yozilgan qoida vaqt o'tib ajralib ketmaydi.
+    """
+    if not rows:
+        return RegistryMatch()
+    if len(rows) > 1:
+        return RegistryMatch(ambiguous=True)
+    entry = rows[0]
+    if first_name and last_name and not name_matches(entry.full_name, first_name, last_name):
+        return RegistryMatch(entry=entry, mismatch="name")
+    # Reestrda sana BOR bo'lsa, u BERILISHI shart. Ilgari `birth_date and ...`
+    # edi: sanasiz chaqiruv (web ro'yxatdan o'tish) sanani umuman
+    # tekshirmasdi va ID + ism — ikkisi ham oson topiladi — yetib qolardi.
+    if entry.birth_date and entry.birth_date != birth_date:
+        return RegistryMatch(entry=entry, mismatch="birth_date")
+    return RegistryMatch(entry=entry)
+
+
 async def lookup(
     db: AsyncSession,
     student_id_number: str | None,
@@ -154,19 +183,7 @@ async def lookup(
             )
         ).scalars()
     )
-    if not rows:
-        return RegistryMatch()
-    if len(rows) > 1:
-        return RegistryMatch(ambiguous=True)
-    entry = rows[0]
-    if first_name and last_name and not name_matches(entry.full_name, first_name, last_name):
-        return RegistryMatch(entry=entry, mismatch="name")
-    # Reestrda sana BOR bo'lsa, u BERILISHI shart. Ilgari `birth_date and ...`
-    # edi: sanasiz chaqiruv (web ro'yxatdan o'tish) sanani umuman
-    # tekshirmasdi va ID + ism — ikkisi ham oson topiladi — yetib qolardi.
-    if entry.birth_date and entry.birth_date != birth_date:
-        return RegistryMatch(entry=entry, mismatch="birth_date")
-    return RegistryMatch(entry=entry)
+    return match(rows, first_name=first_name, last_name=last_name, birth_date=birth_date)
 
 
 async def stats(db: AsyncSession) -> dict:
