@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import sys
+import types
 import uuid
 from pathlib import Path
 
@@ -121,3 +122,183 @@ async def test_redis_down_does_not_break_ai(monkeypatch) -> None:
     await budget.record_served("gemini")
     await budget.record_tokens("claude-haiku-5-5", 10, 5)
     assert await budget.take_slot("claude-sonnet-5-5", 50) is False
+
+
+# ── 3. Claude provayderi ──────────────────────────────────────────────────
+
+class _Messages:
+    """Soxta `client.messages`: chaqiruvlarni yozadi, berilgan javob yoki xatoni qaytaradi."""
+
+    def __init__(self, resp=None, exc=None):
+        self.resp, self.exc, self.calls = resp, exc, []
+
+    async def parse(self, **kw):
+        self.calls.append(("parse", kw))
+        if self.exc:
+            raise self.exc
+        return self.resp
+
+    async def create(self, **kw):
+        self.calls.append(("create", kw))
+        if self.exc:
+            raise self.exc
+        return self.resp
+
+
+def _fake(resp=None, exc=None):
+    return types.SimpleNamespace(messages=_Messages(resp, exc))
+
+
+def _resp(parsed=None, text=None, stop="end_turn"):
+    content = [types.SimpleNamespace(type="thinking", thinking="")]
+    if text is not None:
+        content.append(types.SimpleNamespace(type="text", text=text))
+    return types.SimpleNamespace(stop_reason=stop, parsed_output=parsed, content=content,
+                                 usage=types.SimpleNamespace(input_tokens=120, output_tokens=30))
+
+
+@pytest.fixture
+def spent(monkeypatch):
+    """Sarf sanog'ini Redis o'rniga ro'yxatga yozadi (dev hisoblagichlari ifloslanmasin)."""
+    from app.ai_pipeline import budget
+
+    log: list = []
+
+    async def tokens_(model, tin, tout):
+        log.append(("tokens", model, tin, tout))
+
+    async def served(name):
+        log.append(("served", name))
+
+    monkeypatch.setattr(budget, "record_tokens", tokens_)
+    monkeypatch.setattr(budget, "record_served", served)
+    return log
+
+
+def _claude(client, **kw):
+    from app.ai_pipeline.providers.anthropic import AnthropicProvider
+
+    return AnthropicProvider("claude-haiku-5-5", client=client, **kw)
+
+
+def _msg(role, content):
+    from app.ai_pipeline.schemas import ChatMessage
+
+    return ChatMessage(role=role, content=content)
+
+
+async def test_pdf_goes_as_document_with_cheapest_settings(spent) -> None:
+    from app.ai_pipeline.output_schemas import DocumentOut
+    from app.ai_pipeline.schemas import DocumentVerificationResult
+    from app.models.enums import DocType
+
+    client = _fake(_resp(DocumentOut(certificate_type="IELTS", confidence_score=93)))
+    res = await _claude(client).verify_document(file_bytes=b"%PDF-1.7 ...", mime_type="application/pdf",
+                                                doc_type=DocType.LANGUAGE_CERTIFICATE, language="uz")
+    ((kind, kw),) = client.messages.calls
+    assert kind == "parse" and kw["output_format"] is DocumentOut
+    assert kw["model"] == "claude-haiku-5-5" and kw["max_tokens"] == 4096
+    assert kw["thinking"] == {"type": "adaptive"} and kw["output_config"] == {"effort": "low"}
+    assert "temperature" not in kw
+    doc, prompt = kw["messages"][0]["content"]
+    assert doc["type"] == "document" and doc["source"]["media_type"] == "application/pdf"
+    assert prompt["type"] == "text"
+    assert isinstance(res, DocumentVerificationResult) and res.certificate_type == "IELTS"
+    assert res.raw["confidence_score"] == 93
+    assert ("tokens", "claude-haiku-5-5", 120, 30) in spent
+
+
+async def test_image_block_and_unknown_type_is_fatal(spent) -> None:
+    from app.ai_pipeline.base import FatalAIError
+    from app.ai_pipeline.output_schemas import DocumentOut
+    from app.models.enums import DocType
+
+    client = _fake(_resp(DocumentOut(certificate_type="X", confidence_score=50)))
+    await _claude(client).verify_document(file_bytes=b"\x89PNG", mime_type="image/png",
+                                          doc_type=DocType.RESUME_CV)
+    assert client.messages.calls[0][1]["messages"][0]["content"][0]["type"] == "image"
+    client = _fake()
+    with pytest.raises(FatalAIError):
+        await _claude(client).verify_document(file_bytes=b"PK", mime_type="application/zip",
+                                              doc_type=DocType.RESUME_CV)
+    assert client.messages.calls == [], "o'qilmaydigan fayl API'ga yuborilmaydi"
+
+
+async def test_incomplete_answers_are_retryable(spent) -> None:
+    """Rad etish, uzilgan javob, sxemaga mos kelmagan javob — boshqa model yordam berishi mumkin."""
+    from app.ai_pipeline.base import FatalAIError
+    from app.ai_pipeline.output_schemas import MatchOut
+
+    ok = MatchOut(semantic_score=70, reasoning="mos")
+    for resp in (_resp(ok, stop="refusal"), _resp(ok, stop="max_tokens"), _resp(None)):
+        with pytest.raises(RuntimeError) as err:
+            await _claude(_fake(resp)).score_candidate(job_context={}, candidate_context={})
+        assert not isinstance(err.value, FatalAIError), resp.stop_reason
+
+
+async def test_request_errors_are_fatal_others_retryable(spent) -> None:
+    import anthropic
+    import httpx2
+
+    from app.ai_pipeline.base import FatalAIError
+
+    def err(cls, code):
+        req = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+        return cls("xato", response=httpx2.Response(code, request=req), body=None)
+
+    for exc in (err(anthropic.BadRequestError, 400), err(anthropic.APIStatusError, 413),
+                err(anthropic.AuthenticationError, 401), err(anthropic.PermissionDeniedError, 403)):
+        with pytest.raises(FatalAIError):
+            await _claude(_fake(exc=exc)).chat(messages=[_msg("user", "Salom")])
+    for exc in (err(anthropic.RateLimitError, 429), err(anthropic.InternalServerError, 529),
+                err(anthropic.NotFoundError, 404)):
+        with pytest.raises(type(exc)):
+            await _claude(_fake(exc=exc)).chat(messages=[_msg("user", "Salom")])
+
+
+async def test_chat_turns_are_normalised(spent) -> None:
+    """Server oynasi (`turns[-window:]`) yordamchi xabari bilan boshlanishi mumkin — Claude 400 bermasin."""
+    client = _fake(_resp(text="Javob"))
+    reply = await _claude(client).chat(
+        messages=[_msg("assistant", "Salom!"), _msg("user", "Savol 1"), _msg("user", "Savol 2"),
+                  _msg("assistant", "Javob 1"), _msg("user", "Savol 3")],
+        system="Siz maslahatchisiz.", language="ru", temperature=0.9,
+    )
+    ((kind, kw),) = client.messages.calls
+    assert kind == "create" and reply == "Javob"
+    assert kw["messages"] == [
+        {"role": "user", "content": "Savol 1\n\nSavol 2"},
+        {"role": "assistant", "content": "Javob 1"},
+        {"role": "user", "content": "Savol 3"},
+    ]
+    assert kw["system"] == "Siz maslahatchisiz.\nJavobni rus tilida ber."
+    assert "temperature" not in kw
+
+
+async def test_skip_tasks_and_daily_limit(spent) -> None:
+    from app.ai_pipeline import budget
+    from app.ai_pipeline.base import ProviderSkipped
+    from app.ai_pipeline.output_schemas import MatchOut
+    from app.ai_pipeline.providers.anthropic import AnthropicProvider
+    from app.core import tokens
+
+    client = _fake(_resp(text="x"))
+    with pytest.raises(ProviderSkipped):
+        await _claude(client, skip_tasks=frozenset({"chat"})).chat(messages=[_msg("user", "Salom")])
+    assert client.messages.calls == []
+
+    model = f"claude-m61-{uuid.uuid4().hex[:6]}"
+    client = _fake(_resp(MatchOut(semantic_score=60, reasoning="ok")))
+    p = AnthropicProvider(model, daily_limit=1, client=client)
+    try:
+        await p.score_candidate(job_context={}, candidate_context={})
+        with pytest.raises(ProviderSkipped):
+            await p.score_candidate(job_context={}, candidate_context={})
+        assert len(client.messages.calls) == 1
+    finally:
+        await tokens.client().delete(f"{budget._PREFIX}{budget._today()}:limit:{model}")
+
+
+async def test_claude_has_no_embeddings() -> None:
+    with pytest.raises(NotImplementedError):
+        await _claude(_fake()).embed_text("matn")
