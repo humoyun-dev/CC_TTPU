@@ -9,12 +9,22 @@ token bilan keladi. Server oraliq holat saqlamaydi — fayl brauzerda turadi.
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import re
+import uuid
+from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import UTC, date, datetime
+
+from sqlalchemy import func, insert, select, text, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.i18n import t
+from app.models.registry import StudentRegistryEntry
+from app.models.student import Student
+from app.models.user import User
+from app.services import registration_service, registry_service, student_service
 from app.services.registry_service import is_valid_student_id, normalize_id, normalize_name
 
 FIELDS = ("student_id_number", "full_name", "birth_date", "group_name", "course_year", "program_hint")
@@ -23,6 +33,12 @@ MAX_ROWS = 20_000
 MAX_ERRORS = 50          # javobda ko'rsatiladigan xatolar; jami soni alohida
 _LIMITS = {"full_name": 200, "group_name": 50, "program_hint": 120}
 _LANGS = ("uz", "ru", "en")
+# Reestr importi uchun `pg_advisory_xact_lock` kaliti: ikki xodim (yoki xodim va CLI)
+# bir vaqtda yuklasa, ikkinchisi birinchisi tugashini kutadi va tokeni eskiradi.
+LOCK_KEY = 7_265_657_301
+# Odatdagi yillik almashinuv ~25% (bitta kurs bitiradi, yangisi keladi). Undan ancha
+# ko'p chiqib ketish — ko'pincha qisman fayl: xodim aniq tasdiqlashi kerak.
+DROP_LIMIT = 0.40
 
 
 @dataclass
@@ -209,3 +225,119 @@ def build_template(lang: str) -> bytes:
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+async def registry_version(db: AsyncSession) -> str:
+    """Faol reestrning versiyasi — faol `import_batch` lar xeshi (bo'sh reestr — "empty")."""
+    batches = sorted(str(b) for b in (await db.execute(
+        select(StudentRegistryEntry.import_batch)
+        .where(StudentRegistryEntry.is_active.is_(True)).distinct()
+    )).scalars())
+    return hashlib.sha256(",".join(batches).encode()).hexdigest() if batches else "empty"
+
+
+def make_token(data: bytes, version: str) -> str:
+    """Fayl + reestr versiyasi: tekshirilgan fayl aynan yoziladi va oradagi import sezildi."""
+    return hashlib.sha256(hashlib.sha256(data).digest() + version.encode()).hexdigest()
+
+
+async def lock(db: AsyncSession) -> None:
+    await db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": LOCK_KEY})
+
+
+def _error_out(e: RowError, lang: str) -> dict:
+    return {
+        "row": e.row,
+        "column": t(f"registry.col.{e.column}", lang) if e.column else None,
+        "message": t(f"registry.err.{e.code}", lang),
+    }
+
+
+async def preview(db: AsyncSession, parsed: Parsed, data: bytes, lang: str) -> dict:
+    """Nima o'zgarishini hisoblaydi. HECH NARSA YOZMAYDI.
+
+    `will_verify` — `registry_service.match` bilan, `replace_snapshot` dagi
+    `lookup` ham aynan shu qoida: ko'rsatilgan ro'yxat importda tasdiqlanadi.
+    """
+    out: dict = {
+        "token": make_token(data, await registry_version(db)),
+        "errors": [_error_out(e, lang) for e in parsed.errors[:MAX_ERRORS]],
+        "error_total": len(parsed.errors),
+        "rows": None, "current_active": None, "new_ids": None, "deactivated": None,
+        "large_drop": None, "will_verify": None, "verified_missing": None, "warnings": None,
+    }
+    if parsed.errors:
+        return out
+    by_id: dict[str, list[StudentRegistryEntry]] = defaultdict(list)
+    for r in parsed.rows:
+        by_id[r["student_id_number"]].append(StudentRegistryEntry(**r))   # bazaga qo'shilmaydi
+    active = StudentRegistryEntry.is_active.is_(True)
+    current = await db.scalar(select(func.count()).select_from(StudentRegistryEntry).where(active))
+    active_ids = set((await db.execute(
+        select(StudentRegistryEntry.student_id_number).where(active).distinct())).scalars())
+    gone = active_ids - by_id.keys()
+    live = Student.archived_at.is_(None)
+    will_verify = []
+    for sid, number, first, last, birth in (await db.execute(
+        select(Student.id, Student.student_id_number, Student.first_name, Student.last_name,
+               Student.birth_date).where(Student.registry_matched_at.is_(None), live)
+    )).all():
+        m = registry_service.match(by_id.get(normalize_id(number), []),
+                                   first_name=first, last_name=last, birth_date=birth)
+        if m.verified:
+            will_verify.append({"student_id": str(sid), "student_id_number": number,
+                                "full_name": f"{last} {first}".strip()})
+    verified_numbers = (await db.execute(
+        select(Student.student_id_number).where(Student.registry_matched_at.is_not(None), live))).scalars()
+    dups = sorted(k for k, v in by_id.items() if len(v) > 1)
+    out.update(
+        rows=len(parsed.rows),
+        current_active=current,
+        new_ids=len(by_id.keys() - active_ids),
+        deactivated=len(gone),
+        large_drop=bool(active_ids) and len(gone) / len(active_ids) > DROP_LIMIT,
+        will_verify=will_verify,
+        verified_missing=sum(1 for n in verified_numbers if normalize_id(n) not in by_id),
+        warnings={
+            "duplicate_ids": dups[:MAX_ERRORS], "duplicate_total": len(dups),
+            "collapsed": parsed.collapsed,
+            "without_birth_date": sum(1 for r in parsed.rows if r["birth_date"] is None),
+        },
+    )
+    return out
+
+
+async def replace_snapshot(
+    db: AsyncSession, rows: list[dict], *, source_file: str, actor: User | None, ip: str | None = None
+) -> dict:
+    """Reestrni almashtiradi — web import ham, CLI skript ham. Commit CHAQIRUVCHIDA.
+
+    Eski qatorlar O'CHIRILMAYDI, nofaol bo'ladi: chetlatilgan talabaning izi qoladi.
+    Bitta tranzaksiya: nofaollashtirish va qo'shish orasida ro'yxatdan o'tgan talaba
+    bo'sh reestrni ko'rmasin. Tasdiqlanmaganlar qayta solishtiriladi; YANGI tasdiqlangan
+    talabaga "tasdiqlandingiz" (jurnal + bot). Tasdiqlanmaganlarga ommaviy xabar YO'Q
+    (egasi, 2026-10-14). Tasdiqlangan talabadan tasdiq OLINMAYDI.
+    """
+    batch = uuid.uuid4()
+    archived = (await db.execute(
+        update(StudentRegistryEntry).where(StudentRegistryEntry.is_active.is_(True))
+        .values(is_active=False, updated_at=datetime.now(UTC))
+    )).rowcount
+    if rows:
+        await db.execute(insert(StudentRegistryEntry),
+                         [r | {"import_batch": batch, "source_file": source_file[:255]} for r in rows])
+    verified = 0
+    students = (await db.execute(select(Student).where(
+        Student.registry_matched_at.is_(None), Student.archived_at.is_(None)))).scalars().all()
+    for st in students:
+        m = await registry_service.lookup(
+            db, st.student_id_number,
+            first_name=st.first_name, last_name=st.last_name, birth_date=st.birth_date,
+        )
+        if m.verified:
+            student_service.apply_registry_match(st, m)
+            await registration_service.announce_verified(
+                db, st, actor=actor, ip=ip, meta={"via": "registry_import", "batch": str(batch)})
+            verified += 1
+    await db.flush()
+    return {"batch": str(batch), "inserted": len(rows), "archived": archived, "verified": verified}

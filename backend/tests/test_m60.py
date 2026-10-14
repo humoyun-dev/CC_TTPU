@@ -145,3 +145,170 @@ def test_exact_duplicates_collapse_but_namesakes_stay() -> None:
     ], header=["Talaba ID", "F.I.Sh.", "Tug'ilgan sana"]))
     assert not p.errors and p.collapsed == 1
     assert [r["student_id_number"] for r in p.rows] == ["U13045", "BMN18003", "BMN18003"]
+
+
+# ── 3. Ko'rib chiqish va yozish ───────────────────────────────────────────
+
+@pytest.fixture
+async def registry_guard():
+    """Reestr UMUMIY jadval: testlar uni to'liq almashtiradi — keyin aslini tiklaymiz.
+
+    Dev bazada haqiqiy reestr bo'lishi mumkin; tiklanmasa ishlab chiquvchi
+    keyingi safar hammani "tasdiqlanmagan" ko'rardi.
+    """
+    async with AsyncSessionLocal() as db:
+        active = list((await db.execute(text("SELECT id FROM student_registry WHERE is_active"))).scalars())
+    yield
+    async with AsyncSessionLocal() as db:
+        await db.execute(text("DELETE FROM student_registry WHERE source_file LIKE 'm60-%'"))
+        await db.execute(text("UPDATE student_registry SET is_active = true WHERE id = ANY(:ids)"),
+                         {"ids": active})
+        await db.commit()
+
+
+async def _staff(tag: str, role):
+    from app.models.user import User
+
+    async with AsyncSessionLocal() as db:
+        u = User(corporate_email=f"m60.{tag}.{role.value.lower()}@turin.uz", email_verified=True,
+                 role=role, full_name=f"Xodim {tag}")
+        db.add(u)
+        await db.commit()
+        return u.id
+
+
+async def _student(tag: str, n: int, *, sid: str, first: str, last: str, birth: date | None):
+    from app.models.enums import EmploymentStatus
+    from app.models.user import User
+    from app.schemas.student import StudentOnboarding
+    from app.services import student_service
+    from tests._helpers import program_id
+
+    async with AsyncSessionLocal() as db:
+        u = User(corporate_email=f"m60.{tag}.{n}@turin.uz", email_verified=True,
+                 telegram_id=uuid.uuid4().int % 10**12 + 10**12)
+        db.add(u)
+        await db.flush()
+        st = await student_service.onboard(db, u, StudentOnboarding(
+            student_id_number=sid, first_name=first, last_name=last, program_id=await program_id(db),
+            birth_date=birth, employment_status=EmploymentStatus.SEEKING))
+        await db.commit()
+        return st.id
+
+
+async def _verified(tag: str) -> set:
+    async with AsyncSessionLocal() as db:
+        return set((await db.execute(text(
+            "SELECT id FROM students WHERE registry_matched_at IS NOT NULL AND student_id_number ILIKE :s"),
+            {"s": f"%{tag}%"})).scalars())
+
+
+async def _outbox(tag: str) -> list[tuple]:
+    async with AsyncSessionLocal() as db:
+        return list((await db.execute(text(
+            "SELECT id, template_key FROM notification_outbox WHERE recipient_user_id IN"
+            " (SELECT id FROM users WHERE corporate_email LIKE :u)"), {"u": f"m60.{tag}%"})).all())
+
+
+async def _purge(tag: str) -> None:
+    async with AsyncSessionLocal() as db:
+        for q in (
+            "DELETE FROM notification_outbox WHERE recipient_user_id IN"
+            " (SELECT id FROM users WHERE corporate_email LIKE :u)",
+            "DELETE FROM audit_log WHERE actor_email LIKE :u OR target_id IN"
+            " (SELECT id::text FROM students WHERE student_id_number ILIKE :s)",
+            "DELETE FROM employment_surveys WHERE student_id IN"
+            " (SELECT id FROM students WHERE student_id_number ILIKE :s)",
+            "DELETE FROM consent_records WHERE student_id IN"
+            " (SELECT id FROM students WHERE student_id_number ILIKE :s)",
+            "DELETE FROM students WHERE student_id_number ILIKE :s",
+            "DELETE FROM users WHERE corporate_email LIKE :u",
+        ):
+            await db.execute(text(q), {"u": f"m60.{tag}%", "s": f"%{tag}%"})
+        await db.commit()
+
+
+async def test_preview_equals_import_and_only_new_verified_get_message(registry_guard) -> None:
+    from app.models.enums import UserRole
+    from app.models.user import User
+    from app.services import registry_import as ri
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        officer = await _staff(tag, UserRole.PLACEMENT_OFFICER)
+        a = await _student(tag, 1, sid=f"M60{tag}1", first="Sevinch", last="Aliyeva", birth=date(2004, 5, 17))
+        # Review Focus 5: talaba ID'ni boshqa yozilishda kiritgan
+        b = await _student(tag, 2, sid=f"m60-{tag}-2", first="Jasur", last="Rahimov", birth=date(2003, 1, 9))
+        await _student(tag, 3, sid=f"M60{tag}3", first="Dilnoza", last="Karimova", birth=date(2004, 2, 2))
+        data = _xlsx([
+            [f"M60{tag}1", "ALIYEVA SEVINCH AKMAL QIZI", "17.05.2004"],
+            [f"M60{tag}2", "Rahimov Jasur", datetime(2003, 1, 9)],
+            [f"M60{tag}9", "Begona Odam", None],
+        ], header=["Talaba ID", "F.I.Sh.", "Tug'ilgan sana"])
+        parsed = ri.parse(data)
+        async with AsyncSessionLocal() as db:
+            report = await ri.preview(db, parsed, data, "uz")
+        assert report["errors"] == [] and report["rows"] == 3 and report["new_ids"] == 3
+        assert {s["student_id"] for s in report["will_verify"]} >= {str(a), str(b)}
+        assert report["warnings"]["without_birth_date"] == 1
+        before = {r[0] for r in await _outbox(tag)}
+
+        async with AsyncSessionLocal() as db:
+            await ri.lock(db)
+            actor = await db.get(User, officer)
+            rows = [r | {"source_sheet": parsed.sheet} for r in parsed.rows]
+            result = await ri.replace_snapshot(db, rows, source_file=f"m60-{tag}.xlsx", actor=actor)
+            await db.commit()
+        assert result["inserted"] == 3
+        assert result["verified"] == len(report["will_verify"]), "ko'rib chiqish importga TENG"
+        assert await _verified(tag) == {a, b}
+        new = [k for i, k in await _outbox(tag) if i not in before]
+        assert new == ["notify.registry_verified"] * 2, "tasdiqlanmaganga xabar YO'Q"
+    finally:
+        await _purge(tag)
+
+
+async def test_verified_student_missing_from_new_list_stays_verified(registry_guard) -> None:
+    from app.services import registry_import as ri
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        a = await _student(tag, 1, sid=f"M60{tag}1", first="Sevinch", last="Aliyeva", birth=None)
+        with_a = _xlsx([[f"M60{tag}1", "Aliyeva Sevinch"], [f"M60{tag}2", "Rahimov Jasur"]],
+                       header=["Talaba ID", "F.I.Sh."])
+        without_a = _xlsx([[f"M60{tag}2", "Rahimov Jasur"]], header=["Talaba ID", "F.I.Sh."])
+        for data in (with_a, without_a):
+            parsed = ri.parse(data)
+            async with AsyncSessionLocal() as db:
+                await ri.replace_snapshot(db, [r | {"source_sheet": "R"} for r in parsed.rows],
+                                          source_file=f"m60-{tag}.xlsx", actor=None)
+                await db.commit()
+        assert await _verified(tag) == {a}, "yangi ro'yxatda yo'q — tasdiq SAQLANADI"
+        async with AsyncSessionLocal() as db:
+            r_with = await ri.preview(db, ri.parse(with_a), with_a, "uz")
+            r_without = await ri.preview(db, ri.parse(without_a), without_a, "uz")
+        assert r_without["verified_missing"] - r_with["verified_missing"] == 1
+        assert r_with["new_ids"] == 1 and r_with["deactivated"] == 0
+        assert r_without["deactivated"] == 0 and r_without["new_ids"] == 0
+    finally:
+        await _purge(tag)
+
+
+async def test_cli_writes_through_shared_path_without_blast(registry_guard) -> None:
+    from scripts import import_registry
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        a = await _student(tag, 1, sid=f"M60{tag}1", first="Sevinch", last="Aliyeva", birth=date(2004, 5, 17))
+        await _student(tag, 2, sid=f"M60{tag}2", first="Jasur", last="Rahimov", birth=None)
+        before = {r[0] for r in await _outbox(tag)}
+        entry = {"student_id_number": f"M60{tag}1".upper(), "full_name": "Aliyeva Sevinch", "group_name": None,
+                 "course_year": 2, "program_hint": None, "birth_date": date(2004, 5, 17),
+                 "source_sheet": "ALL 2025-2026"}
+        result = await import_registry.write([entry], f"m60-{tag}.xlsx")
+        assert result["inserted"] == 1 and result["verified"] >= 1
+        assert await _verified(tag) == {a}
+        new = [k for i, k in await _outbox(tag) if i not in before]
+        assert new == ["notify.registry_verified"], "ommaviy 'kelib tasdiqlang' xabari yo'q"
+    finally:
+        await _purge(tag)

@@ -537,7 +537,7 @@ async def staff_verify(db: AsyncSession, student: Student, *, actor: User) -> St
 
 
 async def announce_verified(
-    db: AsyncSession, student: Student, *, actor: User, ip: str | None = None, meta: dict | None = None
+    db: AsyncSession, student: Student, *, actor: User | None, ip: str | None = None, meta: dict | None = None
 ) -> None:
     """Talaba tasdiqlandi: jurnal + botga xabar (menyu ochiladi). Qo'lda tasdiqlash ham,
     xodim tahriri reestrga moslab tasdiqlagani ham (qaror LG) — bitta joyda."""

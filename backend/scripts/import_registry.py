@@ -26,17 +26,11 @@ import asyncio
 import collections
 import re
 import sys
-import uuid
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from pathlib import Path
 
-from sqlalchemy import insert, select, text, update
-
-from app.core.config import settings
 from app.core.database import AsyncSessionLocal
-from app.models.registry import StudentRegistryEntry
-from app.models.student import Student
-from app.services import registry_service, student_service
+from app.services import registry_import
 from app.services.registry_service import normalize_id, normalize_name
 
 # Talaba ID: harf prefiksi + raqam (`U14088`, `ADN17002`, `BMN17124`).
@@ -276,103 +270,18 @@ def dedupe(entries: list[dict], report: dict[str, dict]) -> tuple[list[dict], li
     return kept, sorted(sid for sid, n in counts.items() if n > 1)
 
 
-# ALLAQACHON ro'yxatdan o'tgan talabalarni ham tekshiradi. Kerak, chunki
-# `onboard()` dagi tekshiruv faqat YANGI talabaga ishlaydi: reestr paydo
-# bo'lishidan oldin kirganlar aks holda abadiy "tasdiqlanmagan" bo'lib
-# qolardi. Shu yerda — chunki reestr har importda o'zgaradi, ya'ni qayta
-# solishtirishning to'g'ri payti shu.
-#
-# Teskari yo'nalish YO'Q: qatori nofaol bo'lgan talabadan tasdiqni OLMAYMIZ.
-# Bitirgan talaba yangi ro'yxatda bo'lmaydi, lekin u talaba bo'lgan.
-# Import PAYTIDA mos kelmagan talabalarga xabar. Kerak, chunki reestr bo'sh
-# bo'lganda ro'yxatdan o'tgan talabaga hech narsa aytilmagan (o'sha paytda
-# solishtiradigan narsa yo'q edi). Import bo'lgach u to'satdan ariza bera
-# olmay qoladi va SABABINI bilmasdi.
-#
-# `dedup_key` talaba bo'yicha — allaqachon xabar olganlarga TAKRORLANMAYDI,
-# ya'ni har importda qayta yozish xavfsiz.
-_NOTIFY_UNMATCHED = text(
-    """INSERT INTO notification_outbox
-           (channel, recipient_user_id, template_key, payload, language, dedup_key)
-       SELECT CASE WHEN u.telegram_id IS NOT NULL THEN 'TELEGRAM' ELSE 'EMAIL' END
-                ::notification_channel_enum,
-              u.id, 'notify.registry_unverified',
-              jsonb_build_object('office', CAST(:office AS text)),
-              -- Kalit BO'LAKLAB yig'iladi. Yaxlit yozilsa, ikki nuqtadan
-              -- keyingi so'zni SQLAlchemy bog'lanish parametri deb o'qiydi
-              -- va so'rov yiqiladi (izohda ham shunday).
-              u.language, 'registry:' || s.id::text || ':' || 'unverified'
-         FROM students s
-         JOIN users u ON u.id = s.user_id
-        WHERE s.registry_matched_at IS NULL
-          AND s.archived_at IS NULL
-          -- Kanalsiz hisobga yozmaymiz: u navbatda abadiy qolardi.
-          AND (u.telegram_id IS NOT NULL OR u.corporate_email IS NOT NULL)
-       ON CONFLICT (dedup_key) DO NOTHING"""
-)
-
-
-async def _backfill(db) -> int:
-    """Import OLDIN ro'yxatdan o'tgan talabalarni yangi reestr bilan solishtiradi.
-
-    `registry_service.lookup` ORQALI, SQL bilan emas: tasdiq ID + ism + sana
-    bo'yicha (0022), ism solishtirish esa tartibsiz so'z to'plami — SQL'da
-    qayta yozilsa ikki qoida vaqt o'tib bir-biridan uzoqlashardi.
-    """
-    students = (
-        await db.execute(
-            select(Student).where(
-                Student.registry_matched_at.is_(None), Student.archived_at.is_(None)
-            )
-        )
-    ).scalars().all()
-    matched = 0
-    for st in students:
-        m = await registry_service.lookup(
-            db, st.student_id_number,
-            first_name=st.first_name, last_name=st.last_name, birth_date=st.birth_date,
-        )
-        if m.verified:
-            student_service.apply_registry_match(st, m)
-            matched += 1
-    await db.flush()
-    return matched
-
-
 async def write(entries: list[dict], source_file: str) -> dict:
-    """Snapshotni yozadi: eskisi NOFAOL bo'ladi, yangisi qo'shiladi.
+    """Web yuklash bilan BIR XIL yozish (qaror LH): qulf, almashtirish, qayta solishtirish.
 
-    O'CHIRMAYMIZ: chetlatilgan talabaning qatori `is_active=false` bo'lib
-    qoladi va "nega tasdiqlanmadi?" savoliga javob bo'ladi. Qator
-    `students.registry_entry_id` dan havola olgan bo'lishi ham mumkin.
-
-    BITTA TRANZAKSIYA: nofaollashtirish va qo'shish bo'linsa, orasida
-    ro'yxatdan o'tgan talaba BO'SH reestrni ko'rib tasdiqlanmasdi.
+    Yangi tasdiqlangan talabaga "tasdiqlandingiz" boradi; tasdiqlanmaganlarga ommaviy
+    "kelib tasdiqlang" xabari endi YO'Q (egasi, 2026-10-14) — ular ro'yxatdan o'tganda
+    shaxsiy xabarni oladi yoki xodim chaqiradi.
     """
-    batch = uuid.uuid4()
-    rows = [e | {"import_batch": batch, "source_file": source_file} for e in entries]
     async with AsyncSessionLocal() as db:
-        res = await db.execute(
-            update(StudentRegistryEntry)
-            .where(StudentRegistryEntry.is_active.is_(True))
-            .values(is_active=False, updated_at=datetime.now(UTC))
-        )
-        await db.execute(insert(StudentRegistryEntry), rows)
-        matched = await _backfill(db)
-        notified = (
-            await db.execute(
-                _NOTIFY_UNMATCHED,
-                {"office": settings.REGISTRY_VERIFY_OFFICE},
-            )
-        ).rowcount
+        await registry_import.lock(db)
+        result = await registry_import.replace_snapshot(db, entries, source_file=source_file, actor=None)
         await db.commit()
-    return {
-        "batch": batch,
-        "archived": res.rowcount,
-        "inserted": len(rows),
-        "matched": matched,
-        "notified": notified,
-    }
+    return result
 
 
 def _print_report(report: dict[str, dict], kept: int, dups: list[str]) -> None:
@@ -421,8 +330,7 @@ async def main() -> int:
     result = await write(kept, path.name[:255])
     print(f"\nYOZILDI: {result['inserted']} qator, partiya {result['batch']}")
     print(f"eski qatorlar nofaol qilindi: {result['archived']}")
-    print(f"mavjud talabalardan tasdiqlandi: {result['matched']}")
-    print(f"tasdiqlanmaganlarga xabar qo'yildi: {result['notified']}")
+    print(f"mavjud talabalardan tasdiqlandi (botga xabar): {result['verified']}")
     return 0
 
 
