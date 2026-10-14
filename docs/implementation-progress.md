@@ -50,6 +50,22 @@
 
 ---
 
+## Xodim reestrni shablon bilan yuklaydi — qaror LH (2026-10-14)
+
+Spec: `docs/superpowers/specs/2026-10-14-reestr-yuklash-design.md` · reja:
+`docs/superpowers/plans/2026-10-14-reestr-yuklash.md` · migratsiya yo'q. Egasining uch qismli
+so'rovining 2-qismi.
+
+| Qism | Qilingani |
+|---|---|
+| Ruxsat | `Perm.REGISTRY_IMPORT` → koordinator, rahbar |
+| Backend | `services/registry_import.py` (shablon, `parse`, `preview`, `lock`, `replace_snapshot`); `registry_service.match` — lookup va ko'rib chiqish uchun bitta qoida; `endpoints/registry.py` (`GET /admin/registry`, `/template`, `POST /preview`, `/import`) |
+| CLI | `scripts/import_registry.py` mazmun bo'yicha o'qishda qoladi, yozish `replace_snapshot` orqali; ommaviy "kelib tasdiqlang" olib tashlandi |
+| Admin | "Talabalar reestri" sahifasi (`#/registry`): holat, shablon, ko'rib chiqish (xatolar jadvali yoki kartalar), katta qisqarishda majburiy belgi, 409 da avtomatik qayta tekshiruv; jurnal toifasi `registry.` |
+| Testlar | `test_m60`: moslash qoidasi, shablon aylanmasi, sarlavha tillari, Excel katak shakllari, xatolar, takrorlar, ko'rib chiqish = import, xabar faqat yangi tasdiqlanganga, tasdiq saqlanishi, CLI yo'li, ruxsatlar, token/qayta yuklash, katta qisqarish, xato va yarim yo'lda yiqilishda reestr o'zgarmasligi, 413 |
+
+---
+
 ## Xodim talabani tahrirlaydi — qaror LG (2026-10-08)
 
 Spec: `docs/superpowers/specs/2026-10-08-talaba-tahrirlash-design.md` · reja:
