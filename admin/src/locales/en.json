@@ -362,6 +362,8 @@
   "ops.ai": "AI usage (today)",
   "ops.aiLimit": "daily limit: {{n}} calls",
   "ops.aiUnlimited": "no daily limit",
+  "ops.aiModels": "Models that answered:",
+  "ops.aiClaudeCost": "Claude today ≈ ${{usd}}",
   "ops.aiWarning": "Over 80% of the daily AI limit is used — once it runs out calls are refused and shortlisting falls back to rules.",
   "link.copy": "Copy",
   "candidates.running": "Shortlisting…",

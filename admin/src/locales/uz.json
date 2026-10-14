@@ -362,6 +362,8 @@
   "ops.ai": "AI sarfi (bugun)",
   "ops.aiLimit": "kunlik chegara: {{n}} chaqiruv",
   "ops.aiUnlimited": "kunlik chegara yo'q",
+  "ops.aiModels": "Javob bergan modellar:",
+  "ops.aiClaudeCost": "Claude bugun ≈ ${{usd}}",
   "ops.aiWarning": "Kunlik AI chegarasining 80% idan oshdi — chegara to'lganda chaqiruvlar rad etiladi va saralash qoidalar bo'yicha ishlaydi.",
   "link.copy": "Nusxa olish",
   "candidates.running": "Saralanmoqda…",

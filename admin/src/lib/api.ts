@@ -1011,6 +1011,10 @@ export type OpsHealth = {
     chegara: number;
     ishlatilgan: number;
     usullar: Record<string, number>;
+    /** Qaysi provayder/model javob bergani: gemini, claude-haiku-5-5, ... (qaror LI). */
+    modellar: Record<string, number>;
+    /** Claude'ning bugungi taxminiy narxi, USD (tokenlardan). */
+    claude_usd: number;
     needs_attention: number;
   };
   /**
