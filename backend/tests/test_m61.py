@@ -302,3 +302,124 @@ async def test_skip_tasks_and_daily_limit(spent) -> None:
 async def test_claude_has_no_embeddings() -> None:
     with pytest.raises(NotImplementedError):
         await _claude(_fake()).embed_text("matn")
+
+
+# ── 4. Zaxira zanjiri va fabrika ──────────────────────────────────────────
+
+class _P:
+    """Soxta provayder: berilgan natija yoki xato; chaqiruvlarni yozadi."""
+
+    def __init__(self, name, result="ok", exc=None):
+        self.name, self.model, self.result, self.exc, self.calls = name, name, result, exc, []
+
+    async def _do(self, method):
+        self.calls.append(method)
+        if self.exc:
+            raise self.exc
+        return self.result
+
+    async def chat(self, **kw):
+        return await self._do("chat")
+
+    async def score_candidate(self, **kw):
+        return await self._do("score_candidate")
+
+    async def embed_text(self, text):
+        return await self._do("embed_text")
+
+
+def _chain(*providers):
+    from app.ai_pipeline.fallback import FallbackProvider
+
+    return FallbackProvider(providers[0], list(providers[1:]))
+
+
+async def test_gemini_first_then_haiku_then_sonnet(spent) -> None:
+    g, h, s = _P("gemini", exc=RuntimeError("429")), _P("haiku", exc=RuntimeError("529")), _P("sonnet", "javob")
+    assert await _chain(g, h, s).chat(messages=[]) == "javob"
+    assert (g.calls, h.calls, s.calls) == (["chat"], ["chat"], ["chat"])
+    assert spent == [("served", "sonnet")]
+
+
+async def test_success_stops_the_chain(spent) -> None:
+    g, h = _P("gemini", "gemini javobi"), _P("haiku")
+    assert await _chain(g, h).score_candidate(job_context={}, candidate_context={}) == "gemini javobi"
+    assert h.calls == [] and spent == [("served", "gemini")]
+
+
+async def test_any_gemini_error_goes_to_claude(spent) -> None:
+    """Gemini'ning 400'i ham — boshqa xizmatda so'rov to'g'ri bo'lishi mumkin."""
+    g, h = _P("gemini", exc=ValueError("400 INVALID_ARGUMENT")), _P("haiku", "ok")
+    assert await _chain(g, h).chat(messages=[]) == "ok"
+
+
+async def test_fatal_from_backup_stops_the_chain(spent) -> None:
+    from app.ai_pipeline.base import FatalAIError
+
+    g, h, s = _P("gemini", exc=RuntimeError("429")), _P("haiku", exc=FatalAIError("413")), _P("sonnet")
+    with pytest.raises(FatalAIError):
+        await _chain(g, h, s).chat(messages=[])
+    assert s.calls == [], "so'rov xatosida Sonnet'ga pul sarflanmaydi"
+
+
+async def test_skipped_keeps_previous_error(spent) -> None:
+    from app.ai_pipeline.base import ProviderSkipped
+
+    first = RuntimeError("gemini kvotasi tugadi")
+    g = _P("gemini", exc=first)
+    h, s = _P("haiku", exc=ProviderSkipped("vazifa istisnosi")), _P("sonnet", exc=ProviderSkipped("chegara"))
+    with pytest.raises(RuntimeError) as err:
+        await _chain(g, h, s).chat(messages=[])
+    assert err.value is first
+
+
+async def test_all_fail_raises_the_last_error(spent) -> None:
+    last = RuntimeError("sonnet ham yiqildi")
+    g, h, s = _P("gemini", exc=RuntimeError("a")), _P("haiku", exc=RuntimeError("b")), _P("sonnet", exc=last)
+    with pytest.raises(RuntimeError) as err:
+        await _chain(g, h, s).chat(messages=[])
+    assert err.value is last
+
+
+async def test_embeddings_only_from_gemini(spent) -> None:
+    g, h = _P("gemini", exc=RuntimeError("kvota")), _P("haiku", [0.1])
+    with pytest.raises(RuntimeError):
+        await _chain(g, h).embed_text("matn")
+    assert h.calls == [], "boshqa vektor fazosi aralashmaydi"
+
+
+def _real_factory():
+    """`conftest` har testda `get_ai_provider` ni soxta funksiya bilan almashtiradi — haqiqiyini
+    modul manbasidan qayta yuklaymiz (kesh tozalanadi, modul o'zgarmaydi)."""
+    import importlib
+
+    import app.ai_pipeline.factory as f
+
+    return importlib.reload(f).get_ai_provider
+
+
+def test_factory_builds_chain_only_with_key(monkeypatch) -> None:
+    from app.ai_pipeline.fallback import FallbackProvider
+    from app.core.config import settings
+
+    get = _real_factory()
+    try:
+        monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "")
+        get.cache_clear()
+        assert get().name == "budgeted:gemini", "kalitsiz — hozirgidek"
+
+        monkeypatch.setattr(settings, "ANTHROPIC_API_KEY", "sk-test")
+        monkeypatch.setattr(settings, "ANTHROPIC_SONNET_TASKS", "score_candidate")
+        get.cache_clear()
+        chain = get()._inner
+        assert isinstance(chain, FallbackProvider)
+        haiku, sonnet = chain._backups
+        assert (haiku.model, sonnet.model) == ("claude-haiku-5-5", "claude-sonnet-5-5")
+        assert haiku._skip == {"score_candidate"} and sonnet._limit == settings.ANTHROPIC_SONNET_DAILY_LIMIT
+
+        monkeypatch.setattr(settings, "ANTHROPIC_STRONG_MODEL", "")
+        get.cache_clear()
+        (only,) = get()._inner._backups
+        assert only._skip == frozenset(), "Sonnet yo'q — Haiku hech qaysi vazifani chetlamaydi"
+    finally:
+        get.cache_clear()
