@@ -423,3 +423,18 @@ def test_factory_builds_chain_only_with_key(monkeypatch) -> None:
         assert only._skip == frozenset(), "Sonnet yo'q — Haiku hech qaysi vazifani chetlamaydi"
     finally:
         get.cache_clear()
+
+
+# ── 5. Sifat o'lchovi ─────────────────────────────────────────────────────
+
+async def test_eval_can_measure_a_claude_model() -> None:
+    from app.ai_pipeline import evaluation
+    from app.ai_pipeline.schemas import CandidateMatchResult
+
+    class _Scorer:
+        async def score_candidate(self, **kw):
+            return CandidateMatchResult(semantic_score=50, reasoning="ok")
+
+    report = await evaluation.run(_Scorer(), evaluation.load_samples()[:2], model="anthropic:claude-haiku-5-5")
+    assert report["model"] == "anthropic:claude-haiku-5-5"
+    assert report["metrics"]["scored"] == 2
