@@ -74,6 +74,9 @@ Har o'tish `logger.warning` bilan yoziladi (qaysi provayder/model, xato turi).
 - **Promptlar:** Gemini bilan bir xil funksiyalar (`verification_prompt`, `match_user_prompt` +
   `MATCH_SYSTEM`, `cv_review_prompt` + `CV_REVIEW_SYSTEM`, CV o'qish ko'rsatmasi, chat'da
   "Javobni {til} tilida ber." qo'shimchasi). Chat'da `assistant` roli — Gemini'dagi `model` o'rniga.
+  Claude suhbati foydalanuvchi xabaridan boshlanishi kerak: server oynasi (`turns[-window:]`)
+  yordamchi xabari bilan boshlanishi mumkin — boshidagi yordamchi xabarlari tashlanadi, ketma-ket
+  bir xil roldagi xabarlar birlashtiriladi.
 - **Javob uzunligi:** `max_tokens=4096`.
 - **Natija:** hozirgi natija turlari (`DocumentVerificationResult` + `raw`, `ResumeParseResult` + `raw`,
   `CandidateMatchResult`, `CVReviewResult`, `str`) — chaqiruvchilar farqni sezmaydi.
@@ -81,7 +84,7 @@ Har o'tish `logger.warning` bilan yoziladi (qaysi provayder/model, xato turi).
 ## 5. Xarajat nazorati
 
 - **Sonnet kunlik chegarasi:** `ANTHROPIC_SONNET_DAILY_LIMIT=50` — Sonnet'ga urinishlar Redis'da
-  sanaladi (`ai:calls:<sana>:sonnet`); chegaradan oshsa Sonnet o'tkazib yuboriladi (oldingi xato qaytadi).
+  sanaladi (`ai:calls:<sana>:limit:<model>`); chegaradan oshsa Sonnet o'tkazib yuboriladi (oldingi xato qaytadi).
   `0` = Sonnet'ga urinilmaydi.
 - **Vazifa bo'yicha istisno:** `ANTHROPIC_SONNET_TASKS` (vergul bilan metod nomlari, standart bo'sh) —
   ro'yxatdagi vazifa uchun zaxira Haiku'ni chetlab to'g'ri Sonnet'ga boradi (chegara amal qiladi).
