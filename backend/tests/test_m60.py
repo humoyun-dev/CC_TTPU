@@ -312,3 +312,124 @@ async def test_cli_writes_through_shared_path_without_blast(registry_guard) -> N
         assert new == ["notify.registry_verified"], "ommaviy 'kelib tasdiqlang' xabari yo'q"
     finally:
         await _purge(tag)
+
+
+# ── 4. API ────────────────────────────────────────────────────────────────
+
+def _client():
+    from tests import test_m16
+
+    return test_m16._client()
+
+
+async def _headers(user_id, role: str) -> dict:
+    from app.core.security import create_access_token
+
+    return {"Authorization": f"Bearer {create_access_token(str(user_id), role)}"}
+
+
+def _file(data: bytes, tag: str) -> dict:
+    return {"file": (f"m60-{tag}.xlsx", data, XLSX)}
+
+
+async def test_only_officer_and_head(registry_guard) -> None:
+    from app.models.enums import UserRole
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        async with _client() as c:
+            for role, code in ((UserRole.PLACEMENT_OFFICER, 200), (UserRole.DEPARTMENT_HEAD, 200),
+                               (UserRole.STUDENT, 403), (UserRole.SUPER_ADMIN, 403)):
+                h = await _headers(await _staff(tag, role), role.value)
+                assert (await c.get("/admin/registry", headers=h)).status_code == code, role
+                assert (await c.get("/admin/registry/template", headers=h)).status_code == code, role
+    finally:
+        await _purge(tag)
+
+
+async def test_http_flow_token_and_reupload(registry_guard) -> None:
+    from app.models.enums import UserRole
+    from app.services import registry_import as ri
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        h = await _headers(await _staff(tag, UserRole.PLACEMENT_OFFICER), "PLACEMENT_OFFICER")
+        three = _xlsx([[f"M60{tag}{i}", f"Talaba Ismi{i}"] for i in (1, 2, 3)], header=["Talaba ID", "F.I.Sh."])
+        async with _client() as c:
+            t = await c.get("/admin/registry/template", headers=h)
+            assert t.headers["content-type"].startswith(XLSX)
+            assert [e.code for e in ri.parse(t.content).errors] == ["no_rows"]
+
+            p = (await c.post("/admin/registry/preview", headers=h, files=_file(three, tag))).json()
+            bad = await c.post("/admin/registry/import", headers=h, files=_file(three, tag),
+                               data={"token": "0" * 64, "accept_drop": "true"})
+            assert bad.status_code == 409, bad.text
+            ok = await c.post("/admin/registry/import", headers=h, files=_file(three, tag),
+                              data={"token": p["token"], "accept_drop": "true"})
+            assert ok.status_code == 200, ok.text
+            assert ok.json()["inserted"] == 3
+
+            # Review Focus 4: o'sha fayl ikkinchi marta — eski token eskirgan
+            again = await c.post("/admin/registry/import", headers=h, files=_file(three, tag),
+                                 data={"token": p["token"]})
+            assert again.status_code == 409
+            p2 = (await c.post("/admin/registry/preview", headers=h, files=_file(three, tag))).json()
+            assert (p2["new_ids"], p2["deactivated"], p2["large_drop"]) == (0, 0, False)
+            assert (await c.post("/admin/registry/import", headers=h, files=_file(three, tag),
+                                 data={"token": p2["token"]})).status_code == 200
+
+            # Katta qisqarish: 3 dan 1 tasi qoladi (67% > 40%)
+            one = _xlsx([[f"M60{tag}1", "Talaba Ismi1"]], header=["Talaba ID", "F.I.Sh."])
+            p3 = (await c.post("/admin/registry/preview", headers=h, files=_file(one, tag))).json()
+            assert p3["large_drop"] is True and p3["deactivated"] == 2
+            assert (await c.post("/admin/registry/import", headers=h, files=_file(one, tag),
+                                 data={"token": p3["token"]})).status_code == 409
+            assert (await c.post("/admin/registry/import", headers=h, files=_file(one, tag),
+                                 data={"token": p3["token"], "accept_drop": "true"})).status_code == 200
+
+            s = (await c.get("/admin/registry", headers=h)).json()
+            assert s["active"] == 1 and s["last_import"]["by"] == f"Xodim {tag}"
+            assert s["last_import"]["file"] == f"m60-{tag}.xlsx"
+    finally:
+        await _purge(tag)
+
+
+async def test_errors_block_and_registry_stays(registry_guard, monkeypatch) -> None:
+    from app.core.config import settings
+    from app.models.enums import UserRole
+    from app.services import registration_service
+
+    tag = uuid.uuid4().hex[:8]
+    try:
+        h = await _headers(await _staff(tag, UserRole.DEPARTMENT_HEAD), "DEPARTMENT_HEAD")
+        bad = _xlsx([["Ali Valiyev", "Valiyev Ali"]], header=["Talaba ID", "F.I.Sh."])
+        async with _client() as c:
+            before = (await c.get("/admin/registry", headers=h)).json()["active"]
+            p = (await c.post("/admin/registry/preview", headers=h, files=_file(bad, tag))).json()
+            assert p["error_total"] == 1 and p["rows"] is None
+            assert p["errors"][0]["row"] == 2 and p["errors"][0]["column"] == "Talaba ID"
+            r = await c.post("/admin/registry/import", headers=h, files=_file(bad, tag),
+                             data={"token": p["token"], "accept_drop": "true"})
+            assert r.status_code == 422, r.text
+
+            # Yarim yo'lda yiqilish — reestr avvalgidek (bitta tranzaksiya)
+            await _student(tag, 1, sid=f"M60{tag}1", first="Sevinch", last="Aliyeva", birth=None)
+            good = _xlsx([[f"M60{tag}1", "Aliyeva Sevinch"]], header=["Talaba ID", "F.I.Sh."])
+            p = (await c.post("/admin/registry/preview", headers=h, files=_file(good, tag))).json()
+
+            async def boom(*a, **k):
+                raise RuntimeError("bot navbati ishlamadi")
+
+            monkeypatch.setattr(registration_service, "announce_verified", boom)
+            with pytest.raises(Exception):   # ASGI qatlami istisnoni o'rashi mumkin
+                await c.post("/admin/registry/import", headers=h, files=_file(good, tag),
+                             data={"token": p["token"], "accept_drop": "true"})
+            monkeypatch.undo()
+            assert (await c.get("/admin/registry", headers=h)).json()["active"] == before
+            assert await _verified(tag) == set()
+
+            monkeypatch.setattr(settings, "MAX_UPLOAD_MB", 0)
+            assert (await c.post("/admin/registry/preview", headers=h,
+                                 files=_file(good, tag))).status_code == 413
+    finally:
+        await _purge(tag)

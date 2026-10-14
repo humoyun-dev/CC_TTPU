@@ -23,6 +23,7 @@ from app.api.v1.endpoints import (
     notifications,
     ops,
     registration,
+    registry,
     workbench,
     reports,
     requests,
@@ -54,6 +55,7 @@ api_router.include_router(
 )
 api_router.include_router(knowledge.router, prefix="/admin/knowledge", tags=["knowledge"])
 api_router.include_router(student_edit.router, prefix="/admin/students", tags=["student-edit"])
+api_router.include_router(registry.router, prefix="/admin/registry", tags=["registry"])
 api_router.include_router(admin.router, prefix="/admin", tags=["admin"])
 api_router.include_router(reports.router, prefix="/admin/reports", tags=["reports"])
 api_router.include_router(ops.router, prefix="/admin/ops", tags=["ops"])
