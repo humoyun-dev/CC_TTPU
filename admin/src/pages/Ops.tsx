@@ -215,6 +215,23 @@ export function Ops() {
                   </Badge>
                 ))}
               </div>
+              {/* Qaysi model javob bergani va Claude'ning taxminiy narxi (qaror LI):
+                  arzon model ko'p ishlayotgani shu yerda ko'rinadi. */}
+              {Object.keys(data.ai.modellar).length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="text-muted-foreground">{t("ops.aiModels")}</span>
+                  {Object.entries(data.ai.modellar).map(([k, v]) => (
+                    <Badge key={k}>
+                      {k}: {v}
+                    </Badge>
+                  ))}
+                  {data.ai.claude_usd > 0 && (
+                    <span className="text-muted-foreground">
+                      {t("ops.aiClaudeCost", { usd: data.ai.claude_usd.toFixed(4) })}
+                    </span>
+                  )}
+                </div>
+              )}
               <p className="text-xs text-muted-foreground">
                 {data.ai.chegara > 0
                   ? t("ops.aiLimit", { n: data.ai.chegara })

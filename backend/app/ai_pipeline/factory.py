@@ -24,4 +24,19 @@ def get_ai_provider() -> AIProvider:
 
     from app.ai_pipeline.providers.gemini import GeminiProvider
 
-    return BudgetedProvider(GeminiProvider())
+    if not settings.ANTHROPIC_API_KEY:
+        return BudgetedProvider(GeminiProvider())
+
+    # Qaror LI: Gemini asosiy, Claude zaxira — avval arzon Haiku, oxirgi chora Sonnet.
+    from app.ai_pipeline.fallback import FallbackProvider
+    from app.ai_pipeline.providers.anthropic import AnthropicProvider
+
+    strong = settings.ANTHROPIC_STRONG_MODEL
+    backups = [AnthropicProvider(
+        settings.ANTHROPIC_CHEAP_MODEL,
+        # Sonnet bo'lmasa Haiku hech narsani chetlamaydi — aks holda vazifa zaxirasiz qolardi.
+        skip_tasks=settings.anthropic_sonnet_tasks if strong else frozenset(),
+    )]
+    if strong:
+        backups.append(AnthropicProvider(strong, daily_limit=settings.ANTHROPIC_SONNET_DAILY_LIMIT))
+    return BudgetedProvider(FallbackProvider(GeminiProvider(), backups))

@@ -19,6 +19,16 @@ from app.ai_pipeline.schemas import (
 from app.models.enums import DocType
 
 
+class FatalAIError(RuntimeError):
+    """So'rovning O'ZI noto'g'ri (400/413, kalit 401/403, o'qilmaydigan fayl turi) — boshqa
+    modelga o'tish befoyda, faqat pul ketadi. Zaxira zanjiri buni darhol qaytaradi (qaror LI)."""
+
+
+class ProviderSkipped(Exception):
+    """Provayder bu so'rovni ATAYLAB bajarmaydi (kunlik chegara yoki vazifa istisnosi).
+    Zaxira zanjiri keyingisiga o'tadi, OLDINGI xato saqlanadi (qaror LI)."""
+
+
 class AIProvider(ABC):
     """Barcha metodlar asinxron. Embeddinglar HAR DOIM settings.EMBEDDING_DIM
     o'lchamda va L2-normalizatsiya qilingan holda qaytariladi."""

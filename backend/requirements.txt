@@ -34,6 +34,8 @@ aiogram>=3.15,<4
 # AI qatlami — yangi birlashgan Google Gen AI SDK (google-generativeai EMAS).
 # Tez rivojlanadi; o'rnatgach `pip freeze | grep google-genai` bilan pin qiling.
 google-genai>=1.0,<2
+# Claude (Anthropic) — Gemini zaxirasi (qaror LI). 1.x `httpx2` ustida — mavjud `httpx` ga tegmaydi.
+anthropic==1.14.0
 
 # Dosye generatsiyasi
 reportlab==4.2.5

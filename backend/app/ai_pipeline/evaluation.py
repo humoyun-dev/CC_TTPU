@@ -72,7 +72,7 @@ def metrics(results: list[dict]) -> dict:
     }
 
 
-async def run(provider, samples: list[dict], language: str = "uz") -> dict:
+async def run(provider, samples: list[dict], language: str = "uz", model: str | None = None) -> dict:
     results = []
     for s in samples:
         try:
@@ -87,7 +87,7 @@ async def run(provider, samples: list[dict], language: str = "uz") -> dict:
             "score": score, "reasoning": reasoning,
         })
     return {
-        "model": model_id(),
+        "model": model or model_id(),   # --model: zaxira modelini o'lchash (qaror LI)
         "prompt_sha": prompt_fingerprint(),
         "samples_sha": samples_fingerprint(),
         "run_at": datetime.now(UTC).isoformat(timespec="seconds"),

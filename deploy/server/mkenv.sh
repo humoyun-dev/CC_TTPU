@@ -1,6 +1,6 @@
 #!/bin/bash
 # Yangi tizim .env — sirlar shu yerda yaratiladi, ekranga chiqmaydi.
-# Ishlatish: TELEGRAM_BOT_TOKEN=... GEMINI_API_KEY=... bash mkenv.sh
+# Ishlatish: TELEGRAM_BOT_TOKEN=... GEMINI_API_KEY=... [ANTHROPIC_API_KEY=...] bash mkenv.sh
 set -euo pipefail
 cd ~/ttpu_placement
 [ -s .env ] && { echo ".env allaqachon bor — o'zgartirilmadi"; exit 0; }
@@ -37,6 +37,7 @@ PUBLIC_BASE_URL=https://marketing.polito.uz
 BACKEND_INTERNAL_URL=http://127.0.0.1:9106
 AI_PROVIDER=gemini
 GEMINI_API_KEY=${GEM}
+ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
 UVICORN_WORKERS=2
 DB_POOL_SIZE=5
 DB_MAX_OVERFLOW=5

@@ -15,17 +15,20 @@ from __future__ import annotations
 import json
 import logging
 import math
-from datetime import date
 from time import monotonic
 
 import httpx
 from google import genai
 from google.genai import types
 from google.genai.errors import APIError
-from pydantic import BaseModel, Field
 
 from app.ai_pipeline.base import AIProvider
-from app.ai_pipeline.prompts import lang_name
+from app.ai_pipeline.prompts import chat_system, resume_prompt
+# Eski nomlar — umumiy sxemaning o'zi (qaror LI; `test_m7` ham shu nomni ishlatadi).
+from app.ai_pipeline.output_schemas import CVReviewOut as _GCVReview
+from app.ai_pipeline.output_schemas import DocumentOut as _GDoc
+from app.ai_pipeline.output_schemas import MatchOut as _GMatch
+from app.ai_pipeline.output_schemas import ResumeOut as _GResume
 from app.ai_pipeline.prompts.assistant import CV_REVIEW_SYSTEM, cv_review_prompt
 from app.ai_pipeline.prompts.shortlisting import SYSTEM as MATCH_SYSTEM
 from app.ai_pipeline.prompts.shortlisting import match_user_prompt
@@ -57,54 +60,6 @@ def _cooldown_seconds(exc: APIError) -> int:
     # Yopilgan model (404) qaytmaydi; kunlik kvota tugagan bo'lsa (quotaId
     # "...PerDay...") daqiqalik kutish befoyda — har daqiqa yana rad javobi.
     return 3600 if exc.code == 404 or "PerDay" in str(exc) else 60
-
-
-class _GDoc(BaseModel):
-    certificate_type: str
-    extracted_name: str | None = None
-    serial_number: str | None = None
-    score_or_grade: str | None = None
-    issue_date: date | None = None
-    expiry_date: date | None = None
-    is_visually_tampered: bool = False
-    anomaly_reason: str | None = None
-    confidence_score: float = Field(ge=0, le=100)
-    language_code: str | None = None
-    cefr_level: str | None = None
-    organization: str | None = None
-    position: str | None = None
-
-
-class _GResume(BaseModel):
-    full_name: str | None = None
-    emails: list[str] = Field(default_factory=list)
-    phones: list[str] = Field(default_factory=list)
-    skills: list[str] = Field(default_factory=list)
-    languages: list[str] = Field(default_factory=list)
-    education: list[str] = Field(default_factory=list)
-    projects: list[str] = Field(default_factory=list)
-    ats_score: float | None = None
-    summary: str | None = None
-
-
-class _GMatch(BaseModel):
-    semantic_score: float = Field(ge=0, le=100)
-    reasoning: str
-    matched_skills: list[str] = Field(default_factory=list)
-    missing_skills: list[str] = Field(default_factory=list)
-
-
-class _GCVIssue(BaseModel):
-    section: str
-    problem: str
-    suggestion: str
-
-
-class _GCVReview(BaseModel):
-    summary: str
-    issues: list[_GCVIssue] = Field(default_factory=list)
-    skills_to_highlight: list[str] = Field(default_factory=list)
-    skills_to_learn: list[str] = Field(default_factory=list)
 
 
 def _l2_normalize(vec: list[float]) -> list[float]:
@@ -192,17 +147,12 @@ class GeminiProvider(AIProvider):
     ) -> ResumeParseResult:
         if file_bytes is None and text is None:
             raise ValueError("parse_resume: file_bytes yoki text kerak")
-        lang = lang_name(language)
         contents: list = []
         if file_bytes is not None:
             contents.append(types.Part.from_bytes(data=file_bytes, mime_type=mime_type or "application/pdf"))
         if text is not None:
             contents.append(text)
-        contents.append(
-            "Ushbu CV'ni strukturaga ajrating va ATS mosligini 0-100 oralig'ida baholang. "
-            f"summary maydonini {lang} tilida yozing. "
-            "Faqat berilgan JSON sxema bo'yicha javob bering."
-        )
+        contents.append(resume_prompt(language))
         resp = await self._generate(
             contents=contents,
             config=types.GenerateContentConfig(
@@ -270,7 +220,7 @@ class GeminiProvider(AIProvider):
                           parts=[types.Part.from_text(text=m.content)])
             for m in messages
         ]
-        sys_instr = f"{(system + chr(10)) if system else ''}Javobni {lang_name(language)} tilida ber."
+        sys_instr = chat_system(system, language)
         resp = await self._generate(
             contents=contents,
             config=types.GenerateContentConfig(
