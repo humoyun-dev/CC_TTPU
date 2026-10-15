@@ -74,7 +74,7 @@ so'rovining 2-qismi.
 
 | Qism | Qilingani |
 |---|---|
-| Ruxsat | `Perm.REGISTRY_IMPORT` → koordinator, rahbar |
+| Ruxsat | `Perm.REGISTRY_IMPORT` → koordinator, rahbar; 2026-10-15 dan texnik admin ham (qaror LJ) |
 | Backend | `services/registry_import.py` (shablon, `parse`, `preview`, `lock`, `replace_snapshot`); `registry_service.match` — lookup va ko'rib chiqish uchun bitta qoida; `endpoints/registry.py` (`GET /admin/registry`, `/template`, `POST /preview`, `/import`) |
 | CLI | `scripts/import_registry.py` mazmun bo'yicha o'qishda qoladi, yozish `replace_snapshot` orqali; ommaviy "kelib tasdiqlang" olib tashlandi |
 | Admin | "Talabalar reestri" sahifasi (`#/registry`): holat, shablon, ko'rib chiqish (xatolar jadvali yoki kartalar), katta qisqarishda majburiy belgi, 409 da avtomatik qayta tekshiruv; jurnal toifasi `registry.` |

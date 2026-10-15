@@ -99,7 +99,10 @@ MATRIX: dict[Perm, frozenset[UserRole]] = {
     Perm.KNOWLEDGE_MANAGE: frozenset({_OFFICER, _HEAD}),
     Perm.KNOWLEDGE_ASK: frozenset({_OFFICER, _HEAD}),
     Perm.STUDENT_EDIT: frozenset({_OFFICER, _HEAD}),
-    Perm.REGISTRY_IMPORT: frozenset({_OFFICER, _HEAD}),
+    # Egasi (2026-10-15): reestrni BARCHA xodimlar yuklaydi, texnik admin ham (qaror LJ).
+    # Bu `SUPER_ADMIN`ning biznes ruxsatlarini avtomatik kengaytirmaslik qoidasidan ataylab
+    # istisno: talaba ma'lumotini ko'rish/tahrirlash unga hamon yopiq.
+    Perm.REGISTRY_IMPORT: frozenset({_OFFICER, _HEAD, _ADMIN}),
 }
 
 
