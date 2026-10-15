@@ -599,6 +599,7 @@
   "regs.step.last_name": "Last name",
   "regs.step.birth_date": "Date of birth",
   "regs.step.student_id_number": "Student ID",
+  "regs.step.identity_confirm": "Personal details confirmation",
   "regs.step.phone": "Phone",
   "regs.step.gender": "Gender",
   "regs.step.region_id": "Region",

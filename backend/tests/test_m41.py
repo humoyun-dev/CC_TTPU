@@ -88,7 +88,8 @@ async def _profile(c, tg: int, sid: str, *, first="Aziz", last="Karimov", born="
     st = None
     for step, value in (
         ("first_name", first), ("last_name", last), ("birth_date", born),
-        ("student_id_number", sid), ("phone", "90 123 45 67"), ("gender", "MALE"),
+        ("student_id_number", sid), ("identity_confirm", True),
+        ("phone", "90 123 45 67"), ("gender", "MALE"),
         ("region_id", None), ("program_id", pid), ("course", course),
     ):
         r = await c.patch("/registration/me", headers=_h(tg), json={"step": step, "value": value})
@@ -241,7 +242,9 @@ async def test_employed_branch_saves_each_step_and_finishes_with_a_survey() -> N
         await _purge(tg)
 
 
-async def test_confirm_no_restarts_from_employment_and_keeps_the_profile() -> None:
+async def test_confirm_no_restarts_from_first_name_and_keeps_the_rest() -> None:
+    """Qaror LL (2026-10-15): yakuniy tasdiqda "Yo'q" — ismdan boshlanadi (shaxsiy ma'lumot
+    to'g'rimi?). Telefon, jins, hudud, yo'nalish, kurs javoblari saqlanadi."""
     tg, sid = _ids()
     try:
         async with await _client() as c:
@@ -255,8 +258,9 @@ async def test_confirm_no_restarts_from_employment_and_keeps_the_profile() -> No
                 assert r.status_code == 200, (step, r.text)
             st = (await c.patch("/registration/me", headers=_h(tg),
                                 json={"step": "confirm", "value": False})).json()
-            assert st["step"] == "employment" and not st["completed"]
-            assert "wants_help" not in st["answers"] and st["answers"]["first_name"] == "Aziz"
+            assert st["step"] == "first_name" and not st["completed"]
+            assert "wants_help" not in st["answers"] and "first_name" not in st["answers"]
+            assert st["answers"]["phone"] and st["answers"]["course"] == "2"
     finally:
         await _purge(tg)
 

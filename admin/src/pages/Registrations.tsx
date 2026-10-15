@@ -72,7 +72,7 @@ const CHOICES: Record<string, string[]> = {
   course: ["1", "2", "3", "4", "GRADUATED"],
   employment: ["EMPLOYED", "SELF_EMPLOYED", "STUDYING", "UNEMPLOYED", "OTHER"],
 };
-const YES_NO = ["wants_help", "share_with_employers", "confirm"];
+const YES_NO = ["wants_help", "share_with_employers", "confirm", "identity_confirm"];
 const FILES = ["employment_proof", "cv", "certificates"];
 const SKIPPABLE = ["suggestion", "region_id", ...FILES];
 

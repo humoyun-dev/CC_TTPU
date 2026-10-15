@@ -58,9 +58,12 @@ from app.services import outbox_service, registry_service, request_service, stud
 logger = logging.getLogger("ttpu.registration")
 
 PROFILE_STEPS = (
-    "first_name", "last_name", "birth_date", "student_id_number",
+    "first_name", "last_name", "birth_date", "student_id_number", "identity_confirm",
     "phone", "gender", "region_id", "program_id", "course",
 )
+# Shaxsiy ma'lumot bloki (qaror LL): ism/familiya ko'pchilikda aralashib ketgani uchun ID'dan
+# keyin darhol "to'g'rimi?" so'raladi. "Yo'q" — shu blokdan qaytadan (telefon va boshqalar qoladi).
+IDENTITY_STEPS = ("first_name", "last_name", "birth_date", "student_id_number")
 # Kurs javobi: 1..4 yoki bitirgan. Saqlanadi cohort (0023) — keyingi o'quv
 # yilida kurs o'zi oshadi, talaba qayta so'ralmaydi.
 COURSES = ("1", "2", "3", "4", "GRADUATED")
@@ -85,7 +88,7 @@ _FILE_STEPS = {
     "cv": DocType.RESUME_CV,
     "certificates": DocType.LANGUAGE_CERTIFICATE,
 }
-_BOOL_STEPS = frozenset({"wants_help", "share_with_employers", "confirm"})
+_BOOL_STEPS = frozenset({"wants_help", "share_with_employers", "confirm", "identity_confirm"})
 ALL_STEPS = (
     *PROFILE_STEPS, "employment", "other_note", "wants_help",
     *dict.fromkeys(_EMPLOYED_STEPS + _HELP_STEPS),
@@ -333,7 +336,15 @@ async def save_answer(
         # qolardi. Javoblangan qadamni QAYTA javoblash mumkin (tuzatish).
         raise HTTPException(status_code=409, detail=t("regflow.wrong_step", lang))
     student = await student_service.get_by_user(db, user.id, required=False)
-    if step in PROFILE_STEPS and student is not None and step not in _EDITABLE_AFTER_PROFILE:
+    # Shaxsiy ma'lumotni qayta kiritish (yakuniy tasdiqda "Yo'q") profil yaratilgan bo'lsa ham
+    # ochiq — faqat blok tozalangan (`identity_confirm` yo'q) holatda (qaror LL).
+    restarting_identity = (
+        step in (*IDENTITY_STEPS, "identity_confirm") and "identity_confirm" not in answers
+    )
+    if (
+        step in PROFILE_STEPS and student is not None
+        and step not in _EDITABLE_AFTER_PROFILE and not restarting_identity
+    ):
         # Profil yaratilgan — ism/ID o'zgartirish profil orqali (xodim), anketa emas.
         raise HTTPException(status_code=409, detail=t("regflow.profile_locked", lang))
     if step in APPLICATION_KEYS and student is None:
@@ -341,9 +352,16 @@ async def save_answer(
 
     stored = await _validate(db, user, draft, step, value, lang)
 
+    _identity_drop = frozenset({*IDENTITY_STEPS, "identity_confirm", "registry_check"})
     if step == "confirm" and stored is False:
-        # "Yo'q" — bandlik savolidan qaytadan (egasi: "12 bandga"). Profil qoladi.
-        answers = {k: v for k, v in answers.items() if k not in APPLICATION_KEYS}
+        # "Yo'q" — ISMDAN qaytadan (qaror LL; ilgari bandlikdan edi): ism-familiya ko'pchilikda
+        # xato kiritilgan edi. Telefon, jins, hudud, yo'nalish, kurs javoblari qoladi.
+        answers = {
+            k: v for k, v in answers.items()
+            if k not in APPLICATION_KEYS and k not in _identity_drop
+        }
+    elif step == "identity_confirm" and stored is False:
+        answers = {k: v for k, v in answers.items() if k not in _identity_drop}
     else:
         if step == "employment" and answers.get("employment") != stored:
             answers = {k: v for k, v in answers.items() if k not in APPLICATION_KEYS}
@@ -353,12 +371,24 @@ async def save_answer(
                 if k in PROFILE_STEPS or k in ("employment", "other_note", "registry_check")
             }
         answers[step] = stored
+        if step in IDENTITY_STEPS and actor is None and "identity_confirm" in answers:
+            # Tasdiqlangan qiymat o'zgardi — qayta tasdiqlanadi (so'rov to'g'ridan-to'g'ri kelsa).
+            if draft.answers.get(step) != stored:
+                answers.pop("identity_confirm")
+        if step == "student_id_number" and actor is not None:
+            # Xodim ma'lumotni o'zi kiritadi — "to'g'rimi?" savoli unga berilmaydi.
+            answers["identity_confirm"] = True
 
     registry = None
     if step in ("student_id_number", "first_name", "last_name", "birth_date") and answers.get("student_id_number"):
         match = await _registry_check(db, answers)
         registry = "empty" if not await registry_service.has_data(db) else match.reason
         answers["registry_check"] = registry
+
+    if answers.get("identity_confirm") is True and student is not None and (
+        step == "identity_confirm" or (step == "student_id_number" and actor is not None)
+    ):
+        await _apply_identity(db, user, student, answers, actor=actor)
 
     if step == PROFILE_STEPS[-1] and student is None:
         student = await _create_student(db, user, answers)
@@ -386,6 +416,38 @@ async def save_answer(
         "verified": await is_verified(db, student),
         "registry": registry or answers.get("registry_check"),
     }
+
+
+async def _apply_identity(
+    db: AsyncSession, user: User, student: Student, a: dict[str, Any], *, actor: User | None
+) -> None:
+    """Profil yaratilgandan keyin shaxsiy ma'lumot QAYTA kiritilib tasdiqlandi (qaror LL):
+    qatorga yoziladi, web login ID'ga ergashadi, reestr tasdig'i yangi ma'lumot bo'yicha
+    qaytadan hisoblanadi (eski tasdiq begona shaxsga tegishli bo'lib qolmasin)."""
+    new = (
+        a["first_name"], a["last_name"], date.fromisoformat(a["birth_date"]), a["student_id_number"],
+    )
+    old = (student.first_name, student.last_name, student.birth_date, student.student_id_number)
+    if new == old:
+        return
+    student.first_name, student.last_name, student.birth_date, student.student_id_number = new
+    old_login = registry_service.normalize_id(old[3]).lower()[:50]
+    if registry_service.normalize_id(old[3]) != registry_service.normalize_id(new[3]) \
+            and user.username == old_login:
+        user.username = None
+        await student_service.assign_login(db, user, new[3])
+        if user.username is None:   # yangi nom band — eskisi qoladi, kirishsiz qolmaydi
+            user.username = old_login
+    student.registry_matched_at = None
+    student.registry_entry_id = None
+    student.registry_verified_by = None
+    student_service.apply_registry_match(student, await _registry_check(db, a))
+    student_service.refresh_embedding(student)
+    audit.record(
+        db, action="student.identity_restated", actor=actor or user,
+        target_type="student", target_id=student.id,
+        meta={"fields": [n for n, o, v in zip(IDENTITY_STEPS, old, new, strict=True) if o != v]},
+    )
 
 
 async def _create_student(db: AsyncSession, user: User, a: dict[str, Any]) -> Student:

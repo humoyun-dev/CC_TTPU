@@ -56,7 +56,7 @@ _CHOICES = {
     "employment": ("EMPLOYED", "SELF_EMPLOYED", "STUDYING", "UNEMPLOYED", "OTHER"),
 }
 _CHOICE_LABELS = {"gender": "rf.gender.", "course": "rf.course.", "employment": "rf.emp."}
-_YES_NO = frozenset({"wants_help", "share_with_employers", "confirm"})
+_YES_NO = frozenset({"wants_help", "share_with_employers", "confirm", "identity_confirm"})
 _FILE_STEPS = {
     "employment_proof": "EMPLOYMENT_PROOF",
     "cv": "RESUME_CV",
@@ -170,6 +170,18 @@ def _dmy(iso: str | None) -> str:
     return ".".join(reversed(iso.split("-"))) if iso else ""
 
 
+def _identity_summary(a: dict, lang: str) -> str:
+    """ID'dan keyin darhol ko'rsatiladigan blok (qaror LL): ism va familiya ALOHIDA satrda —
+    ko'pchilik ismga familiyani ham yozib yuborgan edi, shu yerda ko'zi tushadi."""
+    rows = [
+        f"👤 {tr('rf.sum.first_name', lang)}: {a.get('first_name', '')}",
+        f"👥 {tr('rf.sum.last_name', lang)}: {a.get('last_name', '')}",
+        f"🎂 {tr('rf.sum.birth_date', lang)}: {_dmy(a.get('birth_date'))}",
+        f"🆔 {tr('rf.sum.student_id', lang)}: {a.get('student_id_number', '')}",
+    ]
+    return html.escape("\n".join(rows), quote=False)
+
+
 def _summary(a: dict, lang: str, names: dict[str, str]) -> str:
     """Tasdiq oldidan ariza ko'rinishi — talaba nima yuborayotganini ko'rsin.
     `names` — katalog id -> nom (hudud, yo'nalish); anketada faqat id saqlanadi."""
@@ -256,6 +268,9 @@ async def _ask(target: Message, state: FSMContext, st: dict, lang: str) -> None:
                 pass   # nomsiz ko'rinish ham tasdiqlashga yaraydi
         body = tr("rf.ask.confirm", lang, summary=_summary(st["answers"], lang, names))
         sent = await target.answer(body, reply_markup=_yes_no_kb(step, lang))
+    elif step == "identity_confirm":
+        body = tr("rf.ask.identity_confirm", lang, summary=_identity_summary(st["answers"], lang))
+        sent = await target.answer(body, reply_markup=_yes_no_kb(step, lang))
     elif step in _YES_NO:
         sent = await target.answer(text, reply_markup=_yes_no_kb(step, lang))
     elif step in _SKIPPABLE:
@@ -295,6 +310,8 @@ async def _save(target: Message, state: FSMContext, step: str, value, lang: str)
             reply_markup=MENU(lang) if st["verified"] else _NO_KB,
         )
         return
+    if step == "identity_confirm" and value is False:
+        await target.answer(tr("rf.restart_identity", lang))
     if step == "confirm" and value is False:
         await target.answer(tr("rf.restart_app", lang))
     await _ask(target, state, st, lang)
