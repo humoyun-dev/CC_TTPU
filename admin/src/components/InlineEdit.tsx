@@ -41,12 +41,14 @@ export function InlineEdit({
   if (!editable) return <>{display}</>;
   if (!editing)
     return (
-      <span className="group inline-flex items-center gap-1.5">
+      <span className="inline-flex items-center gap-1.5">
         {display}
+        {/* Qalam DOIM ko'rinadi (xira): hover'da chiqadigan qalamni xodim topa olmadi va
+            "tahrirlab bo'lmaydi" deb o'yladi; sensorli ekranda hover umuman yo'q. */}
         <button
           type="button"
           aria-label={`${t("edit.edit")}: ${label}`}
-          className="text-muted-foreground opacity-0 hover:text-foreground focus:opacity-100 group-hover:opacity-100"
+          className="text-muted-foreground/70 hover:text-foreground focus-visible:text-foreground"
           onClick={() => {
             setDraft(value);
             setErr("");
