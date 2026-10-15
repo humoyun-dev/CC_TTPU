@@ -128,7 +128,9 @@ def test_file_level_errors(monkeypatch) -> None:
 
     assert [e.code for e in ri.parse(b"ID,Ism\nU13045,Ali\n").errors] == ["not_xlsx"]
     p = ri.parse(_xlsx([["U13045"]], header=["Talaba ID"]))
-    assert [(e.code, e.column) for e in p.errors] == [("missing_column", "full_name")]
+    # Qaror LK: ism va familiya ustuni kerak (eski bitta F.I.Sh. ustuni ham qabul qilinadi)
+    assert {(e.code, e.column) for e in p.errors} == {
+        ("missing_column", "first_name"), ("missing_column", "last_name")}
     monkeypatch.setattr(ri, "MAX_ROWS", 3)
     many = [[f"U{100000 + i}", "Aliyev Vali"] for i in range(4)]
     assert [e.code for e in ri.parse(_xlsx(many, header=["Talaba ID", "F.I.Sh."])).errors] == ["too_many_rows"]
@@ -484,3 +486,91 @@ async def test_status_shows_cli_import_after_web_import(registry_guard) -> None:
         assert s["last_import"]["file"] == f"m60-{tag}-cli.xlsx" and s["last_import"]["by"] is None
     finally:
         await _purge(tag)
+
+
+# ── 7. Shablon: Talaba ID, Ism, Familiya, Tug'ilgan sana (qaror LK) ──────────
+
+HEAD_NEW = ["Talaba ID *", "Ism *", "Familiya *", "Tug'ilgan sana (kun/oy/yil)"]
+
+
+def test_template_columns_are_id_first_last_birth() -> None:
+    """Egasi (2026-10-15): shablon — talaba ID, ism, familiya, tug'ilgan kun/oy/yil."""
+    import openpyxl
+
+    from app.services import registry_import as ri
+
+    expect = {
+        "uz": HEAD_NEW,
+        "ru": ["ID студента *", "Имя *", "Фамилия *", "Дата рождения (день/месяц/год)"],
+        "en": ["Student ID *", "First name *", "Last name *", "Date of birth (day/month/year)"],
+    }
+    for lang, want in expect.items():
+        ws = openpyxl.load_workbook(io.BytesIO(ri.build_template(lang))).worksheets[0]
+        assert [c.value for c in ws[1]] == want, lang
+        assert ws.max_column == 4, lang
+    # ID va sana ustuni MATN formatida: Excel "03/04/2004" ni kun/oyi almashgan sanaga aylantirmasin.
+    ws = openpyxl.load_workbook(io.BytesIO(ri.build_template("uz"))).worksheets[0]
+    assert ws.column_dimensions["A"].number_format == "@"
+    assert ws.column_dimensions["D"].number_format == "@"
+
+
+def test_first_and_last_name_columns_make_one_registry_name() -> None:
+    from app.services import registry_import as ri
+
+    p = ri.parse(_xlsx([
+        ["u13045", "Sevinch", "Aliyeva", "17/05/2004"],            # kun/oy/yil, qiyshiq chiziq
+        ["BA16008", "Jasur", "Xo'jayev", datetime(2003, 1, 9)],    # haqiqiy Excel sanasi
+        ["U14088", "Dilnoza", "Karimova", "03/04/2004"],           # 3-aprel, 4-mart EMAS
+    ], header=HEAD_NEW))
+    assert not p.errors, p.errors
+    assert [(r["student_id_number"], r["full_name"], r["birth_date"]) for r in p.rows] == [
+        ("U13045", "Aliyeva Sevinch", date(2004, 5, 17)),
+        ("BA16008", "Xo'jayev Jasur", date(2003, 1, 9)),
+        ("U14088", "Karimova Dilnoza", date(2004, 4, 3)),
+    ]
+
+
+def test_registry_name_matches_student_first_and_last_name() -> None:
+    """Reestrda "Familiya Ism" — talabaning ism va familiyasi shu bilan tasdiqlanadi."""
+    from app.models.registry import StudentRegistryEntry as E
+    from app.services import registry_import as ri
+    from app.services.registry_service import match
+
+    p = ri.parse(_xlsx([["U13045", "Sevinch", "Aliyeva", "17.05.2004"]], header=HEAD_NEW))
+    e = E(**p.rows[0])
+    kw = {"first_name": "Sevinch", "last_name": "Aliyeva", "birth_date": date(2004, 5, 17)}
+    assert match([e], **kw).reason == "ok"
+    assert match([e], **(kw | {"last_name": "Karimova"})).reason == "name_mismatch"
+
+
+def test_missing_name_columns_are_named() -> None:
+    from app.services import registry_import as ri
+
+    p = ri.parse(_xlsx([["U13045", "Sevinch"]], header=["Talaba ID", "Ism"]))
+    assert [(e.code, e.column) for e in p.errors] == [("missing_column", "last_name")]
+    p = ri.parse(_xlsx([["U13045"]], header=["Talaba ID"]))
+    assert {(e.code, e.column) for e in p.errors} == {
+        ("missing_column", "first_name"), ("missing_column", "last_name")}
+
+
+def test_each_name_part_is_required_per_row() -> None:
+    from app.services import registry_import as ri
+
+    p = ri.parse(_xlsx([["U13045", "Sevinch", None], ["U13046", None, "Rahimov"],
+                        ["U13047", "Jasur", "Toshmatov"]], header=HEAD_NEW))
+    assert {(e.row, e.column, e.code) for e in p.errors} == {
+        (2, "last_name", "required"), (3, "first_name", "required")}
+
+
+def test_name_and_date_header_aliases() -> None:
+    """Xodim sarlavhani o'zi yozadi: "Familya", eski "Tug'ilgan sana", ruscha."""
+    from app.services import registry_import as ri
+
+    row = [["U13045", "Sevinch", "Aliyeva", "17.05.2004"]]
+    for header in (["Talaba ID", "ism", "Familya", "Tug'ilgan sana"],
+                   ["ID студента", "Имя", "Фамилия", "Дата рождения"],
+                   ["Student ID", "First name", "Surname", "Date of birth"]):
+        p = ri.parse(_xlsx(row, header=header))
+        assert not p.errors and p.ignored == [], (header, p.errors, p.ignored)
+        assert p.rows[0]["full_name"] == "Aliyeva Sevinch", header
+        assert p.rows[0]["birth_date"] == date(2004, 5, 17), header

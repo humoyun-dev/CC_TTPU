@@ -27,11 +27,22 @@ from app.models.user import User
 from app.services import registration_service, registry_service, student_service
 from app.services.registry_service import _APOSTROPHES, is_valid_student_id, normalize_id, normalize_name
 
-FIELDS = ("student_id_number", "full_name", "birth_date", "group_name", "course_year", "program_hint")
-REQUIRED = ("student_id_number", "full_name")
+# Shablon (qaror LK, egasi 2026-10-15): Talaba ID, Ism, Familiya, Tug'ilgan sana (kun/oy/yil).
+TEMPLATE_FIELDS = ("student_id_number", "first_name", "last_name", "birth_date")
+# Faylda QABUL qilinadigan ustunlar: shablon + eski bitta "F.I.Sh." ustuni (LH shabloni) va
+# ixtiyoriy guruh/kurs/yo'nalish — eski fayllar va qo'shimcha ma'lumot yo'qolmasin.
+FIELDS = (*TEMPLATE_FIELDS, "full_name", "group_name", "course_year", "program_hint")
+REQUIRED = ("student_id_number", "first_name", "last_name")   # shablonda `*` bilan
 MAX_ROWS = 20_000
 MAX_ERRORS = 50          # javobda ko'rsatiladigan xatolar; jami soni alohida
-_LIMITS = {"full_name": 200, "group_name": 50, "program_hint": 120}
+_LIMITS = {"first_name": 100, "last_name": 100, "full_name": 200, "group_name": 50, "program_hint": 120}
+# Xodim sarlavhani o'zi yozadi: asosiy yorliqdan tashqari shu yozilishlar ham taniladi.
+_ALIASES = {
+    "first_name": ("ism", "ismi", "name", "first name", "firstname", "имя"),
+    "last_name": ("familiya", "familya", "familiyasi", "surname", "last name", "lastname", "фамилия"),
+    "birth_date": ("tug'ilgan sana", "tug'ilgan kun", "tug'ilgan sanasi", "birth date", "date of birth",
+                   "birthday", "дата рождения"),
+}
 _LANGS = ("uz", "ru", "en")
 # Reestr importi uchun `pg_advisory_xact_lock` kaliti: ikki xodim (yoki xodim va CLI)
 # bir vaqtda yuklasa, ikkinchisi birinchisi tugashini kutadi va tokeni eskiradi.
@@ -80,6 +91,8 @@ def _columns(header: tuple) -> tuple[dict[str, int], list[str]]:
     KO'RSATILADI — xodim ustun nega hisobga olinmaganini ko'radi.
     """
     known = {_norm_header(t(f"registry.col.{f}", lang)): f for f in FIELDS for lang in _LANGS}
+    for f, names in _ALIASES.items():
+        known.update({_norm_header(a): f for a in names})
     cols: dict[str, int] = {}
     ignored: list[str] = []
     for i, cell in enumerate(header):
@@ -140,9 +153,20 @@ def _row(row: tuple, cols: dict[str, int], n: int) -> tuple[dict | None, list[Ro
         errs.append(RowError(n, "student_id_number", "required"))
     elif not is_valid_student_id(sid):
         errs.append(RowError(n, "student_id_number", "bad_id"))
-    name = normalize_name(_text(raw("full_name")))
-    if not name:
-        errs.append(RowError(n, "full_name", "required"))
+    if "first_name" in cols and "last_name" in cols:
+        first, last = normalize_name(_text(raw("first_name"))), normalize_name(_text(raw("last_name")))
+        if not first:
+            errs.append(RowError(n, "first_name", "required"))
+        if not last:
+            errs.append(RowError(n, "last_name", "required"))
+        # Reestrda "FAMILIYA ISM" tartibi (dekanat fayli kabi); moslashtirish tartibga bog'liq emas.
+        name = f"{last} {first}".strip()
+        parts = (("first_name", first), ("last_name", last))
+    else:                      # eski bitta "F.I.Sh." ustuni
+        name = normalize_name(_text(raw("full_name")))
+        if not name:
+            errs.append(RowError(n, "full_name", "required"))
+        parts = (("full_name", name),)
     birth = course = None
     if _text(raw("birth_date")):
         birth = _birth(raw("birth_date"))
@@ -154,7 +178,7 @@ def _row(row: tuple, cols: dict[str, int], n: int) -> tuple[dict | None, list[Ro
             errs.append(RowError(n, "course_year", "bad_course"))
     group = _text(raw("group_name")) or None
     program = _text(raw("program_hint")) or None
-    for key, value in (("full_name", name), ("group_name", group), ("program_hint", program)):
+    for key, value in (*parts, ("group_name", group), ("program_hint", program)):
         if value and len(value) > _LIMITS[key]:
             errs.append(RowError(n, key, "too_long"))
     if errs:
@@ -180,7 +204,10 @@ def parse(data: bytes) -> Parsed:
         out.sheet = ws.title[:64]
         it = ws.iter_rows(values_only=True)
         cols, out.ignored = _columns(next(it, None) or ())
-        missing = [f for f in REQUIRED if f not in cols]
+        # Ism va familiya YOKI eski bitta F.I.Sh. ustuni kerak.
+        missing = [] if "student_id_number" in cols else ["student_id_number"]
+        if "full_name" not in cols:
+            missing += [f for f in ("first_name", "last_name") if f not in cols]
         if missing:
             out.errors += [RowError(1, f, "missing_column") for f in missing]
             return out
@@ -222,15 +249,21 @@ def build_template(lang: str) -> bytes:
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = t("registry.sheet.data", lang)[:31]
-    ws.append([_header(f, lang) for f in FIELDS])
+    ws.append([_header(f, lang) for f in TEMPLATE_FIELDS])
     for cell in ws[1]:
         cell.font = Font(bold=True)
-    for col, width in zip("ABCDEF", (14, 42, 16, 12, 8, 36), strict=True):
+    for col, width in zip("ABCD", (16, 22, 22, 28), strict=True):
         ws.column_dimensions[col].width = width
+    # ID va sana ustuni MATN formatida: aks holda Excel "03/04/2004" ni (kompyuter tiliga qarab)
+    # kun/oyi almashgan sanaga aylantirib, jimgina boshqa tug'ilgan kun yozardi.
+    ws.column_dimensions["A"].number_format = "@"
+    ws.column_dimensions["D"].number_format = "@"
+    ws.freeze_panes = "A2"
     guide = wb.create_sheet(t("registry.sheet.guide", lang)[:31])
-    for f in FIELDS:
+    for f in TEMPLATE_FIELDS:
         guide.append([_header(f, lang), t(f"registry.hint.{f}", lang)])
     guide.append([])
+    guide.append([t("registry.hint.optional_columns", lang)])
     guide.append([t("registry.hint.full_list", lang)])
     guide.column_dimensions["A"].width = 24
     guide.column_dimensions["B"].width = 90
