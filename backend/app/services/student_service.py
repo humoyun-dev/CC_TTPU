@@ -707,36 +707,81 @@ async def message_students(db: AsyncSession, student_ids: list, text: str, *, ac
     return {"queued": queued, "no_telegram": no_telegram}
 
 
+# Talabalar ro'yxati eksporti — egasi (2026-10-15): Talaba ID, ism, familiya, yo'nalish, kurs, yosh,
+# telefon, hudud (+ jins). Faqat Excel (qaror LN).
 EXPORT_COLUMNS = (
-    "student_id_number", "first_name", "last_name", "birth_date", "gender", "phone_number",
-    "email", "program", "region", "course_year", "current_gpa", "employment_status",
-    "registry_verified", "registered_at",
+    "student_id_number", "first_name", "last_name", "gender", "program",
+    "course_year", "age", "phone_number", "region",
 )
+# ponytail: butun ro'yxat eksporti shu chegarada to'xtaydi (bitta so'rovda xotiraga olinadi);
+# talabalar soni bir necha baravar oshsa — sahifalab yoki oqim bilan yoziladi.
+EXPORT_CAP = 20_000
+
+
+def _export_row(s: Student, lang: str, today) -> dict:
+    from app.services import export_service as ex
+
+    return {
+        "student_id_number": s.student_id_number,
+        "first_name": s.first_name,
+        "last_name": s.last_name,
+        "gender": ex.val_label("gender", s.gender, lang),
+        "program": s.program.label(lang) if s.program else None,
+        "course_year": ex.course_label(s.course_year, lang),
+        "age": ex.age_years(s.birth_date, today),
+        "phone_number": s.phone_number,
+        "region": s.region.label(lang) if s.region else None,
+    }
+
+
+def _export_sorted(students: list[Student], lang: str) -> list[dict]:
+    from app.core.academic import TZ
+
+    today = datetime.now(TZ).date()
+    ordered = sorted(students, key=lambda x: (x.last_name.casefold(), x.first_name.casefold()))
+    return [_export_row(s, lang, today) for s in ordered]
 
 
 async def export_rows(
-    db: AsyncSession, student_ids: list, *, actor: User, fmt: str = "csv"
+    db: AsyncSession, student_ids: list, *, actor: User, lang: str = "uz"
 ) -> list[dict]:
-    """Eksport qatorlari (CSV / Excel). PII — kim va qaysi formatda yuklagani auditda qoladi."""
+    """TANLANGAN talabalar — Excel qatorlari. PII: kim yuklab olgani auditda qoladi."""
     from app.core import audit
 
     students = await _students_with_users(db, student_ids)
-    statuses = await latest_statuses(db, [s.id for s in students])
     audit.record(
         db, action="student.export", actor=actor, target_type="student_batch",
-        target_id=None, meta={"count": len(students), "format": fmt},
+        target_id=None, meta={"count": len(students), "format": "xlsx", "scope": "selected"},
     )
-    return [
-        {
-            "student_id_number": s.student_id_number, "first_name": s.first_name, "last_name": s.last_name,
-            "birth_date": s.birth_date.isoformat() if s.birth_date else None,
-            "gender": s.gender.value if s.gender else None, "phone_number": s.phone_number,
-            "email": s.user.corporate_email, "program": s.program.name_uz if s.program else None,
-            "region": s.region.name_uz if s.region else None, "course_year": s.course_year,
-            "current_gpa": float(s.current_gpa) if s.current_gpa is not None else None,
-            "employment_status": statuses.get(s.id),
-            "registry_verified": "ha" if s.registry_matched_at else "yo'q",
-            "registered_at": s.created_at.date().isoformat(),
-        }
-        for s in sorted(students, key=lambda x: (x.last_name, x.first_name))
-    ]
+    return _export_sorted(students, lang)
+
+
+async def export_all_rows(db: AsyncSession, *, actor: User, lang: str = "uz", filters: dict) -> list[dict]:
+    """Sahifadagi qidiruv va filtrlarga mos BARCHA talabalar (sahifalarsiz) — Excel qatorlari."""
+    from app.core import audit
+
+    students = await staff_search(db, **filters, limit=EXPORT_CAP, offset=0)
+    audit.record(
+        db, action="student.export", actor=actor, target_type="student_batch", target_id=None,
+        meta={
+            "count": len(students), "format": "xlsx", "scope": "all",
+            # filtr QIYMATLARI emas, faqat nomlari: qidiruv matni shaxsiy ma'lumot bo'lishi mumkin.
+            "filters": sorted(k for k, v in filters.items() if v not in (None, False, "")),
+        },
+    )
+    return _export_sorted(students, lang)
+
+
+async def latest_surveys(db: AsyncSession, student_ids: list) -> dict:
+    """Har talabaning OXIRGI so'rovnomasi (holat, ish joyi, lavozim, javoblar) — bitta so'rov."""
+    from app.models.placement import EmploymentSurvey
+
+    if not student_ids:
+        return {}
+    rows = await db.execute(
+        select(EmploymentSurvey)
+        .where(EmploymentSurvey.student_id.in_(student_ids))
+        .distinct(EmploymentSurvey.student_id)
+        .order_by(EmploymentSurvey.student_id, EmploymentSurvey.created_at.desc())
+    )
+    return {sv.student_id: sv for sv in rows.scalars()}

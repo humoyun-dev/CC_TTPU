@@ -780,6 +780,128 @@ async def staff_queue(
     return list((await db.execute(q)).scalars())
 
 
+# Arizalar eksporti (qaror LN): bir ariza = bir qator; talaba + ariza + ro'yxatdan o'tish anketasi.
+EXPORT_COLUMNS = (
+    # talaba
+    "student_id_number", "first_name", "last_name", "birth_date", "age", "gender", "phone_number",
+    "email", "program", "course_year", "region", "current_gpa", "language_level",
+    "registry_verified", "has_telegram",
+    # ariza
+    "req_type", "req_status", "interests", "work_mode", "preferred_region", "available_from",
+    "note", "staff_reply", "internal_notes", "assignee", "submitted_at", "due_at", "closed_at",
+    "closure_reason",
+    # anketa (oxirgi so'rovnoma)
+    "survey_status", "company_name", "position", "wants_help", "share_with_employers",
+    "other_note", "suggestion",
+)
+EXPORT_CAP = 20_000   # ponytail: bitta so'rovda xotiraga; oshsa sahifalab yoziladi
+
+
+async def export_rows(
+    db: AsyncSession,
+    *,
+    status: RequestStatus | None = None,
+    assigned_to: uuid.UUID | None = None,
+    req_type: RequestType | None = None,
+    search: str | None = None,
+    actor: User,
+    lang: str = "uz",
+) -> list[dict]:
+    """Navbat bilan BIR XIL filtr (`staff_queue`), lekin sahifalarsiz; har qatorda talabaning
+    barcha ma'lumoti, arizaning barcha maydoni va oxirgi anketa javoblari."""
+    from app.core.academic import TZ
+    from app.services import export_service as ex
+    from app.services import student_service
+
+    reqs = await staff_queue(
+        db, status=status, assigned_to=assigned_to, req_type=req_type, search=search,
+        limit=EXPORT_CAP, offset=0,
+    )
+    student_ids = list({r.student_id for r in reqs})
+    students = {}
+    if student_ids:
+        students = {
+            s.id: s
+            for s in (
+                await db.execute(
+                    select(Student)
+                    .options(
+                        selectinload(Student.user), selectinload(Student.program),
+                        selectinload(Student.region),
+                    )
+                    .where(Student.id.in_(student_ids))
+                )
+            ).scalars()
+        }
+    surveys = await student_service.latest_surveys(db, student_ids)
+    staff_ids = {r.assigned_to for r in reqs if r.assigned_to}
+    names = dict((await db.execute(
+        select(User.id, func.coalesce(User.full_name, User.username, User.corporate_email))
+        .where(User.id.in_(staff_ids))
+    )).all()) if staff_ids else {}
+    region_ids = {r.preferred_region_id for r in reqs if r.preferred_region_id}
+    regions = {c.id: c for c in (await db.execute(
+        select(CatalogItem).where(CatalogItem.id.in_(region_ids))
+    )).scalars()} if region_ids else {}
+
+    today = datetime.now(TZ).date()
+    out: list[dict] = []
+    for r in reqs:
+        s = students.get(r.student_id)
+        sv = surveys.get(r.student_id)
+        a = sv.answers if sv is not None else {}
+        out.append({
+            "student_id_number": s.student_id_number if s else None,
+            "first_name": s.first_name if s else None,
+            "last_name": s.last_name if s else None,
+            "birth_date": s.birth_date if s else None,
+            "age": ex.age_years(s.birth_date, today) if s else None,
+            "gender": ex.val_label("gender", s.gender, lang) if s else None,
+            "phone_number": s.phone_number if s else None,
+            "email": s.user.corporate_email if s and s.user else None,
+            "program": s.program.label(lang) if s and s.program else None,
+            "course_year": ex.course_label(s.course_year, lang) if s else None,
+            "region": s.region.label(lang) if s and s.region else None,
+            "current_gpa": float(s.current_gpa) if s and s.current_gpa is not None else None,
+            "language_level": s.language_level.value if s and s.language_level else None,
+            "registry_verified": ex.yes_no(bool(s.registry_matched_at), lang) if s else None,
+            "has_telegram": ex.yes_no(bool(s.user and s.user.telegram_id), lang) if s else None,
+            "req_type": ex.val_label("rtype", r.type, lang),
+            "req_status": ex.val_label("rstatus", r.status, lang),
+            "interests": r.interests,
+            "work_mode": ex.val_label("wmode", r.work_mode, lang),
+            "preferred_region": regions[r.preferred_region_id].label(lang)
+            if r.preferred_region_id in regions else None,
+            "available_from": r.available_from,
+            "note": r.note,
+            "staff_reply": r.staff_reply,
+            "internal_notes": r.internal_notes,
+            "assignee": names.get(r.assigned_to),
+            "submitted_at": ex.local_dt(r.submitted_at),
+            "due_at": ex.local_dt(r.due_at),
+            "closed_at": ex.local_dt(r.closed_at),
+            "closure_reason": r.closure_reason,
+            "survey_status": ex.val_label("estatus", sv.status, lang) if sv else None,
+            "company_name": sv.company_name if sv else None,
+            "position": sv.position if sv else None,
+            "wants_help": ex.yes_no(a.get("wants_help"), lang)
+            if isinstance(a.get("wants_help"), bool) else None,
+            "share_with_employers": ex.yes_no(a.get("share_with_employers"), lang)
+            if isinstance(a.get("share_with_employers"), bool) else None,
+            "other_note": a.get("other_note"),
+            "suggestion": a.get("suggestion"),
+        })
+    audit.record(
+        db, action="request.export", actor=actor, target_type="request_batch", target_id=None,
+        meta={
+            "count": len(out), "format": "xlsx",
+            "filters": [k for k, v in (("status", status), ("assigned_to", assigned_to),
+                                       ("type", req_type), ("q", search)) if v],
+        },
+    )
+    return out
+
+
 async def get_or_404(db: AsyncSession, request_id: uuid.UUID) -> EmploymentRequest:
     request = (
         await db.execute(

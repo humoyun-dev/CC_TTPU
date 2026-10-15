@@ -144,8 +144,19 @@ export function Students() {
       setSelected(new Set());
       reload();
     });
-  const exportList = (list: StudentRow[], fmt: "csv" | "xlsx") =>
-    run(() => api.exportStudents(list.map((x) => x.student_id), fmt));
+  // Tanlanganlar — faqat Excel; butun ro'yxat — sahifadagi qidiruv va filtrlar bo'yicha (qaror LN).
+  const exportList = (list: StudentRow[]) => run(() => api.exportStudents(list.map((x) => x.student_id)));
+  const exportAll = () =>
+    run(() =>
+      api.exportStudentsList({
+        q: search || undefined,
+        program_id: programId || undefined,
+        region_id: regionId || undefined,
+        registry_verified: verified || undefined,
+        employment_status: employment || undefined,
+        course_year: course || undefined,
+      }),
+    );
 
   const from = rows.length ? page * pageSize + 1 : 0;
   const to = page * pageSize + rows.length;
@@ -187,13 +198,9 @@ export function Students() {
                   {t("students.message")}
                 </Button>
               )}
-              <Button size="sm" variant="ghost" className={ACTION} disabled={busy} onClick={() => exportList(picked, "xlsx")}>
+              <Button size="sm" variant="ghost" className={ACTION} disabled={busy} onClick={() => exportList(picked)}>
                 <Download />
                 {t("students.exportXlsx")}
-              </Button>
-              <Button size="sm" variant="ghost" className={ACTION} disabled={busy} onClick={() => exportList(picked, "csv")}>
-                <Download />
-                {t("students.exportCsv")}
               </Button>
             </>
           ) : (
@@ -274,9 +281,20 @@ export function Students() {
                 </Button>
               )}
               <Button
+                size="sm"
+                variant="outline"
+                className="ml-auto h-8"
+                disabled={busy}
+                title={t("students.exportAllHint")}
+                onClick={exportAll}
+              >
+                <Download />
+                {t("students.exportAll")}
+              </Button>
+              <Button
                 size="icon"
                 variant="ghost"
-                className="ml-auto size-8 text-muted-foreground"
+                className="size-8 text-muted-foreground"
                 aria-label={t("common.refresh")}
                 title={t("common.refresh")}
                 onClick={reload}
@@ -397,13 +415,9 @@ export function Students() {
                               {t("students.message")}
                             </DropdownMenuItem>
                           )}
-                          <DropdownMenuItem onSelect={() => exportList([s], "xlsx")}>
+                          <DropdownMenuItem onSelect={() => exportList([s])}>
                             <Download />
                             {t("students.exportXlsx")}
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => exportList([s], "csv")}>
-                            <Download />
-                            {t("students.exportCsv")}
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>

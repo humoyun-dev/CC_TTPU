@@ -548,10 +548,13 @@ async def test_admin_student_bulk_actions() -> None:
             assert (await c.post("/admin/students/message", headers=hh,
                                  json={"student_ids": ids, "text": "x"})).status_code == 403
 
-            csv_r = await c.post("/admin/students/export.csv", headers=oh, json={"student_ids": [str(st.id)]})
-            assert csv_r.status_code == 200 and csv_r.content.startswith(b"\xef\xbb\xbf")
-            body = csv_r.content.decode("utf-8-sig")
-            assert "student_id_number" in body and sid in body and "+998901234567" in body
+            xl = await c.post("/admin/students/export.xlsx", headers=oh, json={"student_ids": [str(st.id)]})
+            assert xl.status_code == 200
+            import io
+
+            from openpyxl import load_workbook
+            cells = [v for row in load_workbook(io.BytesIO(xl.content)).active.iter_rows(values_only=True) for v in row]
+            assert sid in cells and "+998901234567" in cells
 
             v = (await c.post("/admin/students/bulk-verify", headers=oh, json={"student_ids": [str(st.id)]})).json()
             assert v == {"verified": 1, "already": 0}

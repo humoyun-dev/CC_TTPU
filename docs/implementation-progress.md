@@ -83,6 +83,17 @@ so'rovining 2-qismi.
 
 ---
 
+## Talabalar va arizalar eksporti — qaror LN (2026-10-15)
+
+Migratsiya yo'q. LM ni aniqlashtiradi: talabalar ro'yxati faqat Excel (CSV olib tashlandi).
+
+| Qism | Qilingani |
+|---|---|
+| Talabalar | 9 ustun (ID, ism, familiya, jins, yo'nalish, kurs, yosh, telefon, hudud); butun ro'yxat (filtr bo'yicha, sahifalarsiz) va tanlanganlar |
+| Arizalar | `GET /admin/requests/export.xlsx` — bir ariza = bir qator: talaba + ariza + oxirgi anketa (36 ustun); filtr navbat bilan bir xil |
+| Til | ustun nomi va qiymatlar (jins, kurs, tur, holat, ish shakli) so'rov tilida (`export.col.*`, `export.val.*`) |
+| Testlar | `test_m64`: aynan 9 ustun va tartib, yosh, til; butun ro'yxat filtrga ergashadi; CSV yo'q; arizada talaba+ariza+anketa bir qatorda, qoralama chiqmaydi, ichki izoh bor, filtr, audit, ruxsat |
+
 ## Excel va PDF eksport — qaror LM (2026-10-15)
 
 Migratsiya yo'q. Egasining uch qismli so'rovining 3-qismi ("Excel va boshqa formatlarda eksport").
