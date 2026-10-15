@@ -144,7 +144,8 @@ export function Students() {
       setSelected(new Set());
       reload();
     });
-  const exportCsv = (list: StudentRow[]) => run(() => api.exportStudentsCsv(list.map((x) => x.student_id)));
+  const exportList = (list: StudentRow[], fmt: "csv" | "xlsx") =>
+    run(() => api.exportStudents(list.map((x) => x.student_id), fmt));
 
   const from = rows.length ? page * pageSize + 1 : 0;
   const to = page * pageSize + rows.length;
@@ -186,7 +187,11 @@ export function Students() {
                   {t("students.message")}
                 </Button>
               )}
-              <Button size="sm" variant="ghost" className={ACTION} disabled={busy} onClick={() => exportCsv(picked)}>
+              <Button size="sm" variant="ghost" className={ACTION} disabled={busy} onClick={() => exportList(picked, "xlsx")}>
+                <Download />
+                {t("students.exportXlsx")}
+              </Button>
+              <Button size="sm" variant="ghost" className={ACTION} disabled={busy} onClick={() => exportList(picked, "csv")}>
                 <Download />
                 {t("students.exportCsv")}
               </Button>
@@ -392,7 +397,11 @@ export function Students() {
                               {t("students.message")}
                             </DropdownMenuItem>
                           )}
-                          <DropdownMenuItem onSelect={() => exportCsv([s])}>
+                          <DropdownMenuItem onSelect={() => exportList([s], "xlsx")}>
+                            <Download />
+                            {t("students.exportXlsx")}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onSelect={() => exportList([s], "csv")}>
                             <Download />
                             {t("students.exportCsv")}
                           </DropdownMenuItem>

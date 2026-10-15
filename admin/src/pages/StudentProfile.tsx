@@ -193,7 +193,11 @@ export function StudentProfile() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-48">
-                <DropdownMenuItem onSelect={() => run(() => api.exportStudentsCsv([p.id]))}>
+                <DropdownMenuItem onSelect={() => run(() => api.exportStudents([p.id], "xlsx"))}>
+                  <Download />
+                  {t("students.exportXlsx")}
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => run(() => api.exportStudents([p.id], "csv"))}>
                   <Download />
                   {t("students.exportCsv")}
                 </DropdownMenuItem>
