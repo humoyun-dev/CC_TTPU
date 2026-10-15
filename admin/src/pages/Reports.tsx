@@ -4,6 +4,7 @@ import {
   api,
   REPORTS,
   REPORTS_WITH_CSV,
+  type ExportFormat,
   type ReportPayload,
   errorText,
 } from "@/lib/api";
@@ -52,13 +53,13 @@ export function Reports() {
     [name, from, to, groupBy],
   );
 
-  const download = async () => {
+  const download = async (fmt: ExportFormat) => {
     setErr("");
     try {
-      await api.downloadReportCsv(name, params);
+      await api.downloadReport(name, fmt, params);
       // Yuklab olish BRAUZER ishi: sahifada hech narsa o'zgarmaydi, ya'ni
       // tasdiqsiz xodim "bosildimi?" deb ikkinchi marta bosardi.
-      toast.success(t("reports.csvDone"));
+      toast.success(t(`reports.${fmt}Done`));
     } catch (e) {
       const m = errorText(e);
       setErr(m);
@@ -120,10 +121,14 @@ export function Reports() {
             </div>
           )}
           {(REPORTS_WITH_CSV as readonly string[]).includes(name) && (
-            <Button variant="outline" className="ml-auto" onClick={download}>
-              <Download />
-              CSV
-            </Button>
+            <div className="ml-auto flex flex-wrap gap-2">
+              {(["xlsx", "pdf", "csv"] as const).map((fmt) => (
+                <Button key={fmt} variant="outline" onClick={() => download(fmt)}>
+                  <Download />
+                  {fmt === "xlsx" ? "Excel" : fmt.toUpperCase()}
+                </Button>
+              ))}
+            </div>
           )}
         </CardContent>
       </Card>

@@ -397,19 +397,19 @@ export const api = {
     return req<ReportPayload>(`/admin/reports/${name}${qs ? `?${qs}` : ""}`);
   },
   /**
-   * CSV'ni yuklab oladi. `<a href>` ISHLATILMAYDI: token `Authorization`
-   * sarlavhasida, ya'ni oddiy havola 403 olardi. Dosye PDF bilan bir xil
+   * Hisobotni CSV / Excel / PDF qilib yuklab oladi. `<a href>` ISHLATILMAYDI: token
+   * `Authorization` sarlavhasida, ya'ni oddiy havola 403 olardi. Dosye PDF bilan bir xil
    * naqsh (`downloadDossier`).
    */
-  downloadReportCsv: async (name: string, q: Record<string, string> = {}) => {
+  downloadReport: async (name: string, fmt: ExportFormat, q: Record<string, string> = {}) => {
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries(q)) if (v) p.set(k, v);
     const qs = p.toString();
-    // CSV ustun nomlari va yorliqlar UI tilida — brauzer tilida emas.
+    // Ustun nomlari va yorliqlar UI tilida — brauzer tilida emas.
     const headers = new Headers({ "Accept-Language": storage.get("ttpu_lang") ?? "uz" });
     const tk = token.get();
     if (tk) headers.set("Authorization", `Bearer ${tk}`);
-    const res = await fetch(`${BASE}/admin/reports/${name}.csv${qs ? `?${qs}` : ""}`, {
+    const res = await fetch(`${BASE}/admin/reports/${name}.${fmt}${qs ? `?${qs}` : ""}`, {
       headers,
     });
     if (!res.ok) {
@@ -420,7 +420,7 @@ export const api = {
     const url = URL.createObjectURL(await res.blob());
     const a = document.createElement("a");
     a.href = url;
-    a.download = `ttpu_${name}.csv`;
+    a.download = `ttpu_${name}.${fmt}`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   },
@@ -499,12 +499,15 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ student_ids: ids, text }),
     }),
-  /** CSV — `downloadReportCsv` bilan bir xil naqsh (token sarlavhada, oddiy havola 403 olardi). */
-  exportStudentsCsv: async (ids: string[]) => {
-    const headers = new Headers({ "Content-Type": "application/json" });
+  /** CSV / Excel — `downloadReport` bilan bir xil naqsh (token sarlavhada, oddiy havola 403 olardi). */
+  exportStudents: async (ids: string[], fmt: "csv" | "xlsx" = "csv") => {
+    const headers = new Headers({
+      "Content-Type": "application/json",
+      "Accept-Language": storage.get("ttpu_lang") ?? "uz",
+    });
     const tk = token.get();
     if (tk) headers.set("Authorization", `Bearer ${tk}`);
-    const res = await fetch(`${BASE}/admin/students/export.csv`, {
+    const res = await fetch(`${BASE}/admin/students/export.${fmt}`, {
       method: "POST",
       headers,
       body: JSON.stringify({ student_ids: ids }),
@@ -517,7 +520,7 @@ export const api = {
     const url = URL.createObjectURL(await res.blob());
     const a = document.createElement("a");
     a.href = url;
-    a.download = "ttpu_talabalar.csv";
+    a.download = `ttpu_talabalar.${fmt}`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   },
@@ -928,7 +931,8 @@ export const REPORTS = [
   "requests",
   "unique-counts",
 ] as const;
-/** CSV eksporti mavjud hisobotlar (backend `_CSV_SPECS`). */
+export type ExportFormat = "csv" | "xlsx" | "pdf";
+/** Eksporti mavjud hisobotlar (backend `_CSV_SPECS`; Excel va PDF ham shu ro'yxat bo'yicha). */
 export const REPORTS_WITH_CSV = [
   "summary",
   "funnel",

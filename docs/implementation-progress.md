@@ -83,6 +83,19 @@ so'rovining 2-qismi.
 
 ---
 
+## Excel va PDF eksport — qaror LM (2026-10-15)
+
+Migratsiya yo'q. Egasining uch qismli so'rovining 3-qismi ("Excel va boshqa formatlarda eksport").
+
+| Qism | Qilingani |
+|---|---|
+| Hisobotlar | `GET /admin/reports/{name}.xlsx` va `.pdf` (summary, companies, students, staff, funnel, shortlisting); CSV va dashboard bilan bir xil ruxsat va sonlar |
+| Talabalar | `POST /admin/students/export.xlsx` (tanlanganlar; jadval, profil menyusi); ruxsat va audit CSV bilan bir xil |
+| Xlsx | qalin sarlavha, muzlatilgan qator, filtr, ustun kengligi, son — son; formula-matn katagi MATN turida |
+| PDF | `app/services/export_service.py`, reportlab + DejaVu (kirill va o'zbek harflari), gorizontal sahifa, jadval sarlavhasi har sahifada |
+| Til | ustun nomlari va izoh so'rov tilida; admin `Accept-Language` yuboradi |
+| Testlar | `test_m63`: xlsx — izoh/sarlavha/son, formula himoyasi; pdf — kirill, ko'p sahifa sarlavhasi; endpoint — CSV bilan bir xil sonlar, til, ruxsat, 404, audit `format` |
+
 ## Xodim talabani tahrirlaydi — qaror LG (2026-10-08)
 
 Spec: `docs/superpowers/specs/2026-10-08-talaba-tahrirlash-design.md` · reja:

@@ -714,15 +714,17 @@ EXPORT_COLUMNS = (
 )
 
 
-async def export_rows(db: AsyncSession, student_ids: list, *, actor: User) -> list[dict]:
-    """CSV eksport qatorlari. PII — kim yuklab olgani auditda qoladi."""
+async def export_rows(
+    db: AsyncSession, student_ids: list, *, actor: User, fmt: str = "csv"
+) -> list[dict]:
+    """Eksport qatorlari (CSV / Excel). PII — kim va qaysi formatda yuklagani auditda qoladi."""
     from app.core import audit
 
     students = await _students_with_users(db, student_ids)
     statuses = await latest_statuses(db, [s.id for s in students])
     audit.record(
         db, action="student.export", actor=actor, target_type="student_batch",
-        target_id=None, meta={"count": len(students)},
+        target_id=None, meta={"count": len(students), "format": fmt},
     )
     return [
         {

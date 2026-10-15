@@ -18,7 +18,7 @@ import uuid
 from datetime import date, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,8 +27,9 @@ from app.core.audit import ClientIP
 from app.core.database import get_db
 from app.core.permissions import Perm, require_perm
 from app.models.user import User
-from app.core.i18n import request_language_or
-from app.services import coverage_service, pilot_service, report_service
+from app.core.academic import TZ
+from app.core.i18n import request_language_or, t
+from app.services import coverage_service, export_service, pilot_service, report_service
 
 router = APIRouter()
 
@@ -239,6 +240,8 @@ _CSV_SPECS: dict[str, tuple[str, tuple[str, ...]]] = {
 }
 
 
+XLSX_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
 # Excel `=`, `+`, `-`, `@` (va tab/CR) bilan boshlangan katakni FORMULA deb
 # bajaradi: talaba o'zi kiritgan ism `=HYPERLINK(...)` bo'lsa, xodim faylni
 # ochganda havola/buyruq ishlaydi. Oldiga `'` qo'yilsa — oddiy matn.
@@ -264,9 +267,8 @@ def _csv_bytes(
 ) -> bytes:
     """CSV. BOM QO'SHILADI — busiz Excel kirill/o'zbek harflarini buzadi.
 
-    ponytail: `.xlsx` uchun yangi bog'liqlik (openpyxl) qo'shilmadi. CSV
-    Excelda ochiladi va bitta jadval uchun yetarli. Ko'p varaqli formatli
-    kitob kerak bo'lsa openpyxl qo'shiladi — o'sha paytda.
+    Excel (.xlsx) va PDF alohida — `export_service` (qaror LM); CSV mavjud
+    fayllarni o'qiydiganlar uchun o'zgarishsiz qoldi.
     """
     buf = io.StringIO()
     w = csv.writer(buf, lineterminator="\r\n")
@@ -283,6 +285,54 @@ def _csv_bytes(
     for r in rows:
         w.writerow([_cell(r.get(c)) for c in columns])
     return b"\xef\xbb\xbf" + buf.getvalue().encode("utf-8")
+
+
+async def _load_report(db, name: str, date_from, date_to, group_by: str) -> dict:
+    """Eksport uchun hisobot — dashboard bilan BIR XIL funksiyalar (alohida SQL yo'q)."""
+    if name == "students":
+        return await report_service.students_report(
+            db, group_by=group_by if group_by in GROUP_BY else "program"
+        )
+    if name == "companies":
+        return await report_service.companies_report(db, date_from=date_from, date_to=date_to)
+    if name == "staff":
+        return await report_service.staff_report(db, date_from=date_from, date_to=date_to)
+    if name == "shortlisting":
+        return await report_service.shortlisting_report(db, date_from=date_from, date_to=date_to)
+    if name == "summary":
+        return await report_service.summary_report(db, date_from=date_from, date_to=date_to)
+    return await report_service.funnel_report(db, date_from=date_from, date_to=date_to)
+
+
+# CSV izoh kalitlari — o'zgarmagan (mavjud fayllarni o'qiydiganlar uchun); xlsx/pdf `export.meta.*`.
+_CSV_META_LABELS = {
+    "report": "hisobot", "range": "oraliq", "date_field": "sana maydoni",
+    "denominator": "denominator", "caveat": "diqqat", "stage_source": "bosqich manbai",
+}
+
+
+def _meta_text(v: object) -> str:
+    # `str()` EMAS: lug'at Python ko'rinishida (`{'requests': ...}`), bo'sh
+    # qiymat esa `None` bo'lib CSV'ga tushardi (E2E sinovi, 2026-09-30).
+    if v is None:
+        return "—"
+    if isinstance(v, dict):
+        return " · ".join(f"{k} → {_meta_text(x)}" for k, x in v.items())
+    return str(v)
+
+
+def _report_meta(name: str, data: dict, date_from, date_to) -> list[tuple[str, str]]:
+    meta = [
+        ("report", name),
+        ("range", f"{date_from or '—'} .. {date_to or '—'}"),
+        ("date_field", _meta_text(data.get("date_field"))),
+        ("denominator", _meta_text(data.get("denominator"))),
+    ]
+    if data.get("caveat"):
+        meta.append(("caveat", _meta_text(data["caveat"])))
+    if data.get("stage_source"):
+        meta.append(("stage_source", _meta_text(data["stage_source"])))
+    return meta
 
 
 @router.get(
@@ -305,51 +355,17 @@ async def export_csv(
     mezoni: "eksport dashboard bilan mos").
     """
     if name not in _CSV_SPECS:
-        from fastapi import HTTPException
-
         raise HTTPException(
             status_code=404,
             detail=f"Bunday hisobot yo'q. Mavjud: {', '.join(sorted(_CSV_SPECS))}",
         )
     key, columns = _CSV_SPECS[name]
-    if name == "students":
-        data = await report_service.students_report(
-            db, group_by=group_by if group_by in GROUP_BY else "program"
-        )
-    elif name == "companies":
-        data = await report_service.companies_report(db, date_from=date_from, date_to=date_to)
-    elif name == "staff":
-        data = await report_service.staff_report(db, date_from=date_from, date_to=date_to)
-    elif name == "shortlisting":
-        data = await report_service.shortlisting_report(db, date_from=date_from, date_to=date_to)
-    elif name == "summary":
-        data = await report_service.summary_report(db, date_from=date_from, date_to=date_to)
-    else:
-        data = await report_service.funnel_report(db, date_from=date_from, date_to=date_to)
-
-    def _meta(v: object) -> str:
-        # `str()` EMAS: lug'at Python ko'rinishida (`{'requests': ...}`), bo'sh
-        # qiymat esa `None` bo'lib CSV'ga tushardi (E2E sinovi, 2026-09-30).
-        if v is None:
-            return "—"
-        if isinstance(v, dict):
-            return " · ".join(f"{k} → {_meta(x)}" for k, x in v.items())
-        return str(v)
-
-    meta = [
-        ("hisobot", name),
-        ("oraliq", f"{date_from or '—'} .. {date_to or '—'}"),
-        ("sana maydoni", _meta(data.get("date_field"))),
-        ("denominator", _meta(data.get("denominator"))),
-    ]
-    if data.get("caveat"):
-        meta.append(("diqqat", _meta(data["caveat"])))
-    if data.get("stage_source"):
-        meta.append(("bosqich manbai", _meta(data["stage_source"])))
+    data = await _load_report(db, name, date_from, date_to, group_by)
+    meta = [(_CSV_META_LABELS[k], v) for k, v in _report_meta(name, data, date_from, date_to)]
 
     audit.record(
         db, action="report.export", actor=officer, target_type="report",
-        meta={"name": name, "from": str(date_from), "to": str(date_to)}, ip=ip,
+        meta={"name": name, "from": str(date_from), "to": str(date_to), "format": "csv"}, ip=ip,
     )
     await db.flush()
     await db.commit()
@@ -361,4 +377,52 @@ async def export_csv(
             "Content-Disposition": f'attachment; filename="ttpu_{name}.csv"',
             "Cache-Control": "no-store",
         },
+    )
+
+
+@router.get(
+    "/{name}.{fmt}",
+    responses={200: {"description": "Excel (.xlsx) yoki PDF"}},
+)
+async def export_report(
+    name: str,
+    fmt: str,
+    officer: ReportReader,
+    db: DB,
+    ip: ClientIP,
+    date_from: DateFrom = None,
+    date_to: DateTo = None,
+    group_by: Annotated[str, Query()] = "program",
+) -> Response:
+    """Hisobotni Excel yoki PDF qilib beradi (qaror LM). CSV bilan BIR XIL ruxsat, BIR XIL sonlar;
+    ustun nomlari va izoh so'rov tilida."""
+    if fmt not in ("xlsx", "pdf") or name not in _CSV_SPECS:
+        raise HTTPException(status_code=404, detail="Bunday hisobot yoki format yo'q.")
+    lang = request_language_or(officer.language).value
+    key, columns = _CSV_SPECS[name]
+    data = await _load_report(db, name, date_from, date_to, group_by)
+    # "report" qatori CSV uchun (fayl nomi yo'q); xlsx/pdf'da sarlavhaning o'zi hisobot nomi.
+    meta = [
+        (export_service.meta_label(k, lang), v)
+        for k, v in _report_meta(name, data, date_from, date_to) if k != "report"
+    ]
+    meta.append((export_service.meta_label("generated", lang), datetime.now(TZ).strftime("%Y-%m-%d %H:%M")))
+    title = t(f"export.title.{name}", lang)
+    build = export_service.xlsx_bytes if fmt == "xlsx" else export_service.pdf_bytes
+    content = build(
+        title=title, meta=meta, columns=columns,
+        headers=export_service.column_labels(columns, lang), rows=data.get(key) or [],
+    )
+
+    audit.record(
+        db, action="report.export", actor=officer, target_type="report",
+        meta={"name": name, "from": str(date_from), "to": str(date_to), "format": fmt}, ip=ip,
+    )
+    await db.flush()
+    await db.commit()
+
+    media = XLSX_MEDIA if fmt == "xlsx" else "application/pdf"
+    return Response(
+        content=content, media_type=media,
+        headers={"Content-Disposition": f'attachment; filename="ttpu_{name}.{fmt}"', "Cache-Control": "no-store"},
     )

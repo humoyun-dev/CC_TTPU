@@ -585,6 +585,33 @@ async def export_students(payload: StudentIdsIn, officer: CandidateReader, db: D
     )
 
 
+@router.post(
+    "/students/export.xlsx",
+    responses={200: {"description": "Excel (.xlsx)"}},
+)
+async def export_students_xlsx(payload: StudentIdsIn, officer: CandidateReader, db: DB) -> Response:
+    """Tanlangan talabalar — Excel (qaror LM). Ruxsat va audit CSV bilan bir xil; sarlavhalar so'rov tilida."""
+    from app.api.v1.endpoints.reports import XLSX_MEDIA
+    from app.core.i18n import request_language_or, t
+    from app.services import export_service
+
+    lang = request_language_or(officer.language).value
+    rows = await student_service.export_rows(db, payload.student_ids, actor=officer, fmt="xlsx")
+    columns = student_service.EXPORT_COLUMNS
+    body = export_service.xlsx_bytes(
+        title=t("export.title.students_list", lang),
+        meta=[
+            (export_service.meta_label("generated", lang), datetime.now(UTC).date().isoformat()),
+            (export_service.column_labels(("count",), lang)[0], str(len(rows))),
+        ],
+        columns=columns, headers=export_service.column_labels(columns, lang), rows=rows,
+    )
+    return Response(
+        content=body, media_type=XLSX_MEDIA,
+        headers={"Content-Disposition": 'attachment; filename="ttpu_talabalar.xlsx"', "Cache-Control": "no-store"},
+    )
+
+
 @router.get("/registrations", response_model=list[OpenRegistrationRow])
 async def open_registrations(officer: ProfileVerifier, db: DB, pg: Paginate) -> list[OpenRegistrationRow]:
     """Chala qolgan anketalar — oxirgi harakat bo'yicha (0022)."""
