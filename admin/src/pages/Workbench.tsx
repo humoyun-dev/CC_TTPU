@@ -530,12 +530,23 @@ function ProgrammeChart({ q }: { q: Q<ReportPayload> }) {
     employed_self_reported: { label: t("dash.selfReported"), color: "var(--brand-400)" },
     seeking: { label: t("dash.seeking"), color: "var(--brand-300)" },
   };
-  const rows = (data?.rows ?? []).map((r) => ({
-    label: String(r.label ?? "—"),
-    employed_confirmed: num(r.employed_confirmed),
-    employed_self_reported: num(r.employed_self_reported),
-    seeking: num(r.seeking),
-  }));
+  const rows = (data?.rows ?? [])
+    .map((r) => ({
+      label: String(r.label ?? "—"),
+      employed_confirmed: num(r.employed_confirmed),
+      employed_self_reported: num(r.employed_self_reported),
+      seeking: num(r.seeking),
+    }))
+    // Eng ko'p talabali yo'nalish tepada: uzun ro'yxatda kattasini darhol ko'rish kerak.
+    .sort(
+      (a, b) =>
+        b.employed_confirmed + b.employed_self_reported + b.seeking -
+          (a.employed_confirmed + a.employed_self_reported + a.seeking) ||
+        a.label.localeCompare(b.label),
+    );
+  // Har yo'nalish uchun o'z qatori: yo'nalishlar ko'paysa grafik PASTGA o'sadi, ekranga
+  // sig'dirib siqilmaydi (X o'qida 25+ nom bir-birining ustiga chiqib ketgan edi, 2026-10-15).
+  const height = Math.max(240, rows.length * 34 + 72);
   const empty =
     !rows.length ||
     rows.every(
@@ -560,20 +571,35 @@ function ProgrammeChart({ q }: { q: Q<ReportPayload> }) {
         ) : empty ? (
           <Empty title={t("dash.noData")} className="border-0 py-10" />
         ) : (
-          <ChartContainer config={config} className="aspect-auto h-60 w-full animate-page-in">
-            {/* Chap chekka 0: manfiy chekka ikki xonali sonni kesib, "12" ni "2"
-                qilib ko'rsatardi. */}
-            <BarChart data={rows} margin={{ left: 0, right: 8, top: 4 }}>
-              <CartesianGrid vertical={false} strokeDasharray="3 3" />
+          <ChartContainer
+            config={config}
+            className="aspect-auto w-full animate-page-in"
+            style={{ height }}
+          >
+            {/* Gorizontal ustunlar: nomlar chapda, to'liq kenglikda (uzun yo'nalish
+                nomlari X o'qida sig'masdi). */}
+            <BarChart
+              data={rows}
+              layout="vertical"
+              margin={{ left: 0, right: 16, top: 4, bottom: 4 }}
+            >
+              <CartesianGrid horizontal={false} strokeDasharray="3 3" />
               <XAxis
+                type="number"
+                domain={[0, "dataMax"]}
+                tickLine={false}
+                axisLine={false}
+                allowDecimals={false}
+              />
+              <YAxis
                 dataKey="label"
+                type="category"
+                width={216}
                 tickLine={false}
                 axisLine={false}
                 interval={0}
-                height={48}
-                tick={<WrapTick />}
+                tick={<WrapTick max={32} />}
               />
-              <YAxis tickLine={false} axisLine={false} allowDecimals={false} width={28} />
               <ChartTooltip content={<ChartTooltipContent labelKey="label" />} />
               {/* Ustun ichida TAXLANGAN: bir yo'nalishning butun tarkibi
                   bitta ustunda ko'rinadi, yonma-yon uchta ustun esa
@@ -594,7 +620,7 @@ function ProgrammeChart({ q }: { q: Q<ReportPayload> }) {
                 dataKey="seeking"
                 stackId="a"
                 fill="var(--color-seeking)"
-                radius={[4, 4, 0, 0]}
+                radius={[0, 4, 4, 0]}
                 isAnimationActive={false}
               />
               <ChartLegend content={<ChartLegendContent />} />
