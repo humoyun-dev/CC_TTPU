@@ -16,7 +16,7 @@ Egasi javoblari:
 |---|---|
 | Yangilash usuli | faqat **to'liq almashtirish**: fayl = butun ro'yxat, faylda yo'q qatorlar nofaol bo'ladi |
 | Fayl formati | faqat **shablon** (tizimdan yuklab olinadi); dekanatning xom fayli UI'da qabul qilinmaydi |
-| Kim yuklaydi | koordinator va bo'lim rahbari; texnik admin — yo'q |
+| Kim yuklaydi | koordinator va bo'lim rahbari (2026-10-15 dan barcha xodimlar, texnik admin ham — qaror LJ) |
 | Talabalarga xabar | faqat **yangi tasdiqlanganlarga** ("tasdiqlandingiz"); tasdiqlanmaganlarga ommaviy xabar yo'q |
 | Yondashuv | A — ikki bosqich (ko'rib chiqish → tasdiqlash), server oraliq holat saqlamaydi |
 

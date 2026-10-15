@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { FileSpreadsheet } from "lucide-react";
 import { PageHeader } from "@/components/AppShell";
 import { ApiError, errorText } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { registryApi, type RegistryPreview, type RegistryResult } from "@/lib/apiRegistry";
 import { useApi } from "@/lib/useApi";
 import { fmtDateTime } from "@/lib/utils";
@@ -22,6 +23,8 @@ import { toast } from "@/components/ui/sonner";
  */
 export function Registry() {
   const { t } = useTranslation();
+  // Texnik admin talabani ocha olmaydi (qaror LG) — unga havola o'lik bo'lib qolmasin.
+  const perms = useAuth().me?.permissions ?? [];
   const status = useApi(() => registryApi.status(), []);
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -94,7 +97,11 @@ export function Registry() {
                 <Stat label={t("registry.active")} value={s.active} />
                 <Stat label={t("registry.withBirth")} value={s.with_birth_date} />
                 <Stat label={t("registry.duplicates")} value={s.duplicate_ids} />
-                <Stat label={t("registry.unverified")} value={s.unverified_students} to="/registrations" />
+                <Stat
+                  label={t("registry.unverified")}
+                  value={s.unverified_students}
+                  to={perms.includes("PROFILE_VERIFY") ? "/registrations" : undefined}
+                />
               </div>
               <p className="text-muted-foreground">
                 {s.last_import
@@ -163,6 +170,7 @@ export function Registry() {
               acceptDrop={acceptDrop}
               setAcceptDrop={setAcceptDrop}
               busy={busy}
+              canOpenStudent={perms.includes("CANDIDATE_READ")}
               onCancel={reset}
               onApply={apply}
             />
@@ -205,6 +213,7 @@ function PreviewView({
   acceptDrop,
   setAcceptDrop,
   busy,
+  canOpenStudent,
   onCancel,
   onApply,
 }: {
@@ -212,6 +221,7 @@ function PreviewView({
   acceptDrop: boolean;
   setAcceptDrop: (v: boolean) => void;
   busy: boolean;
+  canOpenStudent: boolean;
   onCancel: () => void;
   onApply: () => void;
 }) {
@@ -279,9 +289,13 @@ function PreviewView({
             <ul className="mt-2 max-h-64 space-y-0.5 overflow-auto">
               {verify.map((s) => (
                 <li key={s.student_id}>
-                  <Link to={`/students/${s.student_id}`} className="hover:underline">
-                    {s.full_name}
-                  </Link>{" "}
+                  {canOpenStudent ? (
+                    <Link to={`/students/${s.student_id}`} className="hover:underline">
+                      {s.full_name}
+                    </Link>
+                  ) : (
+                    s.full_name
+                  )}{" "}
                   <span className="text-muted-foreground">· {s.student_id_number}</span>
                 </li>
               ))}

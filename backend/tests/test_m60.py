@@ -333,14 +333,15 @@ def _file(data: bytes, tag: str) -> dict:
     return {"file": (f"m60-{tag}.xlsx", data, XLSX)}
 
 
-async def test_only_officer_and_head(registry_guard) -> None:
+async def test_all_staff_can_use_registry_students_cannot(registry_guard) -> None:
+    """Barcha xodimlar (texnik admin ham, qaror LJ) yuklaydi; talaba yo'q."""
     from app.models.enums import UserRole
 
     tag = uuid.uuid4().hex[:8]
     try:
         async with _client() as c:
             for role, code in ((UserRole.PLACEMENT_OFFICER, 200), (UserRole.DEPARTMENT_HEAD, 200),
-                               (UserRole.STUDENT, 403), (UserRole.SUPER_ADMIN, 403)):
+                               (UserRole.SUPER_ADMIN, 200), (UserRole.STUDENT, 403)):
                 h = await _headers(await _staff(tag, role), role.value)
                 assert (await c.get("/admin/registry", headers=h)).status_code == code, role
                 assert (await c.get("/admin/registry/template", headers=h)).status_code == code, role
