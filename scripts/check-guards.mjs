@@ -82,6 +82,15 @@ const GUARDS = [
       "  o'chib qolar va eski qoralama serverda qolaverardi — qoralamani\n" +
       "  butunlay bo'shatib bo'lmasdi.",
   },
+  {
+    file: "components/InlineEdit.tsx",
+    apps: ["admin"],
+    must: 'className="text-muted-foreground/70 hover:text-foreground',
+    why:
+      "Joyida tahrirlash qalami DOIM ko'rinishi kerak. U `opacity-0` + `group-hover` edi:\n" +
+      "  xodim qalamni topa olmadi va \"talabani tahrirlab bo'lmaydi\" deb o'yladi (egasi,\n" +
+      "  2026-10-15), sensorli ekranda hover umuman yo'q. Tahrir o'zi ishlardi.",
+  },
 ];
 
 let failed = false;
