@@ -599,6 +599,7 @@
   "regs.step.last_name": "Familiya",
   "regs.step.birth_date": "Tug'ilgan sana",
   "regs.step.student_id_number": "Talaba ID",
+  "regs.step.identity_confirm": "Shaxsiy ma'lumot tasdig'i",
   "regs.step.phone": "Telefon",
   "regs.step.gender": "Jins",
   "regs.step.region_id": "Hudud",

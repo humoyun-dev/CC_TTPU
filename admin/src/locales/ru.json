@@ -599,6 +599,7 @@
   "regs.step.last_name": "Фамилия",
   "regs.step.birth_date": "Дата рождения",
   "regs.step.student_id_number": "Студенческий ID",
+  "regs.step.identity_confirm": "Подтверждение личных данных",
   "regs.step.phone": "Телефон",
   "regs.step.gender": "Пол",
   "regs.step.region_id": "Регион",
