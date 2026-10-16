@@ -50,6 +50,38 @@ def meta_label(key: str, lang: str) -> str:
     return key if label == full else label
 
 
+def val_label(kind: str, value: object, lang: str) -> str | None:
+    """Enum qiymati so'rov tilida (`export.val.<kind>.<VALUE>`); bo'sh qiymat — bo'sh katak, tarjimasiz — o'zi."""
+    if value is None or value == "":
+        return None
+    raw = getattr(value, "value", value)
+    key = f"export.val.{kind}.{raw}"
+    label = t(key, lang)
+    return str(raw) if label == key else label
+
+
+def yes_no(value: bool | None, lang: str) -> str | None:
+    return None if value is None else t("export.val.yes" if value else "export.val.no", lang)
+
+
+def course_label(course: int | None, lang: str) -> str | None:
+    return None if course is None else val_label("course", min(course, 5), lang)
+
+
+def age_years(born: date | None, today: date) -> int | None:
+    """To'liq yil bilan yosh (tug'ilgan kun hali kelmagan bo'lsa bittaga kam)."""
+    if born is None:
+        return None
+    return today.year - born.year - ((today.month, today.day) < (born.month, born.day))
+
+
+def local_dt(value: datetime | None) -> str | None:
+    """Excel vaqt zonasini bilmaydi — Toshkent vaqtida matn ("2026-10-15 14:30")."""
+    from app.core.academic import TZ
+
+    return value.astimezone(TZ).strftime("%Y-%m-%d %H:%M") if value else None
+
+
 def _num(value):
     return float(value) if isinstance(value, Decimal) else value
 

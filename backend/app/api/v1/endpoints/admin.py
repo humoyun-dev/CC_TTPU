@@ -22,7 +22,7 @@ from app.core import audit
 from app.core.audit import ClientIP
 from app.core.database import get_db
 from app.core.academic import TZ
-from app.core.i18n import t
+from app.core.i18n import request_language_or, t
 from app.core.pagination import Paginate
 from app.core.permissions import Perm, has_perm, require_any_perm, require_perm
 from app.models.audit import AuditLog
@@ -449,11 +449,7 @@ async def resolve_followup(
     )
 
 
-@router.get("/students", response_model=list[StudentSearchRow])
-async def search_students(
-    officer: CandidateReader,
-    db: DB,
-    pg: Paginate,
+def _student_filters(
     q: Annotated[str | None, Query(description="ism yoki talaba ID")] = None,
     program_id: Annotated[uuid.UUID | None, Query()] = None,
     graduation_year: Annotated[int | None, Query()] = None,
@@ -467,6 +463,26 @@ async def search_students(
         bool | None, Query(description="universitet ro'yxatida tasdiqlanganmi")
     ] = None,
     region_id: Annotated[uuid.UUID | None, Query()] = None,
+) -> dict:
+    """Talaba qidiruvi filtrlari — ro'yxat va "butun ro'yxatni eksport" BIR XIL (qaror LN)."""
+    return {
+        "q": q, "program_id": program_id, "graduation_year": graduation_year,
+        "course_year": course_year, "employment_status": employment_status,
+        "language_level": language_level, "min_gpa": min_gpa, "skill": skill,
+        "verified_skills_only": verified_skills_only, "registry_verified": registry_verified,
+        "region_id": region_id,
+    }
+
+
+StudentFilters = Annotated[dict, Depends(_student_filters)]
+
+
+@router.get("/students", response_model=list[StudentSearchRow])
+async def search_students(
+    officer: CandidateReader,
+    db: DB,
+    pg: Paginate,
+    f: StudentFilters,
     newest_first: Annotated[bool, Query(description="Talabalar bo'limi: yangilari tepada")] = False,
 ) -> list[StudentSearchRow]:
     """Talaba qidiruvi — nomzodlar ro'yxatini yig'ish uchun (reja §8).
@@ -478,21 +494,7 @@ async def search_students(
     faqat tasdiqlangani ketadi (qaror I), lekin xodim ikkalasini ko'rishi kerak.
     """
     rows = await student_service.staff_search(
-        db,
-        q=q,
-        program_id=program_id,
-        graduation_year=graduation_year,
-        course_year=course_year,
-        employment_status=employment_status,
-        language_level=language_level,
-        min_gpa=min_gpa,
-        skill=skill,
-        verified_skills_only=verified_skills_only,
-        registry_verified=registry_verified,
-        region_id=region_id,
-        newest_first=newest_first,
-        limit=pg.limit,
-        offset=pg.offset,
+        db, **f, newest_first=newest_first, limit=pg.limit, offset=pg.offset,
     )
     statuses = await student_service.latest_statuses(db, [s.id for s in rows])
     return [
@@ -515,6 +517,34 @@ async def search_students(
         )
         for s in rows
     ]
+
+
+def _students_xlsx(rows: list[dict], lang: str) -> Response:
+    from app.api.v1.endpoints.reports import XLSX_MEDIA
+    from app.services import export_service
+
+    columns = student_service.EXPORT_COLUMNS
+    body = export_service.xlsx_bytes(
+        title=t("export.title.students_list", lang),
+        meta=[
+            (export_service.meta_label("generated", lang), datetime.now(UTC).date().isoformat()),
+            (export_service.column_labels(("count",), lang)[0], str(len(rows))),
+        ],
+        columns=columns, headers=export_service.column_labels(columns, lang), rows=rows,
+    )
+    return Response(
+        content=body, media_type=XLSX_MEDIA,
+        headers={"Content-Disposition": 'attachment; filename="ttpu_talabalar.xlsx"', "Cache-Control": "no-store"},
+    )
+
+
+@router.get("/students/export.xlsx", responses={200: {"description": "Excel (.xlsx)"}})
+async def export_students_list(officer: CandidateReader, db: DB, f: StudentFilters) -> Response:
+    """Butun talabalar ro'yxati — sahifadagi qidiruv va filtrlar bo'yicha, sahifalarsiz (qaror LN).
+    Faqat Excel. Kim yuklab olgani auditda."""
+    lang = request_language_or(officer.language).value
+    rows = await student_service.export_all_rows(db, actor=officer, lang=lang, filters=f)
+    return _students_xlsx(rows, lang)
 
 
 @router.get("/students/{student_id}", response_model=StaffStudentProfile)
@@ -566,50 +596,12 @@ async def message_students(payload: StudentMessageIn, officer: StudentMessenger,
     )
 
 
-@router.post(
-    "/students/export.csv",
-    responses={200: {"content": {"text/csv": {}}, "description": "CSV (UTF-8 BOM)"}},
-)
-async def export_students(payload: StudentIdsIn, officer: CandidateReader, db: DB) -> Response:
-    """Tanlangan talabalar — CSV (Excel ochadi). Kim yuklab olgani auditda."""
-    from app.api.v1.endpoints.reports import _csv_bytes
-
-    rows = await student_service.export_rows(db, payload.student_ids, actor=officer)
-    body = _csv_bytes(
-        [("eksport", datetime.now(UTC).date().isoformat()), ("soni", str(len(rows)))],
-        student_service.EXPORT_COLUMNS, rows,
-    )
-    return Response(
-        content=body, media_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="ttpu_talabalar.csv"'},
-    )
-
-
-@router.post(
-    "/students/export.xlsx",
-    responses={200: {"description": "Excel (.xlsx)"}},
-)
+@router.post("/students/export.xlsx", responses={200: {"description": "Excel (.xlsx)"}})
 async def export_students_xlsx(payload: StudentIdsIn, officer: CandidateReader, db: DB) -> Response:
-    """Tanlangan talabalar — Excel (qaror LM). Ruxsat va audit CSV bilan bir xil; sarlavhalar so'rov tilida."""
-    from app.api.v1.endpoints.reports import XLSX_MEDIA
-    from app.core.i18n import request_language_or, t
-    from app.services import export_service
-
+    """TANLANGAN talabalar — Excel (qaror LN; CSV olib tashlandi: "excel faqat")."""
     lang = request_language_or(officer.language).value
-    rows = await student_service.export_rows(db, payload.student_ids, actor=officer, fmt="xlsx")
-    columns = student_service.EXPORT_COLUMNS
-    body = export_service.xlsx_bytes(
-        title=t("export.title.students_list", lang),
-        meta=[
-            (export_service.meta_label("generated", lang), datetime.now(UTC).date().isoformat()),
-            (export_service.column_labels(("count",), lang)[0], str(len(rows))),
-        ],
-        columns=columns, headers=export_service.column_labels(columns, lang), rows=rows,
-    )
-    return Response(
-        content=body, media_type=XLSX_MEDIA,
-        headers={"Content-Disposition": 'attachment; filename="ttpu_talabalar.xlsx"', "Cache-Control": "no-store"},
-    )
+    rows = await student_service.export_rows(db, payload.student_ids, actor=officer, lang=lang)
+    return _students_xlsx(rows, lang)
 
 
 @router.get("/registrations", response_model=list[OpenRegistrationRow])
@@ -816,6 +808,41 @@ async def request_queue(
     )
     extras = await _extras(db, rows)
     return [_staff_out(r, pending.get(r.id), extras) for r in rows]
+
+
+@router.get("/requests/export.xlsx", responses={200: {"description": "Excel (.xlsx)"}})
+async def export_requests(
+    officer: RequestQueueReader,
+    db: DB,
+    status: Annotated[RequestStatus | None, Query()] = None,
+    assigned_to: Annotated[uuid.UUID | None, Query()] = None,
+    type: Annotated[RequestType | None, Query()] = None,
+    mine: Annotated[bool, Query(description="faqat menga biriktirilganlar")] = False,
+    q: Annotated[str | None, Query(max_length=100, description="ism yoki talaba ID")] = None,
+) -> Response:
+    """Arizalar — Excel: bir ariza = bir qator, talabaning barcha ma'lumoti + arizaning barcha maydoni
+    + ro'yxatdan o'tish anketasi javoblari (qaror LN). Filtr navbat bilan bir xil, sahifalarsiz."""
+    from app.api.v1.endpoints.reports import XLSX_MEDIA
+    from app.services import export_service
+
+    lang = request_language_or(officer.language).value
+    rows = await request_service.export_rows(
+        db, status=status, assigned_to=officer.id if mine else assigned_to, req_type=type,
+        search=q, actor=officer, lang=lang,
+    )
+    columns = request_service.EXPORT_COLUMNS
+    body = export_service.xlsx_bytes(
+        title=t("export.title.requests", lang),
+        meta=[
+            (export_service.meta_label("generated", lang), datetime.now(UTC).date().isoformat()),
+            (export_service.column_labels(("count",), lang)[0], str(len(rows))),
+        ],
+        columns=columns, headers=export_service.column_labels(columns, lang), rows=rows,
+    )
+    return Response(
+        content=body, media_type=XLSX_MEDIA,
+        headers={"Content-Disposition": 'attachment; filename="ttpu_arizalar.xlsx"', "Cache-Control": "no-store"},
+    )
 
 
 @router.get("/requests/{request_id}", response_model=RequestStaffOut)

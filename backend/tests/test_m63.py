@@ -198,11 +198,11 @@ async def test_report_pdf_and_unknown_names_and_audit() -> None:
 
 # ── 4. Talabalar ro'yxati ───────────────────────────────────────────────
 
-async def test_students_xlsx_export_is_audited_and_permission_matches_csv() -> None:
+async def test_students_xlsx_export_is_audited_and_permission_is_enforced() -> None:
     tag = uuid.uuid4().hex[:8]
     try:
         officer = await _staff(UserRole.PLACEMENT_OFFICER, tag)
-        head = await _staff(UserRole.DEPARTMENT_HEAD, tag)
+        head = await _staff(UserRole.SUPER_ADMIN, tag + "s")
         async with AsyncSessionLocal() as db:
             sid = (await db.execute(select(Student.id).limit(1))).scalar_one_or_none()
         if sid is None:
@@ -210,7 +210,6 @@ async def test_students_xlsx_export_is_audited_and_permission_matches_csv() -> N
         async with _client() as c:
             body = {"student_ids": [str(sid)]}
             r = await c.post("/admin/students/export.xlsx", headers=officer, json=body)
-            csv_r = await c.post("/admin/students/export.csv", headers=head, json=body)
             x_head = await c.post("/admin/students/export.xlsx", headers=head, json=body)
         assert r.status_code == 200, r.text
         assert r.headers["content-type"].startswith(XLSX)
@@ -218,7 +217,7 @@ async def test_students_xlsx_export_is_audited_and_permission_matches_csv() -> N
         head_i = next(i for i, r_ in enumerate(rows) if r_[0] == "Talaba ID")
         assert len(rows) == head_i + 2, "sarlavhadan keyin bitta talaba qatori"
         assert "student_id_number" not in rows[head_i], "sarlavha o'qiladigan nomda"
-        assert x_head.status_code == csv_r.status_code, "ruxsat CSV bilan bir xil"
+        assert x_head.status_code == 403, "texnik admin biznes ma'lumotni ololmaydi (qaror: SUPER_ADMIN ruxsatsiz)"
         async with AsyncSessionLocal() as db:
             metas = (await db.execute(text(
                 "SELECT meta FROM audit_log WHERE action='student.export' AND actor_id IN "
@@ -226,3 +225,4 @@ async def test_students_xlsx_export_is_audited_and_permission_matches_csv() -> N
         assert any(m.get("format") == "xlsx" for m in metas)
     finally:
         await _cleanup(tag)
+        await _cleanup(tag + "s")

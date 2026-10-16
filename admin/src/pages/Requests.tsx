@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ExternalLink, RefreshCw, Search } from "lucide-react";
+import { Download, ExternalLink, RefreshCw, Search } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   Dialog,
@@ -77,6 +77,18 @@ export function Requests() {
     );
   }, [focusId, data, setParams]);
   const [err, setErr] = useState("");
+  const [exporting, setExporting] = useState(false);
+  // Excel: bir ariza = bir qator (talaba + ariza + anketa); sahifadagi filtrlar bo'yicha (qaror LN).
+  const exportXlsx = async () => {
+    setExporting(true);
+    try {
+      await api.exportRequests({ status: status || undefined, type: type || undefined, mine, q });
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -132,7 +144,11 @@ export function Requests() {
             <Checkbox checked={mine} onCheckedChange={(v) => setMine(v === true)} />
             {t("requests.onlyMine")}
           </label>
-          <Button variant="outline" className="ml-auto" onClick={reload}>
+          <Button variant="outline" className="ml-auto" disabled={exporting} onClick={exportXlsx}>
+            <Download />
+            {t("requests.exportXlsx")}
+          </Button>
+          <Button variant="outline" onClick={reload}>
             <RefreshCw />
             {t("common.refresh")}
           </Button>

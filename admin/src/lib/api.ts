@@ -499,15 +499,15 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ student_ids: ids, text }),
     }),
-  /** CSV / Excel — `downloadReport` bilan bir xil naqsh (token sarlavhada, oddiy havola 403 olardi). */
-  exportStudents: async (ids: string[], fmt: "csv" | "xlsx" = "csv") => {
+  /** TANLANGAN talabalar — Excel (qaror LN: "excel faqat"); token sarlavhada, oddiy havola 403 olardi. */
+  exportStudents: async (ids: string[]) => {
     const headers = new Headers({
       "Content-Type": "application/json",
       "Accept-Language": storage.get("ttpu_lang") ?? "uz",
     });
     const tk = token.get();
     if (tk) headers.set("Authorization", `Bearer ${tk}`);
-    const res = await fetch(`${BASE}/admin/students/export.${fmt}`, {
+    const res = await fetch(`${BASE}/admin/students/export.xlsx`, {
       method: "POST",
       headers,
       body: JSON.stringify({ student_ids: ids }),
@@ -520,7 +520,7 @@ export const api = {
     const url = URL.createObjectURL(await res.blob());
     const a = document.createElement("a");
     a.href = url;
-    a.download = `ttpu_talabalar.${fmt}`;
+    a.download = "ttpu_talabalar.xlsx";
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   },
@@ -538,6 +538,26 @@ export const api = {
     }
     const qs = p.toString();
     return req<StudentRow[]>(`/admin/students${qs ? `?${qs}` : ""}`);
+  },
+
+  /** Butun ro'yxat — sahifadagi qidiruv va filtrlar bo'yicha, sahifalarsiz (Excel). */
+  exportStudentsList: (q: Record<string, string | boolean | undefined> = {}) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(q)) {
+      if (v !== undefined && v !== "" && v !== false) p.set(k, String(v));
+    }
+    const qs = p.toString();
+    return downloadFile(`/admin/students/export.xlsx${qs ? `?${qs}` : ""}`, "ttpu_talabalar.xlsx");
+  },
+  /** Arizalar — Excel: bir ariza = bir qator (talaba + ariza + anketa). Filtr navbat bilan bir xil. */
+  exportRequests: (q: { status?: string; type?: string; mine?: boolean; q?: string } = {}) => {
+    const p = new URLSearchParams();
+    if (q.status) p.set("status", q.status);
+    if (q.type) p.set("type", q.type);
+    if (q.mine) p.set("mine", "true");
+    if (q.q) p.set("q", q.q);
+    const qs = p.toString();
+    return downloadFile(`/admin/requests/export.xlsx${qs ? `?${qs}` : ""}`, "ttpu_arizalar.xlsx");
   },
 
   // Ariza navbati
