@@ -18,6 +18,7 @@ import {
   KeyRound,
   ListTree,
   LogOut,
+  MapPin,
   Menu,
   ShieldCheck,
   Stamp,
@@ -91,6 +92,8 @@ export function useNavItems(): NavItem[] {
     // /admin/registry -> REGISTRY_IMPORT (barcha xodimlar; qaror LH, LJ)
     { to: "/registry", label: t("nav.registry"), icon: FileSpreadsheet, perm: "REGISTRY_IMPORT", group: "work" },
     { to: "/companies", label: t("nav.companies"), icon: Building2, perm: "CANDIDATE_READ", group: "work" },
+    // /admin/practice -> PRACTICE_READ (normani yozish PRACTICE_MANAGE, sahifa ichida; qaror LO)
+    { to: "/practice", label: t("nav.practice"), icon: MapPin, perm: "PRACTICE_READ", group: "work" },
     // GET /lists -> LIST_MANAGE (taqdim etish alohida: LIST_SHARE)
     { to: "/lists", label: t("nav.lists"), icon: Users, perm: "LIST_MANAGE", group: "work" },
     // GET /admin/followups -> REQUEST_REVIEW (kuzatuv navbati, reja §11)

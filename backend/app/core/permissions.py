@@ -64,6 +64,10 @@ class Perm(str, enum.Enum):
     KNOWLEDGE_ASK = "KNOWLEDGE_ASK"            # xodim savol-javobi
     STUDENT_EDIT = "STUDENT_EDIT"              # talaba ma'lumotlarini tahrirlash (qaror LG)
     REGISTRY_IMPORT = "REGISTRY_IMPORT"        # talabalar reestrini yuklash (qaror LH)
+    # Majburiy amaliyot (qaror LO): kuzatish va normani belgilash. Soatni
+    # qo'lda o'zgartirish ruxsati YO'Q — soatni faqat tizim yozadi.
+    PRACTICE_READ = "PRACTICE_READ"
+    PRACTICE_MANAGE = "PRACTICE_MANAGE"
 
 
 _OFFICER = UserRole.PLACEMENT_OFFICER
@@ -103,6 +107,9 @@ MATRIX: dict[Perm, frozenset[UserRole]] = {
     # Bu `SUPER_ADMIN`ning biznes ruxsatlarini avtomatik kengaytirmaslik qoidasidan ataylab
     # istisno: talaba ma'lumotini ko'rish/tahrirlash unga hamon yopiq.
     Perm.REGISTRY_IMPORT: frozenset({_OFFICER, _HEAD, _ADMIN}),
+    # Talabaning PII'si (ism, ID) ko'rinadi — texnik admin kirmaydi.
+    Perm.PRACTICE_READ: frozenset({_OFFICER, _HEAD}),
+    Perm.PRACTICE_MANAGE: frozenset({_OFFICER, _HEAD}),
 }
 
 
@@ -166,7 +173,7 @@ if __name__ == "__main__":  # ponytail: freymvorksiz self-check
         Perm.JOB_WRITE, Perm.CANDIDATE_READ, Perm.SHORTLIST_RUN, Perm.DOCUMENT_REVIEW,
         Perm.DOSSIER_EXPORT, Perm.LIST_SHARE, Perm.CANDIDACY_OUTCOME,
         Perm.REQUEST_REVIEW, Perm.PROFILE_VERIFY, Perm.COMPANY_WRITE, Perm.LIST_MANAGE,
-        Perm.STUDENT_MESSAGE, Perm.STUDENT_EDIT,
+        Perm.STUDENT_MESSAGE, Perm.STUDENT_EDIT, Perm.PRACTICE_READ, Perm.PRACTICE_MANAGE,
     )
     for p in business:
         assert not has_perm(UserRole.SUPER_ADMIN, p), f"texnik admin {p} ni olmasin"

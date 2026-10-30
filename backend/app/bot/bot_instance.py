@@ -22,7 +22,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.storage.redis import RedisStorage
 
-from app.bot.handlers import actions, auth, registration
+from app.bot.handlers import actions, auth, practice, registration
 from app.bot.handlers import requests as bot_requests
 from app.bot.middlewares.gate import VerifiedOnly
 from app.bot.texts import close_buttons, tr
@@ -114,6 +114,8 @@ def build_dispatcher() -> Dispatcher:
     # berardi.
     dp.message.filter(F.chat.type == "private")
     dp.callback_query.filter(F.message.chat.type == "private")
+    # Jonli joylashuv (qaror LO) — guruhdagi joylashuv soatga yozilmasin.
+    dp.edited_message.filter(F.chat.type == "private")
 
     # TARTIB MUHIM: `registration` birinchi bo'lishi SHART. `auth.router` da
     # `CommandStart()` bor va u har qanday `/start` ni o'ziga oladi — keyin
@@ -122,13 +124,18 @@ def build_dispatcher() -> Dispatcher:
     dp.include_router(registration.router)
     dp.include_router(auth.router)
     dp.include_router(bot_requests.router)
+    # `actions` dan OLDIN: amaliyot oqimida bosilgan menyu tugmasi avval
+    # `practice.leave_flow` da holatni yopadi (qaror LO).
+    dp.include_router(practice.router)
     dp.include_router(actions.router)
     dp.include_router(stale)   # oxirida — boshqa hech kim olmagan tugma
     # Menyu faqat tasdiqlangan talabaga (0022). `auth.router` ATAYLAB
     # to'silmaydi: web ro'yxatdan o'tish va kirishni tasdiqlash shu yerda.
-    for r in (bot_requests.router, actions.router):
+    for r in (bot_requests.router, practice.router, actions.router):
         r.message.middleware(VerifiedOnly())
         r.callback_query.middleware(VerifiedOnly())
+    # Jonli joylashuv yangilanishlari `edited_message` bo'lib keladi.
+    practice.router.edited_message.middleware(VerifiedOnly())
     return dp
 
 

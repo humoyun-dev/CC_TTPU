@@ -50,6 +50,25 @@
 
 ---
 
+## Majburiy amaliyot — qaror LO (2026-10-30)
+
+Migratsiya 0029 (faqat yangi jadvallar: `practice_companies`, `practice_lookup_logs`,
+`practice_requirements`, `student_practices`, `practice_sessions`, `practice_pings`).
+Eski `ttpu_crm` dagi `practice` modulidan ko'chirildi. Spec: `docs/majburiy-amaliyot.md`.
+
+| Qism | Qilingani |
+|---|---|
+| Dvigatel | `services/practice_engine.py` — ping → sessiya → daqiqa; min 60 daq, kuniga 4 soat, Toshkent kuni, grace, signal uzilishi, ish vaqti oynasi, anti-spoof belgilari |
+| Ariza | `services/practice_service.py` — STIR qidiruvi (almashtiriladigan provayder, kesh, kunlik limit, jurnal), qo'lda kompaniya, ofis nuqtasi (bir marta o'zgartirish), geokod belgisi |
+| API | `/practice/*` — faqat bot tokeni; `/admin/practice/*` — normalar CRUD, progress, sessiyalar, kompaniyalar, Excel |
+| Worker | `practice_tasks.sweep` (beat, 60 s) — jim sessiyalarni yopadi, muddati o'tganini `failed`, xabar outbox orqali |
+| Bot | menyuda "📍 Majburiy amaliyot"; rozilik → STIR → karta/qo'lda → ofis nuqtasi; `message` + `edited_message` jonli joylashuv; `edited_message` ga ham private filtr |
+| Admin | "Majburiy amaliyot" sahifasi: Progress / Normalar / Kompaniyalar |
+| Testlar | `test_m65` (19): radius chegarasi, 59/60 daqiqa, grace qaytish, signal uzilishi, 4 soatda kesish va minimumni kutish, ertasi kun, bajarildi, rad etishlar, yarim tun, ish vaqti, belgilar soatga ta'sir qilmaydi, sweep + outbox, failed; JWT bilan ping 403, to'liq bot oqimi, kesh/limit, admin ruxsatlari va eksport, bot matnlari 3 tilda |
+
+Ochiq (F0): KYB provayder tanlanmagan (`null`), geocoder o'chiq, live location chastotasi
+haqiqiy telefonlarda o'lchanmagan.
+
 ## Claude — Gemini zaxirasi — qaror LI (2026-10-15)
 
 Spec: `docs/superpowers/specs/2026-10-15-claude-zaxira-design.md` · reja:

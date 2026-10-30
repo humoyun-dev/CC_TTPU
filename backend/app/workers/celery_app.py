@@ -32,6 +32,7 @@ celery_app = Celery(
         "app.workers.followup_tasks",
         "app.workers.embedding_tasks",
         "app.workers.memory_tasks",
+        "app.workers.practice_tasks",
     ],
 )
 
@@ -50,6 +51,7 @@ celery_app.conf.update(
         "app.workers.shortlisting_tasks.*": {"queue": "shortlisting"},
         "app.workers.notification_tasks.*": {"queue": "default"},
         "app.workers.followup_tasks.*": {"queue": "default"},
+        "app.workers.practice_tasks.*": {"queue": "default"},
     },
     # Outbox drenaji. Beat BO'LMASA navbatga qo'yilgan xabarlar hech qachon
     # yetkazilmaydi — va bu jimgina sodir bo'ladi: qatorlar `PENDING` bo'lib
@@ -75,6 +77,12 @@ celery_app.conf.update(
         },
         # Yuklashda `.delay()` yiqilsa hujjat PENDING da osilib qolardi —
         # bu tik uni qayta navbatga qo'yadi (takror navbat zararsiz).
+        # Majburiy amaliyot (qaror LO): ping kelmay qolgan sessiyalarni yopadi.
+        # Grace (5 daq) va signal uzilishi (15 daq) shu tik aniqligida ishlaydi.
+        "practice-sweep": {
+            "task": "app.workers.practice_tasks.sweep",
+            "schedule": settings.PRACTICE_SWEEP_SECONDS,
+        },
         "requeue-stale-documents": {
             "task": "app.workers.verification_tasks.requeue_stale_documents",
             "schedule": 900,

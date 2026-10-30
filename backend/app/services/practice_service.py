@@ -1,0 +1,451 @@
+"""Majburiy amaliyot: STIR qidiruvi → ariza → ofis nuqtasi → holat (qaror LO).
+
+Xodim ishtirokisiz: ariza, kompaniya va soat to'liq avtomatik. Xodim faqat
+normani belgilaydi (endpointlar) va kuzatadi.
+"""
+from __future__ import annotations
+
+import importlib
+import logging
+import re
+import time
+import uuid
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from typing import Protocol
+
+import httpx
+from fastapi import HTTPException
+from sqlalchemy import func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core import academic
+from app.core.config import settings
+from app.core.i18n import t
+from app.models.enums import NotificationChannel
+from app.models.practice import (
+    ACTIVE,
+    CO_ACTIVE,
+    NEEDS_LOCATION,
+    SOURCE_REGISTRY,
+    SOURCE_STUDENT,
+    PracticeCompany,
+    PracticeLookupLog,
+    PracticeRequirement,
+    StudentPractice,
+)
+from app.models.student import Student
+from app.models.user import User
+from app.services import outbox_service, registry_service
+from app.services import practice_engine as engine
+
+logger = logging.getLogger("ttpu.practice")
+
+STIR_RE = re.compile(r"^\d{9}$")
+MAX_SITE_CHANGES = 1
+GEO_FLAGS = ("far_from_legal_address", "address_not_geocoded")
+
+
+def _fail(status: int, key: str, lang, **kw) -> HTTPException:
+    return HTTPException(status_code=status, detail=t(f"practice.err.{key}", lang, **kw))
+
+
+def normalize_stir(value, lang) -> str:
+    stir = re.sub(r"\s+", "", str(value or ""))
+    if not STIR_RE.match(stir):
+        raise _fail(422, "invalid_stir", lang)
+    return stir
+
+
+# ── STIR provayderi (almashtiriladigan) ───────────────────────────────────────
+class LookupUnavailable(Exception):
+    """Provayder vaqtincha ishlamayapti (timeout, 5xx, auth xatosi)."""
+
+
+@dataclass
+class CompanyInfo:
+    stir: str
+    name: str
+    legal_address: str = ""
+    status: str = CO_ACTIVE  # active | inactive | liquidated
+    director: str = ""
+    oked: str = ""
+    phone: str = ""
+    registered_on: date | None = None
+    cost: Decimal | None = None
+    raw: dict = field(default_factory=dict)
+
+
+class CompanyLookupProvider(Protocol):
+    name: str
+
+    async def lookup(self, stir: str) -> CompanyInfo | None:
+        """None = topilmadi. Xizmat xatosida LookupUnavailable."""
+
+
+class NullLookupProvider:
+    """Provayder sozlanmagan: har doim "topilmadi" → talaba o'zi kiritadi.
+
+    Ochiq, rasmiy, bepul STIR API yo'q — pullik KYB servis tanlanganda u shu
+    protokolni amalga oshiradi va `PRACTICE_COMPANY_LOOKUP_PROVIDER` ga yoziladi.
+    """
+
+    name = "null"
+
+    async def lookup(self, stir: str) -> CompanyInfo | None:
+        return None
+
+
+def get_provider() -> CompanyLookupProvider:
+    path = settings.PRACTICE_COMPANY_LOOKUP_PROVIDER.strip()
+    if not path or path == "null":
+        return NullLookupProvider()
+    module, _, cls = path.rpartition(".")
+    return getattr(importlib.import_module(module), cls)()
+
+
+# ── Talaba va norma ───────────────────────────────────────────────────────────
+async def student_of(db: AsyncSession, user: User) -> Student:
+    student = await db.scalar(select(Student).where(Student.user_id == user.id))
+    if student is None:
+        raise _fail(404, "no_student", user.language)
+    return student
+
+
+async def find_requirement(db: AsyncSession, student: Student) -> PracticeRequirement | None:
+    """Talabaga mos, hali tugamagan faol norma (kurs + yo'nalish yoki "hamma")."""
+    course = academic.course_of(student.cohort_year)
+    if not course:
+        return None
+    today = engine.local_date(datetime.now(UTC))
+    return await db.scalar(
+        select(PracticeRequirement).where(
+            PracticeRequirement.is_active.is_(True),
+            PracticeRequirement.course_year == course,
+            PracticeRequirement.ends_on >= today,
+            or_(PracticeRequirement.program_id.is_(None),
+                PracticeRequirement.program_id == student.program_id),
+        ).order_by(PracticeRequirement.starts_on).limit(1)
+    )
+
+
+async def current_practice(db: AsyncSession, student: Student) -> StudentPractice | None:
+    """Joriy kursdagi amaliyot (davri tugagan bo'lsa ham — natijani ko'rsatish uchun)."""
+    course = academic.course_of(student.cohort_year)
+    if not course:
+        return None
+    return await db.scalar(
+        select(StudentPractice)
+        .join(PracticeRequirement, PracticeRequirement.id == StudentPractice.requirement_id)
+        .where(StudentPractice.student_id == student.id,
+               PracticeRequirement.course_year == course)
+        .order_by(PracticeRequirement.starts_on.desc()).limit(1)
+    )
+
+
+# ── STIR qidiruvi ─────────────────────────────────────────────────────────────
+def _fresh(company: PracticeCompany) -> bool:
+    if company.source != SOURCE_REGISTRY or not company.fetched_at:
+        return False
+    return company.fetched_at >= datetime.now(UTC) - timedelta(days=settings.PRACTICE_LOOKUP_CACHE_DAYS)
+
+
+async def _paid_lookups_today(db: AsyncSession, student_id: uuid.UUID) -> int:
+    start = datetime.now(academic.TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+    return await db.scalar(
+        select(func.count()).select_from(PracticeLookupLog).where(
+            PracticeLookupLog.student_id == student_id,
+            PracticeLookupLog.created_at >= start,
+            PracticeLookupLog.result != "cached",
+        )
+    ) or 0
+
+
+def _outcome(company: PracticeCompany) -> tuple[str, PracticeCompany]:
+    return ("found" if company.status == CO_ACTIVE else "inactive"), company
+
+
+async def lookup_company(db: AsyncSession, student: Student, stir_value, lang) -> tuple[str, PracticeCompany | None]:
+    """(natija, kompaniya). Natija: found | not_found | inactive | unavailable | limit."""
+    stir = normalize_stir(stir_value, lang)
+    provider = get_provider()
+    existing = await db.scalar(select(PracticeCompany).where(PracticeCompany.stir == stir))
+
+    def log(result: str, latency: int | None = None, cost=None) -> None:
+        db.add(PracticeLookupLog(student_id=student.id, stir=stir, provider=provider.name,
+                                 result=result, latency_ms=latency, cost=cost))
+
+    if existing and _fresh(existing):
+        log("cached")
+        return _outcome(existing)
+    if await _paid_lookups_today(db, student.id) >= settings.PRACTICE_LOOKUP_DAILY_LIMIT:
+        return "limit", None
+
+    started = time.monotonic()
+    try:
+        info = await provider.lookup(stir)
+    except LookupUnavailable:
+        logger.warning("STIR qidiruvi ishlamayapti (provider=%s)", provider.name)
+        log("error", int((time.monotonic() - started) * 1000))
+        # Oldin talaba kiritgan ma'lumot bo'lsa — shuni taklif qilamiz.
+        return _outcome(existing) if existing else ("unavailable", None)
+    latency = int((time.monotonic() - started) * 1000)
+
+    if info is None:
+        log("not_found", latency)
+        return _outcome(existing) if existing else ("not_found", None)
+
+    status = info.status if info.status in (CO_ACTIVE, "inactive", "liquidated") else "inactive"
+    values = dict(
+        name=info.name[:500], legal_address=(info.legal_address or "")[:500], status=status,
+        director=(info.director or "")[:255], oked=(info.oked or "")[:255],
+        phone=(info.phone or "")[:32], registered_on=info.registered_on, source=SOURCE_REGISTRY,
+        raw=info.raw or {}, fetched_at=datetime.now(UTC),
+        # Manzil o'zgargan bo'lishi mumkin — qayta geokodlanadi.
+        legal_lat=None, legal_lng=None, geocoded_at=None,
+    )
+    company = existing or PracticeCompany(stir=stir)
+    for k, v in values.items():
+        setattr(company, k, v)
+    db.add(company)
+    await db.flush()
+    result = _outcome(company)
+    log(result[0], latency, info.cost)
+    return result
+
+
+# ── Ariza ─────────────────────────────────────────────────────────────────────
+async def apply(db: AsyncSession, student: Student, lang, *, stir_value, location_consent: bool,
+                manual: dict | None) -> StudentPractice:
+    stir = normalize_stir(stir_value, lang)
+    if not location_consent:
+        raise _fail(422, "consent_required", lang)
+    await registry_service.require_verified(db, student, detail_key="practice.err.not_verified")
+    requirement = await find_requirement(db, student)
+    if requirement is None:
+        raise _fail(404, "no_requirement", lang)
+    if await db.scalar(select(StudentPractice.id).where(
+        StudentPractice.student_id == student.id, StudentPractice.requirement_id == requirement.id,
+    )):
+        raise _fail(409, "already_applied", lang)
+
+    company = await db.scalar(select(PracticeCompany).where(PracticeCompany.stir == stir))
+    if company is None:
+        manual = manual or {}
+        name, address = (manual.get("name") or "").strip(), (manual.get("address") or "").strip()
+        if not name or not address:
+            raise _fail(422, "manual_required", lang)
+        company = PracticeCompany(
+            stir=stir, name=name[:500], legal_address=address[:500],
+            phone=(manual.get("phone") or "").strip()[:32], source=SOURCE_STUDENT, raw={},
+        )
+        db.add(company)
+        await db.flush()
+    if company.status != CO_ACTIVE:
+        raise _fail(422, "company_inactive", lang)
+
+    practice = StudentPractice(
+        student_id=student.id, requirement_id=requirement.id, company_id=company.id,
+        site_radius_m=settings.PRACTICE_RADIUS_M, status=NEEDS_LOCATION,
+        flags=["company_from_student"] if company.source == SOURCE_STUDENT else [],
+        location_consent_at=datetime.now(UTC),
+    )
+    db.add(practice)
+    await db.flush()
+    await db.refresh(practice)  # requirement/company — javob uchun
+    return practice
+
+
+async def set_site(db: AsyncSession, student: Student, lang, latitude, longitude) -> StudentPractice:
+    """Ofis nuqtasi (radius markazi). Birinchi marta → ACTIVE; keyin bir marta o'zgartirish mumkin."""
+    if not engine.valid_coordinates(latitude, longitude):
+        raise _fail(422, "invalid_coordinates", lang)
+    found = await current_practice(db, student)
+    if found is None:
+        raise _fail(404, "no_practice", lang)
+    practice = await engine.lock(db, found.id)
+    if practice.status == NEEDS_LOCATION:
+        practice.status = ACTIVE
+    elif practice.status == ACTIVE:
+        if practice.site_changes >= MAX_SITE_CHANGES:
+            raise _fail(409, "site_change_limit", lang)
+        if await engine.open_session(db, practice.id):
+            raise _fail(409, "session_open", lang)
+        practice.site_changes += 1
+    else:
+        raise _fail(409, "finished", lang)
+    practice.site_lat = round(Decimal(str(latitude)), 6)
+    practice.site_lng = round(Decimal(str(longitude)), 6)
+    practice.geo_checked_at = None  # yuridik manzil bilan qayta solishtiriladi
+    practice.flags = [f for f in practice.flags if f not in GEO_FLAGS]
+    await db.flush()
+    return practice
+
+
+# ── Bot uchun ko'rinish ───────────────────────────────────────────────────────
+def company_view(c: PracticeCompany | None) -> dict | None:
+    if c is None:
+        return None
+    return {"stir": c.stir, "name": c.name, "legal_address": c.legal_address,
+            "director": c.director, "oked": c.oked, "source": c.source, "status": c.status}
+
+
+def requirement_view(r: PracticeRequirement | None) -> dict | None:
+    if r is None:
+        return None
+    return {
+        "id": str(r.id), "title": r.title, "required_hours": r.required_hours,
+        "min_session_minutes": r.min_session_minutes, "max_daily_hours": r.max_daily_hours,
+        "window_start": r.window_start.strftime("%H:%M") if r.window_start else None,
+        "window_end": r.window_end.strftime("%H:%M") if r.window_end else None,
+        "starts_on": r.starts_on.isoformat(), "ends_on": r.ends_on.isoformat(),
+    }
+
+
+async def practice_view(db: AsyncSession, p: StudentPractice) -> dict:
+    session = await engine.open_session(db, p.id)
+    open_info = None
+    if session:
+        open_info = {
+            "started_at": session.started_at.isoformat(),
+            "minutes": engine.elapsed_minutes(session.last_inside_at - session.started_at),
+            "in_grace": session.outside_since is not None,
+        }
+    return {
+        "id": str(p.id), "status": p.status, "company": company_view(p.company),
+        "site_set": p.site_lat is not None,
+        "site_changes_left": max(0, MAX_SITE_CHANGES - p.site_changes),
+        "counted_minutes": p.counted_minutes,
+        "required_minutes": p.requirement.required_hours * 60,
+        "today_minutes": await engine.credited_on(db, p.id, engine.local_date(datetime.now(UTC))),
+        "max_daily_minutes": p.requirement.max_daily_hours * 60,
+        "min_session_minutes": p.requirement.min_session_minutes,
+        "radius_m": p.site_radius_m,
+        "open_session": open_info,
+    }
+
+
+async def status(db: AsyncSession, student: Student) -> dict:
+    requirement = await find_requirement(db, student)
+    practice = await current_practice(db, student)
+    # Yangi normaga hali ariza yo'q — eski (boshqa davr) amaliyotini ko'rsatmaymiz.
+    if practice and requirement and practice.requirement_id != requirement.id:
+        practice = None
+    if practice:
+        requirement = practice.requirement
+    return {"requirement": requirement_view(requirement),
+            "practice": await practice_view(db, practice) if practice else None}
+
+
+# ── Sweep bildirishnomalari (outbox) ──────────────────────────────────────────
+def fmt_minutes(minutes: int, lang) -> str:
+    h, m = divmod(int(minutes), 60)
+    return t("practice.hm", lang, h=h, m=f"{m:02d}")
+
+
+async def notify(db: AsyncSession, practice: StudentPractice, events: list[dict]) -> None:
+    """Sweep yopgan sessiya / bajarildi / muddati o'tdi — talabaga Telegram orqali.
+
+    Ping orqali yuzaga kelgan hodisalarni bot o'zi javobda ko'rsatadi; bu yerga
+    faqat ping kelmay qolgan holatlar keladi.
+    """
+    user = await db.scalar(
+        select(User).join(Student, Student.user_id == User.id).where(Student.id == practice.student_id)
+    )
+    if user is None or not user.telegram_id:
+        return
+    lang = user.language
+    required = practice.requirement.required_hours * 60
+    for ev in events:
+        if ev["type"] == "session_closed":
+            key = "practice.notify.too_short" if ev["too_short"] else "practice.notify.session_closed"
+            payload = {
+                "why": f"@practice.reason.{ev['reason']}", "raw": ev["raw_minutes"],
+                "min": practice.requirement.min_session_minutes,
+                "credited": fmt_minutes(ev["credited_minutes"], lang),
+                "total": fmt_minutes(practice.counted_minutes, lang),
+                "required": fmt_minutes(required, lang),
+            }
+            dedup = f"practice:{ev['session_id']}:closed"
+        elif ev["type"] == "completed":
+            key, payload = "practice.notify.completed", {"hours": practice.requirement.required_hours}
+            dedup = f"practice:{practice.id}:completed"
+        elif ev["type"] == "failed":
+            key = "practice.notify.failed"
+            payload = {"total": fmt_minutes(practice.counted_minutes, lang),
+                       "required": fmt_minutes(required, lang)}
+            dedup = f"practice:{practice.id}:failed"
+        else:
+            continue
+        await outbox_service.enqueue(
+            db, channel=NotificationChannel.TELEGRAM, recipient_user_id=user.id,
+            template_key=key, dedup_key=dedup, payload=payload, language=lang,
+        )
+
+
+# ── Geokod tekshiruvi (sweep'da, fonda) ───────────────────────────────────────
+YANDEX_URL = "https://geocode-maps.yandex.ru/1.x/"
+
+
+async def geocode(address: str) -> tuple[float, float] | None:
+    """Yuridik manzil → (lat, lng) yoki None (topilmadi / o'chiq / xato)."""
+    address = (address or "").strip()
+    key = settings.PRACTICE_GEOCODER_API_KEY
+    if not address or settings.PRACTICE_GEOCODER_PROVIDER != "yandex" or not key:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            r = await client.get(YANDEX_URL, params={
+                "apikey": key, "geocode": address, "format": "json", "results": 1, "lang": "ru_RU",
+            })
+        r.raise_for_status()
+        members = r.json()["response"]["GeoObjectCollection"]["featureMember"]
+        if not members:
+            return None
+        lng, lat = members[0]["GeoObject"]["Point"]["pos"].split()  # Yandex: "uzunlik kenglik"
+        return float(lat), float(lng)
+    except Exception:  # noqa: BLE001 — belgi uchun; xato hech narsani to'smasin
+        logger.exception("Yandex geokod xatosi")
+        return None
+
+
+async def geocode_pending(db: AsyncSession, limit: int = 20) -> int:
+    # Geocoder sozlanmagan — urinish belgilanmaydi, aks holda hamma talabaga
+    # "address_not_geocoded" belgisi tushib qolardi.
+    if settings.PRACTICE_GEOCODER_PROVIDER in ("", "null"):
+        return 0
+    rows = (await db.scalars(
+        select(PracticeCompany).where(PracticeCompany.geocoded_at.is_(None),
+                                      PracticeCompany.legal_address != "").limit(limit)
+    )).all()
+    for company in rows:
+        point = await geocode(company.legal_address)
+        company.geocoded_at = datetime.now(UTC)
+        if point:
+            company.legal_lat, company.legal_lng = (
+                round(Decimal(str(point[0])), 6), round(Decimal(str(point[1])), 6))
+    return len(rows)
+
+
+async def check_sites(db: AsyncSession, limit: int = 100) -> int:
+    """Ofis nuqtasi yuridik manzildan uzoqmi — faqat belgi (soatga ta'sir qilmaydi)."""
+    rows = (await db.scalars(
+        select(StudentPractice)
+        .join(PracticeCompany, PracticeCompany.id == StudentPractice.company_id)
+        .where(
+            StudentPractice.geo_checked_at.is_(None), StudentPractice.site_lat.is_not(None),
+            PracticeCompany.geocoded_at.is_not(None),
+        ).limit(limit)
+    )).all()
+    for p in rows:
+        flags = [f for f in p.flags if f not in GEO_FLAGS]
+        c = p.company
+        if c.legal_lat is None:
+            flags.append("address_not_geocoded")
+        elif engine.haversine_m(p.site_lat, p.site_lng, c.legal_lat, c.legal_lng) / 1000 > settings.PRACTICE_FAR_FROM_LEGAL_KM:
+            flags.append("far_from_legal_address")
+        p.flags = flags
+        p.geo_checked_at = datetime.now(UTC)
+    return len(rows)
+

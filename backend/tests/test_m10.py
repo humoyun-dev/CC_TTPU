@@ -715,7 +715,7 @@ def test_registration_router_is_first() -> None:
     from _helpers import dispatcher
 
     assert [r.name for r in dispatcher().sub_routers] == [
-        "registration", "auth", "requests", "actions", "stale_buttons",
+        "registration", "auth", "requests", "practice", "actions", "stale_buttons",
     ]
 
 
@@ -731,6 +731,8 @@ def test_private_filter_covers_callbacks_too() -> None:
     dp = dispatcher()
     assert dp.message._handler.filters, "message uchun private filtr yo'q"
     assert dp.callback_query._handler.filters, "callback_query uchun private filtr yo'q"
+    # Jonli joylashuv yangilanishlari `edited_message` bo'lib keladi (qaror LO).
+    assert dp.edited_message._handler.filters, "edited_message uchun private filtr yo'q"
 
 
 def test_menu_button_is_recognised_in_all_languages() -> None:
