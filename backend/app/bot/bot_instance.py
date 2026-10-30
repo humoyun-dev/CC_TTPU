@@ -135,7 +135,7 @@ def build_dispatcher() -> Dispatcher:
         r.message.middleware(VerifiedOnly())
         r.callback_query.middleware(VerifiedOnly())
     # Jonli joylashuv yangilanishlari `edited_message` bo'lib keladi.
-    practice.router.edited_message.middleware(VerifiedOnly())
+    practice.router.edited_message.middleware(VerifiedOnly(silent=True))
     return dp
 
 

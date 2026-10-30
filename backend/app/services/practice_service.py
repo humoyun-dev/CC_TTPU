@@ -17,11 +17,13 @@ from typing import Protocol
 
 import httpx
 from fastapi import HTTPException
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import academic
 from app.core.config import settings
+from app.core.database import AsyncSessionLocal
 from app.core.i18n import t
 from app.models.enums import NotificationChannel
 from app.models.practice import (
@@ -126,21 +128,26 @@ async def find_requirement(db: AsyncSession, student: Student) -> PracticeRequir
             PracticeRequirement.ends_on >= today,
             or_(PracticeRequirement.program_id.is_(None),
                 PracticeRequirement.program_id == student.program_id),
-        ).order_by(PracticeRequirement.starts_on).limit(1)
+        ).order_by(PracticeRequirement.starts_on, PracticeRequirement.created_at).limit(1)
     )
 
 
 async def current_practice(db: AsyncSession, student: Student) -> StudentPractice | None:
-    """Joriy kursdagi amaliyot (davri tugagan bo'lsa ham — natijani ko'rsatish uchun)."""
-    course = academic.course_of(student.cohort_year)
-    if not course:
-        return None
+    """Talabaning amaliyoti: davri bugunni qamragani, bo'lmasa eng oxirgisi (natijani ko'rsatish uchun).
+
+    Kurs bo'yicha FILTRLANMAYDI: kurs 1-sentabrda o'zi oshadi (`academic`), ya'ni avgust–sentabrga
+    cho'zilgan amaliyot shu kuni "yo'qolib", ping'lar 404 olardi va davr oxirida FAILED bo'lardi.
+    Kurs faqat YANGI arizada (`find_requirement`) muhim.
+    """
+    today = engine.local_date(datetime.now(UTC))
+    covers = and_(PracticeRequirement.starts_on <= today, PracticeRequirement.ends_on >= today)
     return await db.scalar(
         select(StudentPractice)
         .join(PracticeRequirement, PracticeRequirement.id == StudentPractice.requirement_id)
-        .where(StudentPractice.student_id == student.id,
-               PracticeRequirement.course_year == course)
-        .order_by(PracticeRequirement.starts_on.desc()).limit(1)
+        .where(StudentPractice.student_id == student.id)
+        .order_by(case((covers, 0), else_=1), PracticeRequirement.starts_on.desc(),
+                  PracticeRequirement.created_at.desc())
+        .limit(1)
     )
 
 
@@ -158,6 +165,8 @@ async def _paid_lookups_today(db: AsyncSession, student_id: uuid.UUID) -> int:
             PracticeLookupLog.student_id == student_id,
             PracticeLookupLog.created_at >= start,
             PracticeLookupLog.result != "cached",
+            # null provayder pul olmaydi — xato terilgan STIR talabani kunga bloklamasin.
+            PracticeLookupLog.provider != NullLookupProvider.name,
         )
     ) or 0
 
@@ -170,7 +179,9 @@ async def lookup_company(db: AsyncSession, student: Student, stir_value, lang) -
     """(natija, kompaniya). Natija: found | not_found | inactive | unavailable | limit."""
     stir = normalize_stir(stir_value, lang)
     provider = get_provider()
-    existing = await db.scalar(select(PracticeCompany).where(PracticeCompany.stir == stir))
+    # Faqat reestr qatori — talaba kiritgan ma'lumot boshqa talabaga "topildi" bo'lib chiqmasin.
+    existing = await db.scalar(select(PracticeCompany).where(
+        PracticeCompany.stir == stir, PracticeCompany.source == SOURCE_REGISTRY))
 
     def log(result: str, latency: int | None = None, cost=None) -> None:
         db.add(PracticeLookupLog(student_id=student.id, stir=stir, provider=provider.name,
@@ -188,7 +199,7 @@ async def lookup_company(db: AsyncSession, student: Student, stir_value, lang) -
     except LookupUnavailable:
         logger.warning("STIR qidiruvi ishlamayapti (provider=%s)", provider.name)
         log("error", int((time.monotonic() - started) * 1000))
-        # Oldin talaba kiritgan ma'lumot bo'lsa — shuni taklif qilamiz.
+        # Eskirgan reestr ma'lumoti bo'lsa ham — xizmat ishlamaganidan yaxshi.
         return _outcome(existing) if existing else ("unavailable", None)
     latency = int((time.monotonic() - started) * 1000)
 
@@ -230,7 +241,8 @@ async def apply(db: AsyncSession, student: Student, lang, *, stir_value, locatio
     )):
         raise _fail(409, "already_applied", lang)
 
-    company = await db.scalar(select(PracticeCompany).where(PracticeCompany.stir == stir))
+    company = await db.scalar(select(PracticeCompany).where(
+        PracticeCompany.stir == stir, PracticeCompany.source == SOURCE_REGISTRY))
     if company is None:
         manual = manual or {}
         name, address = (manual.get("name") or "").strip(), (manual.get("address") or "").strip()
@@ -252,7 +264,11 @@ async def apply(db: AsyncSession, student: Student, lang, *, stir_value, locatio
         location_consent_at=datetime.now(UTC),
     )
     db.add(practice)
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError:
+        # Ikki marta bosilgan "Ha" — ikkinchisi parallel keldi (UNIQUE student+norma).
+        raise _fail(409, "already_applied", lang) from None
     await db.refresh(practice)  # requirement/company — javob uchun
     return practice
 
@@ -329,8 +345,10 @@ async def practice_view(db: AsyncSession, p: StudentPractice) -> dict:
 async def status(db: AsyncSession, student: Student) -> dict:
     requirement = await find_requirement(db, student)
     practice = await current_practice(db, student)
-    # Yangi normaga hali ariza yo'q — eski (boshqa davr) amaliyotini ko'rsatmaymiz.
-    if practice and requirement and practice.requirement_id != requirement.id:
+    # Yangi normaga hali ariza yo'q — eski (tugagan) amaliyot o'rniga yangi norma ko'rsatiladi.
+    # Davom etayotgani (kurs oshgan bo'lsa ham) yashirilmaydi.
+    if (practice and requirement and practice.requirement_id != requirement.id
+            and practice.status not in (ACTIVE, NEEDS_LOCATION)):
         practice = None
     if practice:
         requirement = practice.requirement
@@ -410,21 +428,28 @@ async def geocode(address: str) -> tuple[float, float] | None:
         return None
 
 
-async def geocode_pending(db: AsyncSession, limit: int = 20) -> int:
-    # Geocoder sozlanmagan — urinish belgilanmaydi, aks holda hamma talabaga
+async def geocode_pending(limit: int = 20) -> int:
+    """Yuridik manzillarni geokodlaydi. HTTP so'rov DB tranzaksiyasidan TASHQARIDA: sekin
+    provayder ochiq tranzaksiyani `idle_in_transaction` chegarasidan oshirib yubormasin."""
+    # Geocoder (yoki kalit) sozlanmagan — urinish belgilanmaydi, aks holda hamma talabaga
     # "address_not_geocoded" belgisi tushib qolardi.
-    if settings.PRACTICE_GEOCODER_PROVIDER in ("", "null"):
+    if settings.PRACTICE_GEOCODER_PROVIDER in ("", "null") or not settings.PRACTICE_GEOCODER_API_KEY:
         return 0
-    rows = (await db.scalars(
-        select(PracticeCompany).where(PracticeCompany.geocoded_at.is_(None),
-                                      PracticeCompany.legal_address != "").limit(limit)
-    )).all()
-    for company in rows:
-        point = await geocode(company.legal_address)
-        company.geocoded_at = datetime.now(UTC)
-        if point:
-            company.legal_lat, company.legal_lng = (
-                round(Decimal(str(point[0])), 6), round(Decimal(str(point[1])), 6))
+    async with AsyncSessionLocal() as db:
+        rows = (await db.execute(
+            select(PracticeCompany.id, PracticeCompany.legal_address)
+            .where(PracticeCompany.geocoded_at.is_(None), PracticeCompany.legal_address != "")
+            .limit(limit)
+        )).all()
+    for company_id, address in rows:
+        point = await geocode(address)
+        async with AsyncSessionLocal() as db:
+            company = await db.get(PracticeCompany, company_id)
+            company.geocoded_at = datetime.now(UTC)
+            if point:
+                company.legal_lat, company.legal_lng = (
+                    round(Decimal(str(point[0])), 6), round(Decimal(str(point[1])), 6))
+            await db.commit()
     return len(rows)
 
 

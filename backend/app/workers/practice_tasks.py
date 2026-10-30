@@ -63,16 +63,16 @@ async def _sweep_once(now: datetime | None = None) -> dict:
     for pid in overdue_ids:
         try:
             async with AsyncSessionLocal() as db:
-                practice = await engine.fail_if_overdue(db, pid, now)
-                if practice is not None:
-                    await practice_service.notify(db, practice, [{"type": "failed"}])
+                practice, events = await engine.finish_overdue(db, pid, now)
+                if events:
+                    await practice_service.notify(db, practice, events)
                     failed += 1
                 await db.commit()
         except Exception:  # noqa: BLE001
             logger.exception("practice %s: FAILED qilishda xato", pid)
 
+    geocoded = await practice_service.geocode_pending()
     async with AsyncSessionLocal() as db:
-        geocoded = await practice_service.geocode_pending(db)
         checked = await practice_service.check_sites(db)
         cutoff = now - timedelta(days=settings.PRACTICE_PING_RETENTION_DAYS)
         purged = (await db.execute(delete(PracticePing).where(PracticePing.ts < cutoff))).rowcount

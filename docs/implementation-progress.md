@@ -64,7 +64,8 @@ Eski `ttpu_crm` dagi `practice` modulidan ko'chirildi. Spec: `docs/majburiy-amal
 | Worker | `practice_tasks.sweep` (beat, 60 s) — jim sessiyalarni yopadi, muddati o'tganini `failed`, xabar outbox orqali |
 | Bot | menyuda "📍 Majburiy amaliyot"; rozilik → STIR → karta/qo'lda → ofis nuqtasi; `message` + `edited_message` jonli joylashuv; `edited_message` ga ham private filtr |
 | Admin | "Majburiy amaliyot" sahifasi: Progress / Normalar / Kompaniyalar |
-| Testlar | `test_m65` (19): radius chegarasi, 59/60 daqiqa, grace qaytish, signal uzilishi, 4 soatda kesish va minimumni kutish, ertasi kun, bajarildi, rad etishlar, yarim tun, ish vaqti, belgilar soatga ta'sir qilmaydi, sweep + outbox, failed; JWT bilan ping 403, to'liq bot oqimi, kesh/limit, admin ruxsatlari va eksport, bot matnlari 3 tilda |
+| Ko'rib chiqish | mustaqil review 7 nuqson topdi va tuzatildi: Excel formula injeksiyasi, 1-sentabrda kurs oshganda amaliyot yo'qolishi, kamaytirilgan normada FAILED, `requests` menyusi oqimdan chiqarmasligi, talaba kiritgan kompaniya hamma uchun qotishi, tasdiqlanmaganga har live yangilanishda xabar, sweep testlari umumiy bazani o'zgartirishi; har biriga regressiya testi (eski kodda yiqiladi) |
+| Testlar | `test_m65` (28): radius chegarasi, 59/60 daqiqa, grace qaytish, signal uzilishi, 4 soatda kesish va minimumni kutish, ertasi kun, bajarildi, rad etishlar, yarim tun, ish vaqti, belgilar soatga ta'sir qilmaydi, sweep + outbox, failed; JWT bilan ping 403, to'liq bot oqimi, kesh/limit, admin ruxsatlari va eksport, bot matnlari 3 tilda |
 
 Ochiq (F0): KYB provayder tanlanmagan (`null`), geocoder o'chiq, live location chastotasi
 haqiqiy telefonlarda o'lchanmagan.

@@ -856,5 +856,6 @@
   "practice.bot.reason_outside_window": "It is outside working hours now — hours are not counted.",
   "practice.bot.reason_low_accuracy": "Location accuracy is low. Please go to an open area or turn on precise location on your phone.",
   "practice.bot.outside": "You are {distance} m from the office (area {radius} m). Counting starts when you enter the area.",
-  "practice.bot.no_practice_location": "Location is used only for mandatory practice. Please apply in the Mandatory practice section first."
+  "practice.bot.no_practice_location": "Location is used only for mandatory practice. Please apply in the Mandatory practice section first.",
+  "practice.bot.site_own_device": "Please send the office point yourself while you are in the office, using the «📍 Send location» button below — a forwarded location or a place picked on the map is not accepted."
 }

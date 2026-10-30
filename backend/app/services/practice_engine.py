@@ -147,6 +147,17 @@ async def lock(db: AsyncSession, practice_id: uuid.UUID) -> StudentPractice:
     ).scalar_one()
 
 
+def _promote(practice: StudentPractice, at: datetime) -> list[dict]:
+    """Norma allaqachon to'lgan bo'lsa — COMPLETED. Kerak: xodim normani kamaytirsa
+    (20 → 10 soat), 12 soati bor talaba aks holda "kunlik limit" deb rad etilib,
+    davr oxirida FAILED bo'lardi — holat faqat sessiya yopilganda tekshiriladi."""
+    if practice.status == ACTIVE and practice.counted_minutes >= practice.requirement.required_hours * 60:
+        practice.status = COMPLETED
+        practice.completed_at = at
+        return [{"type": "completed"}]
+    return []
+
+
 # ── Sessiyani yopish ──────────────────────────────────────────────────────────
 async def _close(db: AsyncSession, practice: StudentPractice, session: PracticeSession,
                  reason: str, clamp_to: datetime | None = None) -> list[dict]:
@@ -202,7 +213,9 @@ async def _close_due(db: AsyncSession, practice: StudentPractice, session: Pract
     day_end = _day_end(session.local_date)
     if now_day > req.ends_on and session.local_date >= req.ends_on:
         return await _close(db, practice, session, "period_end", clamp_to=day_end), None
-    if now_day != session.local_date:
+    # `>` (`!=` emas): sweep `now` ni boshida oladi — 23:59:50 da boshlangan sweep
+    # 00:00:05 da ochilgan sessiyani "kun tugadi" deb 0 daqiqa bilan yopardi.
+    if now_day > session.local_date:
         return await _close(db, practice, session, "day_end", clamp_to=day_end), None
     if req.window_start and req.window_end:
         window_end = _local_dt(session.local_date, req.window_end)
@@ -259,6 +272,10 @@ async def process_ping(db: AsyncSession, practice_id: uuid.UUID, ping: PingInput
     if ping.ts > (now or datetime.now(UTC)) + FUTURE_TOLERANCE:
         return rejected("invalid_ts")
 
+    promoted = _promote(practice, ping.ts)
+    if promoted:
+        await db.flush()
+        return PingResult(promoted, "completed")
     session = await open_session(db, practice.id)
 
     if not ping.live_period:
@@ -268,6 +285,9 @@ async def process_ping(db: AsyncSession, practice_id: uuid.UUID, ping: PingInput
             PracticePing.practice_id == practice.id, PracticePing.message_id == ping.message_id,
         )))
         if session and seen:
+            # Yangilanishlar parallel ishlanadi (aiogram `handle_as_tasks`): to'xtatishdan
+            # keyin ishlangan eski live ping "stale" bo'lsin, yangi sessiya ochmasin.
+            practice.last_ping_at = max(practice.last_ping_at or ping.ts, ping.ts)
             return PingResult(await _close(db, practice, session, "live_stopped"))
         return rejected("static_location")
 
@@ -351,18 +371,24 @@ async def close_stale(db: AsyncSession, practice_id: uuid.UUID,
     return practice, events
 
 
-async def fail_if_overdue(db: AsyncSession, practice_id: uuid.UUID,
-                          now: datetime) -> StudentPractice | None:
-    """Davri tugagan, norma bajarilmagan amaliyot → FAILED. O'zgarsa amaliyotni qaytaradi."""
+async def finish_overdue(db: AsyncSession, practice_id: uuid.UUID,
+                         now: datetime) -> tuple[StudentPractice, list[dict]]:
+    """Davri tugagan amaliyot: norma to'lgan bo'lsa COMPLETED, aks holda FAILED.
+    Talabaga yuboriladigan hodisalarni qaytaradi (o'zgarmasa — bo'sh)."""
     practice = await lock(db, practice_id)
+    if practice.requirement.ends_on >= local_date(now):
+        return practice, []
+    events: list[dict] = []
     session = await open_session(db, practice.id)
     if session:
-        await _close_due(db, practice, session, now)
-    if practice.status in (ACTIVE, NEEDS_LOCATION) and practice.requirement.ends_on < local_date(now):
+        closed, _ = await _close_due(db, practice, session, now)
+        events += closed
+    events += _promote(practice, now)
+    if practice.status in (ACTIVE, NEEDS_LOCATION):
         practice.status = FAILED
-        await db.flush()
-        return practice
-    return None
+        events.append({"type": "failed"})
+    await db.flush()
+    return practice, events
 
 
 if __name__ == "__main__":  # ponytail: freymvorksiz self-check (sof funksiyalar)

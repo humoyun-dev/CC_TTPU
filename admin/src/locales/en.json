@@ -1249,7 +1249,7 @@
   "practice.col.status": "Status",
   "practice.col.flags": "Flags",
   "practice.col.lastPing": "Last location",
-  "practice.hours": "{{done}} / {{need}} h",
+  "practice.hours": "{{done}} / {{need}} (h:mm)",
   "practice.stir": "TIN {{stir}}",
   "practice.source.registry": "From registry",
   "practice.source.student": "Entered by student",

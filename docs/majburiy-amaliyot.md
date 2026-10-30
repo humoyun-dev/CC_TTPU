@@ -58,6 +58,17 @@ Celery beat `practice-sweep` (`PRACTICE_SWEEP_SECONDS=60`): ping kelmay qolgan s
 yopadi va talabaga **outbox** orqali xabar qo'yadi, davri tugaganlarni `failed` qiladi,
 yuridik manzillarni geokodlaydi, 30 kundan eski xom ping'larni o'chiradi.
 
+Qo'shimcha qoidalar (mustaqil ko'rib chiqishdan keyin, 2026-10-30):
+- Amaliyot talaba bo'yicha topiladi, kurs bo'yicha emas — 1-sentabrda kurs oshsa ham davom etayotgan
+  amaliyot hisoblanaveradi. Kurs faqat yangi arizada (qaysi norma ko'rsatiladi) muhim.
+- Xodim normani kamaytirsa va talabada yetarli soat bo'lsa — keyingi ping'da yoki davr oxirida
+  `completed` (FAILED emas).
+- STIR bo'yicha yagona faqat reestrdan olingan kompaniya; talaba kiritgani har arizaga alohida —
+  birinchi talabaning (xato) yozuvi boshqalarga "topildi" bo'lib chiqmaydi.
+- Ofis nuqtasi faqat talabaning o'z qurilmasidan: uzatilgan joylashuv va xaritadagi joy rad etiladi.
+- Tasdiqlanmagan foydalanuvchining jonli joylashuv yangilanishlariga bot jim turadi.
+- Excel eksportida talaba yozgan matn formula emas, matn bo'lib yoziladi.
+
 Anti-spoof belgilari soatga **ta'sir qilmaydi**, faqat admin'da ko'rinadi:
 `far_from_legal_address`, `address_not_geocoded`, `company_from_student` (amaliyot),
 `zero_accuracy`, `teleport` (sessiya). Fake GPS ilovalariga qarshi 100% himoya yo'q.
@@ -80,4 +91,6 @@ bo'lmaydi — faolsizlantiriladi). Texnik admin kirmaydi: talabaning PII'si ko'r
 3. **Haqiqiy telefonlarda sinov.** iOS/Android'da live location qanchalik tez yangilanishi
    va to'xtatilganda Telegram nima yuborishi o'lchanmagan — GRACE va SIGNAL_GAP shunga qarab
    `.env` da sozlanadi.
-4. Deploy'dan keyin talabalar bo'limni ko'rishi uchun admin'da kamida bitta norma yaratilishi kerak.
+4. Radius chegarasida (120–180 m) turgan telefon "chiqdingiz/qaytdingiz" xabarlarini almashlab
+   yuborishi mumkin — chiqish uchun kichik bufer (masalan radius + 30 m) telefon o'lchovidan keyin.
+5. Deploy'dan keyin talabalar bo'limni ko'rishi uchun admin'da kamida bitta norma yaratilishi kerak.

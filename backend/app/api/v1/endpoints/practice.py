@@ -40,6 +40,7 @@ from app.models.user import User
 from app.schemas.practice import ApplyIn, LookupIn, PingIn, RequirementIn, SiteIn
 from app.services import practice_engine as engine
 from app.services import practice_service as svc
+from app.services.export_service import _put
 
 DB = Annotated[AsyncSession, Depends(get_db)]
 
@@ -296,16 +297,19 @@ async def export_xlsx(
     ws.append([t(f"practice.xlsx.{c}", lang) for c in (
         "student_id", "name", "requirement", "company", "stir", "source",
         "counted", "required", "status", "flags", "completed_at")])
-    for p, s in rows:
+    for r, (p, s) in enumerate(rows, start=2):
         all_flags = list(dict.fromkeys([*p.flags, *flags.get(p.id, [])]))
-        ws.append([
+        # `_put` — matnni MATN qilib yozadi: talaba kiritgan "=HYPERLINK(...)" kompaniya
+        # nomi xodimning Excel'ida formula bo'lib ishga tushmasin.
+        for c, value in enumerate([
             s.student_id_number, f"{s.last_name} {s.first_name}".strip(), p.requirement.title,
             p.company.name, p.company.stir, t(f"practice.source.{p.company.source}", lang),
             round(p.counted_minutes / 60, 2), p.requirement.required_hours,
             t(f"practice.status.{p.status}", lang),
             ", ".join(t(f"practice.flag.{f}", lang) for f in all_flags),
-            p.completed_at.astimezone(TZ).strftime("%Y-%m-%d %H:%M") if p.completed_at else "",
-        ])
+            p.completed_at.astimezone(TZ).strftime("%Y-%m-%d %H:%M") if p.completed_at else None,
+        ], start=1):
+            _put(ws.cell(r, c), value)
     buf = io.BytesIO()
     wb.save(buf)
     audit.record(db, action="practice.export", actor=user, target_type="practice",

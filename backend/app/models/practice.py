@@ -39,11 +39,12 @@ CO_ACTIVE = "active"
 
 
 class PracticeCompany(UUIDMixin, TimestampMixin, Base):
-    """STIR bo'yicha kompaniya. Bir nechta talaba bitta kompaniyada o'tishi mumkin."""
+    """STIR bo'yicha kompaniya. Reestrdan olingani yagona; talaba kiritgani har arizaga alohida."""
 
     __tablename__ = "practice_companies"
 
-    stir: Mapped[str] = mapped_column(String(9), unique=True, nullable=False)
+    # Yagonalik faqat `source='registry'` uchun (migratsiyadagi qisman indeks).
+    stir: Mapped[str] = mapped_column(String(9), nullable=False)
     name: Mapped[str] = mapped_column(String(500), nullable=False)
     legal_address: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     legal_lat: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))

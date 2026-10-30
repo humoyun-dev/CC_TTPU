@@ -856,5 +856,6 @@
   "practice.bot.reason_outside_window": "Hozir ish vaqti emas — soat hisoblanmaydi.",
   "practice.bot.reason_low_accuracy": "Joylashuv aniqligi past. Iltimos, ochiq joyga chiqing yoki telefonda aniq joylashuvni yoqing.",
   "practice.bot.outside": "Siz ofisdan {distance} m uzoqdasiz (hudud {radius} m). Hududga kirganingizda hisob boshlanadi.",
-  "practice.bot.no_practice_location": "Joylashuv faqat majburiy amaliyot uchun ishlatiladi. Iltimos, avval «Majburiy amaliyot» bo'limida ariza bering."
+  "practice.bot.no_practice_location": "Joylashuv faqat majburiy amaliyot uchun ishlatiladi. Iltimos, avval «Majburiy amaliyot» bo'limida ariza bering.",
+  "practice.bot.site_own_device": "Iltimos, ofis nuqtasini o'zingiz ofisda turib, pastdagi «📍 Joylashuvni yuborish» tugmasi bilan yuboring — uzatilgan joylashuv yoki xaritadagi joy qabul qilinmaydi."
 }

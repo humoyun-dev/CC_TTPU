@@ -1249,7 +1249,7 @@
   "practice.col.status": "Holat",
   "practice.col.flags": "Belgilar",
   "practice.col.lastPing": "Oxirgi joylashuv",
-  "practice.hours": "{{done}} / {{need}} soat",
+  "practice.hours": "{{done}} / {{need}} (soat:daq)",
   "practice.stir": "STIR {{stir}}",
   "practice.source.registry": "Reestrdan",
   "practice.source.student": "Talaba kiritgan",

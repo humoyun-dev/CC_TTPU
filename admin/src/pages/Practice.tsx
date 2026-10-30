@@ -57,9 +57,8 @@ const STATUS_VARIANT = {
 } as const;
 const TOOLBAR = "flex min-h-14 flex-wrap items-center gap-2 border-b px-3 py-2";
 
-// Butun qismi PASTGA: 19,97 soat "20 / 20" bo'lib bajarilgandek ko'rinmasin.
-const hours = (min: number, lang: string) =>
-  (Math.floor(min / 6) / 10).toLocaleString(lang.startsWith("en") ? "en-GB" : "ru-RU");
+// soat:daqiqa — bot ("1 soat 35 daq") va sessiyalar jadvali bilan bir xil son; kasrli
+// soat (1,5) yaxlitlanib boshqa ekrandagidan farq qilardi. 1199 daq "19:59", "20:00" emas.
 const hm = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
 
 /**
@@ -265,8 +264,8 @@ function ProgressTab() {
                       <Progress value={pct} className="h-1.5" />
                       <span className="mt-1 block text-xs tabular-nums text-muted-foreground">
                         {t("practice.hours", {
-                          done: hours(p.counted_minutes, i18n.language),
-                          need: hours(p.required_minutes, i18n.language),
+                          done: hm(p.counted_minutes),
+                          need: hm(p.required_minutes),
                         })}{" "}
                         · {pct}%
                       </span>
@@ -305,7 +304,7 @@ function ProgressTab() {
       </Card>
 
       <Dialog open={open !== null} onOpenChange={(v) => !v && setOpen(null)}>
-        <DialogContent className="max-w-3xl">{open && <Sessions row={open} />}</DialogContent>
+        <DialogContent className="max-w-5xl [&>*]:min-w-0">{open && <Sessions row={open} />}</DialogContent>
       </Dialog>
     </div>
   );
@@ -322,8 +321,8 @@ function Sessions({ row }: { row: PracticeRow }) {
         <DialogDescription>
           {row.company_name} · {row.requirement_title} ·{" "}
           {t("practice.hours", {
-            done: hours(row.counted_minutes, i18n.language),
-            need: hours(row.required_minutes, i18n.language),
+            done: hm(row.counted_minutes),
+            need: hm(row.required_minutes),
           })}
         </DialogDescription>
       </DialogHeader>

@@ -28,7 +28,7 @@ depends_on = None
 UPGRADE = [
     """CREATE TABLE practice_companies (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        stir VARCHAR(9) NOT NULL UNIQUE CHECK (stir ~ '^[0-9]{9}$'),
+        stir VARCHAR(9) NOT NULL CHECK (stir ~ '^[0-9]{9}$'),
         name VARCHAR(500) NOT NULL,
         legal_address VARCHAR(500) NOT NULL DEFAULT '',
         legal_lat NUMERIC(9, 6),
@@ -46,6 +46,12 @@ UPGRADE = [
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )""",
+    # STIR bo'yicha YAGONA — faqat reestrdan olingan qator. Talaba kiritgani har
+    # arizaga alohida: birinchi talaba yozgan (xato) nom keyingilarga "topildi"
+    # bo'lib qotib qolmasin — xodimda uni tuzatish yo'li yo'q.
+    """CREATE UNIQUE INDEX uq_practice_company_registry_stir ON practice_companies (stir)
+        WHERE source = 'registry'""",
+    "CREATE INDEX ix_practice_companies_stir ON practice_companies (stir)",
     # Append-only: xarajat hisoboti va talabaning kunlik limiti.
     """CREATE TABLE practice_lookup_logs (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -139,6 +145,8 @@ UPGRADE = [
         UNIQUE (practice_id, message_id, ts)
     )""",
     "CREATE INDEX ix_practice_pings_ts ON practice_pings (ts)",
+    # Har ping'da "oldingi ping" so'raladi; jadval 30 kun saqlanadi.
+    "CREATE INDEX ix_practice_pings_practice_ts ON practice_pings (practice_id, ts DESC)",
 ]
 
 DOWNGRADE = [

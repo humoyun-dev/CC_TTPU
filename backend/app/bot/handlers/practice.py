@@ -5,9 +5,9 @@ ofis nuqtasi. Keyin talaba jonli joylashuv ulashadi: har yangilanish
 (`message` + `edited_message`) serverga ping bo'lib boradi. Soatni SERVER
 hisoblaydi — bot faqat holat o'zgarganda xabar beradi, har ping'da emas.
 
-Router `requests` dan keyin, `actions` dan OLDIN ulanadi: oqim ichida bosilgan
-menyu tugmasi avval shu yerdagi `leave_flow` ga tushib holatni yopishi kerak,
-aks holda keyingi erkin matn STIR deb qabul qilinardi.
+Oqim ichida bosilgan menyu tugmasi `requests.leave_draft` da holatni yopadi
+(u `requests` va `practice` oqimlari uchun bitta) — aks holda keyingi erkin
+matn STIR deb qabul qilinardi.
 """
 from __future__ import annotations
 
@@ -17,8 +17,6 @@ import re
 from datetime import date, datetime
 
 from aiogram import F, Router
-from aiogram.dispatcher.event.bases import SkipHandler
-from aiogram.filters import StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, KeyboardButton, Message, ReplyKeyboardMarkup
@@ -26,7 +24,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.bot import api_client as api
 from app.bot.texts import (
-    MENU, any_menu, clear_prompt, close_buttons, lang_of, menu_btn, not_menu, remember_prompt, tr,
+    MENU, clear_prompt, close_buttons, lang_of, menu_btn, not_menu, remember_prompt, tr,
 )
 
 logger = logging.getLogger("ttpu.bot.practice")
@@ -85,14 +83,6 @@ async def _to_menu(msg: Message, state: FSMContext, lang: str, text: str) -> Non
 
 
 # ── Kirish (menyu) ────────────────────────────────────────────────────────────
-@router.message(StateFilter(PracFlow), any_menu)
-async def leave_flow(msg: Message, state: FSMContext) -> None:
-    """Oqim ichida menyu tugmasi — javob emas, oqimdan chiqish (requests.leave_draft kabi)."""
-    await clear_prompt(msg, state)
-    await state.set_state(None)
-    raise SkipHandler
-
-
 @router.message(menu_btn("menu.practice"))
 async def show_practice(msg: Message, state: FSMContext) -> None:
     lang = await lang_of(state, msg.from_user.id)
@@ -305,6 +295,10 @@ async def change_site(cb: CallbackQuery, state: FSMContext) -> None:
 @router.message(PracFlow.site, F.location)
 async def site_location(msg: Message, state: FSMContext) -> None:
     lang = await lang_of(state, msg.from_user.id)
+    if msg.forward_origin is not None or msg.venue is not None:
+        # Ofis nuqtasi — talabaning o'z qurilmasidan (tugma), uzatilgan yoki joy kartasi emas.
+        await msg.answer(tr("practice.bot.site_own_device", lang))
+        return
     try:
         await api.practice_site(msg.from_user.id, msg.location.latitude, msg.location.longitude)
     except api.BackendError as exc:

@@ -1249,7 +1249,7 @@
   "practice.col.status": "Статус",
   "practice.col.flags": "Отметки",
   "practice.col.lastPing": "Последняя геолокация",
-  "practice.hours": "{{done}} / {{need}} ч",
+  "practice.hours": "{{done}} / {{need}} (ч:мин)",
   "practice.stir": "ИНН {{stir}}",
   "practice.source.registry": "Из реестра",
   "practice.source.student": "Введена студентом",

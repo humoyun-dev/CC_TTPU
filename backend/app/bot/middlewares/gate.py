@@ -19,6 +19,11 @@ from app.core.config import settings
 
 
 class VerifiedOnly(BaseMiddleware):
+    def __init__(self, *, silent: bool = False) -> None:
+        # `silent` — jonli joylashuv tahrirlari (qaror LO): har bir necha soniyada keladi,
+        # tasdiqlanmagan talabaga har biriga "ro'yxatdan o'ting" yuborilmasin.
+        self.silent = silent
+
     async def __call__(self, handler, event, data):
         user = data.get("event_from_user")
         state = data.get("state")
@@ -37,6 +42,8 @@ class VerifiedOnly(BaseMiddleware):
             await state.update_data(verified=True)
             return await handler(event, data)
 
+        if self.silent:
+            return None
         lang = cached.get("language", "UZ")
         text = (
             tr("rf.locked", lang, office=settings.REGISTRY_VERIFY_OFFICE)
