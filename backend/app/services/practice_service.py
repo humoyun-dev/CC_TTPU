@@ -380,7 +380,10 @@ async def progress_extra(db: AsyncSession, p: StudentPractice, view: dict) -> di
     by_day = {d: int(m or 0) for d, m in rows}
     days = [{"date": (since + timedelta(days=i)).isoformat(),
              "minutes": by_day.get(since + timedelta(days=i), 0)} for i in range(HISTORY_DAYS)]
-    remaining = max(0, view["required_minutes"] - view["counted_minutes"])
+    # Ochiq sessiya ham hisobga olinadi — bot jonli xabari va veb sahifa shunday ko'rsatadi,
+    # aks holda bir talabaga ikki joyda ikki xil "qolgan" chiqardi.
+    open_min = (view.get("open_session") or {}).get("minutes", 0)
+    remaining = max(0, view["required_minutes"] - view["counted_minutes"] - open_min)
     days_left = max(0, (p.requirement.ends_on - today).days + 1)
     need = None
     if p.status == ACTIVE and remaining and days_left:

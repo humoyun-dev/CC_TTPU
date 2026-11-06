@@ -22,9 +22,16 @@ import { fmtDateTime } from "@/lib/utils";
  */
 function useHm() {
   const { t } = useTranslation();
+  // Nol qismlar tushiriladi ("0 soat 47 daq" emas, "47 daq"): ayniqsa mobilda
+  // qisqa matn satrga bo'linib ketmaydi va tezroq o'qiladi.
   return (minutes: number | null | undefined) => {
     const m = Math.max(0, Math.round(minutes ?? 0));
-    return t("practice.hm", { h: Math.floor(m / 60), m: String(m % 60).padStart(2, "0") });
+    const h = Math.floor(m / 60);
+    const rest = m % 60;
+    const parts = [];
+    if (h) parts.push(t("practice.hours", { h }));
+    if (rest || !h) parts.push(t("practice.minutes", { m: rest }));
+    return parts.join(" ");
   };
 }
 
@@ -75,7 +82,7 @@ function Body({ data }: { data: PracticeOverview }) {
   return (
     <>
       <Card>
-        <CardContent className="space-y-4 pt-6">
+        <CardContent className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="font-medium">{p.company?.name}</div>
@@ -100,19 +107,21 @@ function Body({ data }: { data: PracticeOverview }) {
             <Progress value={pct} aria-label={t("practice.counted")} />
           </div>
 
-          <div className="grid grid-cols-2 gap-3 text-sm">
-            <Stat
-              label={t("practice.today")}
-              value={t("practice.todayOf", {
-                today: hm(p.today_minutes + open),
-                daily: hm(p.max_daily_minutes),
-              })}
-            />
-            <Stat
-              label={t("practice.remaining")}
-              value={`${hm(Math.max(0, p.required_minutes - counted))} · ${t("practice.daysLeft", { n: p.days_left })}`}
-            />
-          </div>
+          {p.status !== "completed" && (
+            <div className="grid grid-cols-2 gap-3 text-sm">
+              <Stat
+                label={t("practice.today")}
+                value={t("practice.todayOf", {
+                  today: hm(p.today_minutes + open),
+                  daily: hm(p.max_daily_minutes),
+                })}
+              />
+              <Stat
+                label={t("practice.remaining")}
+                value={`${hm(Math.max(0, p.required_minutes - counted))} · ${t("practice.daysLeft", { n: p.days_left })}`}
+              />
+            </div>
+          )}
 
           {p.open_session && (
             <Alert variant={p.open_session.in_grace ? "warning" : "info"}>
@@ -139,12 +148,22 @@ function Body({ data }: { data: PracticeOverview }) {
             </Alert>
           )}
           {p.status === "active" && p.needed_per_day_minutes && (
-            <p className="text-sm text-muted-foreground">
-              {t(p.pace_impossible ? "practice.paceHard" : "practice.pace", {
-                need: hm(p.needed_per_day_minutes),
-                daily: hm(p.max_daily_minutes),
-              })}
-            </p>
+            // Limitdan oshib ketadigan tezlik — OGOHLANTIRISH (alohida blok):
+            // oddiy kulrang matn bo'lsa talaba uni o'tkazib yuborardi.
+            p.pace_impossible ? (
+              <Alert variant="warning">
+                <AlertDescription>
+                  {t("practice.paceHard", {
+                    need: hm(p.needed_per_day_minutes),
+                    daily: hm(p.max_daily_minutes),
+                  })}
+                </AlertDescription>
+              </Alert>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {t("practice.pace", { need: hm(p.needed_per_day_minutes) })}
+              </p>
+            )
           )}
         </CardContent>
       </Card>
@@ -176,7 +195,7 @@ function Body({ data }: { data: PracticeOverview }) {
             {data.sessions.map((s, i) => (
               <RegisterRow key={s.id} index={i} className="space-y-0.5 text-sm">
                 <div className="flex justify-between">
-                  <span>{fmtDateTime(s.started_at)}</span>
+                  <span className="whitespace-nowrap">{fmtDateTime(s.started_at)}</span>
                   <span className="tabular-nums">
                     {s.ended_at
                       ? t("practice.sessionRaw", { raw: s.raw_minutes, credited: hm(s.credited_minutes) })

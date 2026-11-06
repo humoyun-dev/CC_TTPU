@@ -844,3 +844,29 @@ def test_menu_pace_text_in_every_language() -> None:
         assert "02.03" in text and "{" not in text and text.count("\n") >= 3
     hard = {**prc, "needed_per_day_minutes": 300, "pace_impossible": True}
     assert "300" not in _pace_text(hard, "uz") and "5 soat" in _pace_text(hard, "uz")
+
+
+async def test_remaining_counts_open_session_like_live_message_and_web() -> None:
+    """Bot menyusi, jonli xabar va veb bir xil "qolgan" ko'rsatsin: ochiq sessiya ham hisobga olinadi."""
+    today = engine.local_date(datetime.now(UTC))
+    tg, stir, pid = await _world(starts_on=today - timedelta(days=5), ends_on=today + timedelta(days=5))
+    try:
+        async with AsyncSessionLocal() as db:
+            p = await db.get(StudentPractice, pid)
+            now = datetime.now(UTC)
+            db.add(PracticeSession(practice_id=pid, local_date=today, started_at=now - timedelta(minutes=45),
+                                   last_inside_at=now, raw_minutes=0, credited_minutes=0, flags=[]))
+            await db.commit()
+            st = await svc.status(db, await db.get(Student, p.student_id))
+        prc = st["practice"]
+        assert prc["open_session"]["minutes"] >= 44
+        assert prc["remaining_minutes"] == prc["required_minutes"] - prc["open_session"]["minutes"]
+    finally:
+        await _purge(tg, stir)
+
+
+def test_bot_minutes_drop_zero_parts() -> None:
+    from app.bot.handlers.practice import _hm
+
+    assert _hm(47, "uz") == "47 daq" and _hm(240, "uz") == "4 soat" and _hm(80, "uz") == "1 soat 20 daq"
+    assert _hm(0, "ru") == "0 мин" and _hm(120, "en") == "2 h"

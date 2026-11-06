@@ -49,8 +49,13 @@ class PracFlow(StatesGroup):
 
 # ── Formatlash ────────────────────────────────────────────────────────────────
 def _hm(minutes, lang: str) -> str:
+    """Nol qismlar tushiriladi: "47 daq", "4 soat", "1 soat 20 daq" (ilgari "0 soat 47 daq")."""
     h, m = divmod(int(minutes or 0), 60)
-    return tr("practice.hm", lang, h=h, m=f"{m:02d}")
+    if h and m:
+        return tr("practice.hm", lang, h=h, m=f"{m:02d}")
+    if h:
+        return tr("practice.h", lang, h=h)
+    return tr("practice.m", lang, m=m)
 
 
 def _bar(counted, required, width: int = 10) -> str:
@@ -140,12 +145,15 @@ async def show_practice(msg: Message, state: FSMContext) -> None:
     if status == "needs_location":
         await _ask_site(msg, state, lang, prc.get("radius_m"))
     elif status == "active":
-        text = tr("practice.bot.progress", lang, title=html.escape(req["title"]), company=company,
-                  bar=_bar(prc["counted_minutes"], prc["required_minutes"]),
-                  counted=_hm(prc["counted_minutes"], lang), required=_hm(prc["required_minutes"], lang),
-                  today=_hm(prc["today_minutes"], lang), daily=_hm(prc["max_daily_minutes"], lang),
-                  ends=_date(req["ends_on"]))
         open_session = prc.get("open_session")
+        # Ochiq sessiya jamiga qo'shiladi — jonli xabar va veb bilan bir xil son.
+        extra = int(open_session.get("minutes", 0)) if open_session else 0
+        counted = prc["counted_minutes"] + extra
+        text = tr("practice.bot.progress", lang, title=html.escape(req["title"]), company=company,
+                  bar=_bar(counted, prc["required_minutes"]),
+                  counted=_hm(counted, lang), required=_hm(prc["required_minutes"], lang),
+                  today=_hm(prc["today_minutes"] + extra, lang), daily=_hm(prc["max_daily_minutes"], lang),
+                  ends=_date(req["ends_on"]))
         if open_session:
             key = "progress_grace" if open_session.get("in_grace") else "progress_open"
             text += tr(f"practice.bot.{key}", lang, minutes=open_session.get("minutes", 0))
@@ -370,7 +378,9 @@ def _live_text(body: dict, lang: str, *, final: bool = False) -> str:
         key = "live_grace" if open_session.get("in_grace") else "live_open"
         text += tr(f"practice.bot.{key}", lang, minutes=extra)
     elif final:
-        text += tr("practice.bot.live_closed", lang)
+        # Sarlavha ham almashadi: "Soat hisoblanmoqda" ostida "Sessiya yopildi" ziddiyat bo'lardi.
+        head, _, rest = text.partition("\n")
+        text = tr("practice.bot.live_title_final", lang) + "\n" + rest
     return text + tr("practice.bot.live_updated", lang, time=datetime.now(TZ).strftime("%H:%M"))
 
 
