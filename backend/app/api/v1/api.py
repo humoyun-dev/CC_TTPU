@@ -22,6 +22,7 @@ from app.api.v1.endpoints import (
     mfa,
     notifications,
     ops,
+    practice,
     registration,
     registry,
     workbench,
@@ -63,6 +64,9 @@ api_router.include_router(
     workbench.router, prefix="/admin/workbench", tags=["workbench"]
 )
 api_router.include_router(export.router, prefix="/export", tags=["export"])
+# Majburiy amaliyot (qaror LO): bot qismi FAQAT bot tokeni bilan.
+api_router.include_router(practice.router, prefix="/practice", tags=["practice"])
+api_router.include_router(practice.admin_router, prefix="/admin/practice", tags=["practice"])
 # Korxona havolasi — AUTENTIFIKATSIYASIZ (reja §10). Kirish kaliti yo'ldagi
 # token; har amal servisda to'rt tekshiruvdan o'tadi.
 api_router.include_router(employer.router, prefix="/employer", tags=["employer"])

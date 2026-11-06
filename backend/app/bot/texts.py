@@ -45,6 +45,7 @@ _MENU_ITEMS = (
     ("menu.language", "🌐"),
     ("menu.web_password", "🔑"),
     ("menu.next_steps", "🧭"),
+    ("menu.practice", "📍"),
 )
 
 
@@ -71,6 +72,8 @@ def MENU(lang: str = "UZ") -> ReplyKeyboardMarkup:  # noqa: N802 — klaviatura 
         # unga yaramaydi — bu tugma uning yagona yo'li.
         [KeyboardButton(text=menu_label("menu.next_steps", lang)),
          KeyboardButton(text=menu_label("menu.web_password", lang))],
+        # Majburiy amaliyot (qaror LO) — soat jonli joylashuv bo'yicha.
+        [KeyboardButton(text=menu_label("menu.practice", lang))],
     ]
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
 

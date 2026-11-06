@@ -310,3 +310,29 @@ async def assistant_chat(tg: int, messages: list[dict], mode: str = "career") ->
         json={"messages": messages, "mode": mode},
     )
     return r.json()
+
+
+# ── Majburiy amaliyot (qaror LO) ──────────────────────────────────────────
+
+async def practice_status(tg: int) -> dict:
+    return (await _request("GET", "/practice/status", headers=_svc_headers(tg))).json()
+
+
+async def practice_lookup(tg: int, stir: str) -> dict:
+    return (await _request("POST", "/practice/company/lookup", headers=_svc_headers(tg),
+                           json={"stir": stir})).json()
+
+
+async def practice_apply(tg: int, stir: str, manual: dict | None) -> dict:
+    return (await _request("POST", "/practice/apply", headers=_svc_headers(tg),
+                           json={"stir": stir, "location_consent": True, "manual": manual})).json()
+
+
+async def practice_site(tg: int, latitude: float, longitude: float) -> dict:
+    return (await _request("POST", "/practice/site", headers=_svc_headers(tg),
+                           json={"latitude": latitude, "longitude": longitude})).json()
+
+
+async def practice_ping(tg: int, payload: dict) -> dict:
+    """Jonli joylashuvning har yangilanishi. Soatni server hisoblaydi."""
+    return (await _request("POST", "/practice/ping", headers=_svc_headers(tg), json=payload)).json()

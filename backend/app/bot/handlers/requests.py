@@ -27,6 +27,7 @@ from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.bot import api_client as api
+from app.bot.handlers.practice import PracFlow
 from app.bot.texts import (
     MENU, any_menu, clear_prompt, close_buttons, lang_of, menu_btn, not_menu, remember_prompt, tr,
 )
@@ -154,9 +155,13 @@ async def _save_and_continue(
 
 # ── Kirish ─────────────────────────────────────────────────────────────────
 
-@router.message(StateFilter(ReqFlow), any_menu)
+@router.message(StateFilter(ReqFlow, PracFlow), any_menu)
 async def leave_draft(msg: Message, state: FSMContext) -> None:
-    """Qoralama ichida menyu tugmasi — JAVOB EMAS, oqimdan chiqish.
+    """Qoralama (yoki majburiy amaliyot arizasi) ichida menyu tugmasi — JAVOB EMAS, oqimdan chiqish.
+
+    Ikkala oqim shu BITTA handlerda: `requests` routeri `practice` dan oldin ulanadi, ya'ni
+    amaliyotdagi o'z handleri "Mening arizalarim" ni ko'rmasdi va holat ochiq qolib,
+    keyingi erkin matn STIR/kompaniya nomi bo'lib qabul qilinardi (qaror LO).
 
     Qoralama serverda qoladi ("Ariza berish" uni davom ettiradi). Savolning
     tugmalari olinadi (ekranda osilib qolmasin) va holat yopiladi; keyin

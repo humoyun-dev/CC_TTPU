@@ -23,6 +23,14 @@ from app.models.job import Job
 from app.models.knowledge import KnowledgeChunk, KnowledgeDocument
 from app.models.memory import StudentMemory
 from app.models.report import ReportSnapshot
+from app.models.practice import (
+    PracticeCompany,
+    PracticeLookupLog,
+    PracticePing,
+    PracticeRequirement,
+    PracticeSession,
+    StudentPractice,
+)
 from app.models.placement import (
     CandidateList,
     CandidateListMember,
@@ -73,4 +81,11 @@ __all__ = [
     "FollowUpTask",
     "StatusEvent",
     "NotificationOutbox",
+    # 0029 — majburiy amaliyot (qaror LO)
+    "PracticeCompany",
+    "PracticeLookupLog",
+    "PracticeRequirement",
+    "StudentPractice",
+    "PracticeSession",
+    "PracticePing",
 ]

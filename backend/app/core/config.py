@@ -132,6 +132,28 @@ class Settings(BaseSettings):
     # esa portlash bo'lmaydi (bir tikda 50 qator).
     EMBEDDING_TICK_SECONDS: int = 60
 
+    # ── Majburiy amaliyot (qaror LO) ──
+    # Soatni tizim hisoblaydi: talaba live location ulashadi, ofis nuqtasidan
+    # radius ichidagi vaqt yoziladi. GRACE/SIGNAL_GAP haqiqiy telefonlarda
+    # o'lchangach `.env` da aniqlanadi (live location qanchalik tez yangilanadi).
+    PRACTICE_RADIUS_M: int = 150
+    PRACTICE_GRACE_MIN: int = 5          # hududdan chiqqach qaytish uchun vaqt
+    PRACTICE_SIGNAL_GAP_MIN: int = 15    # shuncha ping kelmasa sessiya yopiladi
+    PRACTICE_MAX_ACCURACY_M: int = 100   # undan yomon aniqlikdagi ping hisobga olinmaydi
+    PRACTICE_PING_RETENTION_DAYS: int = 30
+    PRACTICE_SWEEP_SECONDS: int = 60
+    # STIR qidiruvi — pullik KYB servis. "null" = har doim "topilmadi" (talaba
+    # o'zi kiritadi); aks holda provayder klassining dotted path'i.
+    PRACTICE_COMPANY_LOOKUP_PROVIDER: str = "null"
+    PRACTICE_COMPANY_LOOKUP_API_KEY: str = ""
+    PRACTICE_COMPANY_LOOKUP_TIMEOUT_S: int = 10
+    PRACTICE_LOOKUP_DAILY_LIMIT: int = 5     # talaba boshiga pullik so'rov
+    PRACTICE_LOOKUP_CACHE_DAYS: int = 90
+    # Yuridik manzil geokodi — faqat "ofis uzoqda" belgisi uchun. "null" | "yandex".
+    PRACTICE_GEOCODER_PROVIDER: str = "null"
+    PRACTICE_GEOCODER_API_KEY: str = ""
+    PRACTICE_FAR_FROM_LEGAL_KM: float = 3.0
+
     # ── Sig'im: ulanishlar havzasi ──────────────────────────────────────
     # SQLAlchemy standarti 5 + 10 overflow. Bu bitta jarayon uchun ham kam:
     # 15 ta bir vaqtdagi so'rovdan keyin qolganlari HAVZADA navbatga turadi

@@ -766,7 +766,8 @@ def test_student_texts_are_polite_and_translated() -> None:
     root = Path(__file__).resolve().parent.parent
     # Fayl formatlari va o'lchov birligi ham qisqartma — baqirish emas.
     acronyms = {"TTPU", "IELTS", "TOPIK", "TORFL", "PDF", "GPA", "CEFR", "YYYY", "ГГГГ", "ММ", "ДД", "ИИ",
-                "PNG", "JPEG", "МБ"}
+                "PNG", "JPEG", "МБ",
+                "STIR", "ИНН"}   # soliq raqami (qaror LO) — rasmiy qisqartma
     # lotin 3+ ("SIZ"), kirill 2+ ("ВЫ") — qisqaroq lotin so'zlar (AI, ID, CV) atama
     shout = re.compile(r"\b(?:[A-Z]{3,}|[А-ЯЁ]{2,})\b")
     loud = []
