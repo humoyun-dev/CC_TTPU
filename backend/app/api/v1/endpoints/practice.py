@@ -27,7 +27,7 @@ from app.core.database import get_db
 from app.core.i18n import t
 from app.core.pagination import Paginate
 from app.core.permissions import Perm, require_perm
-from app.core.security import ActingUser, require_bot_service
+from app.core.security import ActingUser, CurrentUser, require_bot_service
 from app.models.catalog import CatalogItem
 from app.models.practice import (
     PracticeCompany,
@@ -46,6 +46,7 @@ DB = Annotated[AsyncSession, Depends(get_db)]
 
 router = APIRouter(dependencies=[Depends(require_bot_service)])
 admin_router = APIRouter()
+student_router = APIRouter()
 
 Reader = Annotated[User, Depends(require_perm(Perm.PRACTICE_READ))]
 Manager = Annotated[User, Depends(require_perm(Perm.PRACTICE_MANAGE))]
@@ -98,6 +99,19 @@ async def bot_ping(payload: PingIn, user: ActingUser, db: DB) -> dict:
     view = await svc.practice_view(db, practice)
     return {**view, "events": result.events, "reason": result.reason,
             "inside": result.inside, "distance_m": result.distance_m}
+
+
+# ── Talaba (veb): faqat O'QISH ────────────────────────────────────────────────
+@student_router.get("")
+async def my_progress(user: CurrentUser, db: DB) -> dict:
+    """Talabaning o'z progressi. Yozish yo'li yo'q: soat faqat bot ping'idan keladi."""
+    student = await svc.student_of(db, user)
+    st = await svc.status(db, student)
+    practice = await svc.current_practice(db, student)
+    sessions = []
+    if st["practice"] and practice:
+        sessions = await svc.recent_sessions(db, practice)
+    return {**st, "sessions": sessions}
 
 
 # ── Xodim: normalar ───────────────────────────────────────────────────────────

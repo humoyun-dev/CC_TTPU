@@ -66,6 +66,7 @@ api_router.include_router(
 api_router.include_router(export.router, prefix="/export", tags=["export"])
 # Majburiy amaliyot (qaror LO): bot qismi FAQAT bot tokeni bilan.
 api_router.include_router(practice.router, prefix="/practice", tags=["practice"])
+api_router.include_router(practice.student_router, prefix="/my-practice", tags=["practice"])
 api_router.include_router(practice.admin_router, prefix="/admin/practice", tags=["practice"])
 # Korxona havolasi — AUTENTIFIKATSIYASIZ (reja §10). Kirish kaliti yo'ldagi
 # token; har amal servisda to'rt tekshiruvdan o'tadi.

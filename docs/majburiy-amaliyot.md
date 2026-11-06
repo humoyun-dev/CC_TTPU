@@ -73,6 +73,19 @@ Anti-spoof belgilari soatga **ta'sir qilmaydi**, faqat admin'da ko'rinadi:
 `far_from_legal_address`, `address_not_geocoded`, `company_from_student` (amaliyot),
 `zero_accuracy`, `teleport` (sessiya). Fake GPS ilovalariga qarshi 100% himoya yo'q.
 
+## 3.1. Talabaga progress ko'rsatish
+
+- **Botda jonli xabar.** Hududga kirganda bitta progress xabari yuboriladi va keyin o'zi
+  yangilanadi (`edit`, kamida 5 daqiqada bir marta, `LIVE_EDIT_SEC`) — yangi xabar yuborilmaydi,
+  chat to'lib ketmasin. Sessiya yopilganda xabar yakuniy holatga o'tadi. Ochiq sessiya daqiqalari
+  jami va "bugun" ga qo'shib ko'rsatiladi. Xabar ixtiyoriy: xato bo'lsa soat hisobiga ta'sir qilmaydi.
+  Sweep yopgan (signal uzilgan) sessiyada xabar eskirib qolishi mumkin — shuning uchun unda
+  "Yangilandi: HH:MM" turadi.
+- **Bot menyusi.** Progressga oxirgi 5 kun, qolgan vaqt/kunlar va "kuniga qancha kerak" qo'shildi.
+  Kerakli tezlik kunlik limitdan oshsa, talabaga ogohlantirish chiqadi (`pace_impossible`).
+- **Student web.** `/my-practice` (talaba JWT, faqat o'qish) va "Majburiy amaliyot" sahifasi;
+  menyu punkti faqat norma belgilangan talabaga ko'rinadi. Yozish yo'li ATAYLAB yo'q.
+
 ## 4. Admin
 
 `/admin/practice/*`, sahifa "Majburiy amaliyot" (Progress / Normalar / Kompaniyalar).

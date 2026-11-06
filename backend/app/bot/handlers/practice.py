@@ -14,15 +14,18 @@ from __future__ import annotations
 import html
 import logging
 import re
+import time
 from datetime import date, datetime
 
 from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import CallbackQuery, KeyboardButton, Message, ReplyKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.bot import api_client as api
+from app.core.academic import TZ
 from app.bot.texts import (
     MENU, clear_prompt, close_buttons, lang_of, menu_btn, not_menu, remember_prompt, tr,
 )
@@ -58,6 +61,35 @@ def _bar(counted, required, width: int = 10) -> str:
 def _date(iso: str) -> str:
     try:
         return date.fromisoformat(iso).strftime("%d.%m.%Y")
+    except (TypeError, ValueError):
+        return iso or ""
+
+
+def _pace_text(prc: dict, lang: str) -> str:
+    """Oxirgi kunlar va "kuniga qancha kerak" — menyudagi progressga qo'shimcha."""
+    out = ""
+    days = prc.get("recent_days") or []
+    if any(d["minutes"] for d in days):
+        rows = "\n".join(
+            f"{_short_date(d['date'])} — {_hm(d['minutes'], lang)}" if d["minutes"]
+            else f"{_short_date(d['date'])} — ·"
+            for d in reversed(days)
+        )
+        out += tr("practice.bot.progress_days", lang, rows=rows)
+    if prc.get("remaining_minutes"):
+        out += tr("practice.bot.progress_left", lang, remaining=_hm(prc["remaining_minutes"], lang),
+                  days=prc.get("days_left", 0))
+        need = prc.get("needed_per_day_minutes")
+        if need:
+            key = "progress_pace_hard" if prc.get("pace_impossible") else "progress_pace"
+            out += tr(f"practice.bot.{key}", lang, need=_hm(need, lang),
+                      daily=_hm(prc.get("max_daily_minutes"), lang))
+    return out
+
+
+def _short_date(iso: str) -> str:
+    try:
+        return date.fromisoformat(iso).strftime("%d.%m")
     except (TypeError, ValueError):
         return iso or ""
 
@@ -117,6 +149,7 @@ async def show_practice(msg: Message, state: FSMContext) -> None:
         if open_session:
             key = "progress_grace" if open_session.get("in_grace") else "progress_open"
             text += tr(f"practice.bot.{key}", lang, minutes=open_session.get("minutes", 0))
+        text += _pace_text(prc, lang)
         items = [("how_btn", "prc:how")]
         if prc.get("site_changes_left") and not open_session:
             items.append(("change_site_btn", "prc:site"))
@@ -317,6 +350,68 @@ async def site_other(msg: Message, state: FSMContext) -> None:
 
 # ── Jonli joylashuv → ping ────────────────────────────────────────────────────
 _REJECTED = ("static_location", "forwarded", "out_of_period", "not_active", "completed")
+# ── Jonli progress xabari ─────────────────────────────────────────────────────
+# Hududga kirganda BITTA xabar yuboriladi va keyin o'zi yangilanib turadi (edit) —
+# yangi xabar yubormaymiz, aks holda soatlab ulashilgan joylashuv chatni to'ldirardi.
+LIVE_EDIT_SEC = 300   # Telegram tahrir chegarasidan ancha past, ya'ni xavfsiz
+
+
+def _live_text(body: dict, lang: str, *, final: bool = False) -> str:
+    open_session = None if final else body.get("open_session")
+    extra = int(open_session.get("minutes", 0)) if open_session else 0
+    counted = int(body.get("counted_minutes") or 0) + extra
+    required = int(body.get("required_minutes") or 0)
+    text = tr("practice.bot.live", lang,
+              company=html.escape((body.get("company") or {}).get("name", "")),
+              bar=_bar(counted, required), counted=_hm(counted, lang), required=_hm(required, lang),
+              today=_hm(int(body.get("today_minutes") or 0) + extra, lang),
+              daily=_hm(body.get("max_daily_minutes"), lang))
+    if open_session:
+        key = "live_grace" if open_session.get("in_grace") else "live_open"
+        text += tr(f"practice.bot.{key}", lang, minutes=extra)
+    elif final:
+        text += tr("practice.bot.live_closed", lang)
+    return text + tr("practice.bot.live_updated", lang, time=datetime.now(TZ).strftime("%H:%M"))
+
+
+async def _edit_live(msg: Message, live: dict, text: str) -> bool:
+    """False — xabar o'chirilgan/yo'q, ya'ni yangisini yuborish kerak."""
+    try:
+        await msg.bot.edit_message_text(text, chat_id=msg.chat.id, message_id=live["msg_id"])
+        return True
+    except TelegramBadRequest as exc:
+        if "not modified" in str(exc).lower():
+            return True
+        logger.info("jonli progress xabarini tahrirlab bo'lmadi: %s", exc)
+        return False
+
+
+async def _sync_live(msg: Message, state: FSMContext, body: dict, lang: str, edited: bool) -> None:
+    data = await state.get_data()
+    live = data.get("prc_live")
+    events = {ev.get("type") for ev in body.get("events") or []}
+    closed = "session_closed" in events or "completed" in events
+
+    if closed:
+        if live:
+            await _edit_live(msg, live, _live_text(body, lang, final=True))
+        await state.update_data(prc_live=None)
+        return
+    if not body.get("open_session"):
+        return
+
+    # Boshqa jonli joylashuv (yangi sessiya) — eski xabar o'rniga yangisi.
+    fresh = live is None or "entered" in events
+    if not fresh and edited and time.time() - live.get("at", 0) < LIVE_EDIT_SEC:
+        return
+    text = _live_text(body, lang)
+    if not fresh and await _edit_live(msg, live, text):
+        await state.update_data(prc_live={**live, "at": time.time()})
+        return
+    sent = await msg.answer(text)
+    await state.update_data(prc_live={"msg_id": sent.message_id, "at": time.time()})
+
+
 _REASONS = ("daily_limit", "outside_window", "low_accuracy")
 
 
@@ -385,6 +480,10 @@ async def _ping(msg: Message, state: FSMContext, edited: bool) -> None:
     lang = await lang_of(state, msg.from_user.id)
     for text in render_events(body, lang, edited):
         await msg.answer(text)
+    try:
+        await _sync_live(msg, state, body, lang, edited)
+    except Exception:   # progress xabari ixtiyoriy: soat hisobi unga bog'liq emas
+        logger.exception("jonli progress xabari")
 
 
 @router.message(F.location)
