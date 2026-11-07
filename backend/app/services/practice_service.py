@@ -35,6 +35,7 @@ from app.models.practice import (
     PracticeCompany,
     PracticeLookupLog,
     PracticeRequirement,
+    PracticeSession,
     StudentPractice,
 )
 from app.models.student import Student
@@ -352,8 +353,58 @@ async def status(db: AsyncSession, student: Student) -> dict:
         practice = None
     if practice:
         requirement = practice.requirement
-    return {"requirement": requirement_view(requirement),
-            "practice": await practice_view(db, practice) if practice else None}
+    view = None
+    if practice:
+        view = await practice_view(db, practice)
+        view.update(await progress_extra(db, practice, view))
+    return {"requirement": requirement_view(requirement), "practice": view}
+
+
+HISTORY_DAYS = 5
+
+
+async def progress_extra(db: AsyncSession, p: StudentPractice, view: dict) -> dict:
+    """Talabaga progress ko'rsatish uchun qo'shimcha: oxirgi kunlar va "kuniga qancha kerak".
+
+    Hisob faqat YOPILGAN sessiyalar bo'yicha (`counted_minutes` bilan bir xil asos), ochiq
+    sessiya alohida (`open_session`) ko'rsatiladi — ikki marta sanalmasin.
+    """
+    today = engine.local_date(datetime.now(UTC))
+    since = today - timedelta(days=HISTORY_DAYS - 1)
+    rows = (await db.execute(
+        select(PracticeSession.local_date, func.sum(PracticeSession.credited_minutes))
+        .where(PracticeSession.practice_id == p.id, PracticeSession.local_date >= since,
+               PracticeSession.ended_at.is_not(None))
+        .group_by(PracticeSession.local_date)
+    )).all()
+    by_day = {d: int(m or 0) for d, m in rows}
+    days = [{"date": (since + timedelta(days=i)).isoformat(),
+             "minutes": by_day.get(since + timedelta(days=i), 0)} for i in range(HISTORY_DAYS)]
+    # Ochiq sessiya ham hisobga olinadi — bot jonli xabari va veb sahifa shunday ko'rsatadi,
+    # aks holda bir talabaga ikki joyda ikki xil "qolgan" chiqardi.
+    open_min = (view.get("open_session") or {}).get("minutes", 0)
+    remaining = max(0, view["required_minutes"] - view["counted_minutes"] - open_min)
+    days_left = max(0, (p.requirement.ends_on - today).days + 1)
+    need = None
+    if p.status == ACTIVE and remaining and days_left:
+        # Kuniga limitdan oshib bo'lmaydi: shuncha kun yetmasa, talaba buni oldindan bilishi kerak.
+        need = -(-remaining // days_left)
+    return {"recent_days": days, "remaining_minutes": remaining, "days_left": days_left,
+            "needed_per_day_minutes": need,
+            "pace_impossible": bool(need and need > view["max_daily_minutes"])}
+
+
+async def recent_sessions(db: AsyncSession, p: StudentPractice, limit: int = 30) -> list[dict]:
+    """Talabaga ko'rinadigan sessiyalar tarixi (anti-spoof belgilarisiz)."""
+    rows = (await db.scalars(
+        select(PracticeSession).where(PracticeSession.practice_id == p.id)
+        .order_by(PracticeSession.started_at.desc()).limit(limit)
+    )).all()
+    iso = lambda v: v.isoformat() if v else None  # noqa: E731
+    return [{"id": str(s.id), "local_date": s.local_date.isoformat(),
+             "started_at": iso(s.started_at), "ended_at": iso(s.ended_at),
+             "end_reason": s.end_reason, "raw_minutes": s.raw_minutes,
+             "credited_minutes": s.credited_minutes} for s in rows]
 
 
 # ── Sweep bildirishnomalari (outbox) ──────────────────────────────────────────

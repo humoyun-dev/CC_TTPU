@@ -299,6 +299,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ accept, note, document_ids }),
     }),
+  myPractice: () => req<PracticeOverview>("/my-practice"),
   consents: () => req<Consent[]>("/consents"),
   revokeConsent: (id: string) =>
     req<Consent>(`/consents/${id}/revoke`, { method: "POST" }),
@@ -496,6 +497,39 @@ export type MyApplication = {
     format: string;
     location: string | null;
   } | null;
+};
+export type PracticeOverview = {
+  requirement: {
+    title: string;
+    required_hours: number;
+    max_daily_hours: number;
+    min_session_minutes: number;
+    starts_on: string;
+    ends_on: string;
+  } | null;
+  practice: {
+    status: "needs_location" | "active" | "completed" | "failed";
+    company: { name: string } | null;
+    counted_minutes: number;
+    required_minutes: number;
+    today_minutes: number;
+    max_daily_minutes: number;
+    open_session: { started_at: string; minutes: number; in_grace: boolean } | null;
+    recent_days: { date: string; minutes: number }[];
+    remaining_minutes: number;
+    days_left: number;
+    needed_per_day_minutes: number | null;
+    pace_impossible: boolean;
+  } | null;
+  sessions: {
+    id: string;
+    local_date: string;
+    started_at: string;
+    ended_at: string | null;
+    end_reason: string | null;
+    raw_minutes: number;
+    credited_minutes: number;
+  }[];
 };
 export type Consent = {
   id: string;

@@ -9,6 +9,7 @@ import {
   FileText,
   HandHelping,
   LogOut,
+  MapPin,
   Menu,
   ShieldCheck,
   Sparkles,
@@ -46,11 +47,17 @@ export function useNavItems(): NavItem[] {
   // Nega umuman kerak: Telegram bog'lamagan foydalanuvchi uchun ilova
   // ichidagi ro'yxat YAGONA kanal — sonsiz u yangi xabar borligini bilmaydi.
   const { data: unread } = useApi(() => api.unreadCount(), []);
+  // "Majburiy amaliyot" faqat norma belgilangan talabaga ko'rinadi: aks holda
+  // ko'pchilikka bo'sh sahifaga havola bo'lib turardi.
+  const { data: practice } = useApi(() => api.myPractice(), []);
   return [
     { to: "/jobs", label: t("nav.jobs"), icon: Briefcase },
     { to: "/requests", label: t("nav.requests"), icon: HandHelping },
     { to: "/applications", label: t("nav.applications"), icon: FileText },
     { to: "/notifications", label: t("nav.notifications"), icon: Bell, count: unread?.unread },
+    ...(practice?.requirement
+      ? [{ to: "/practice", label: t("nav.practice"), icon: MapPin }]
+      : []),
     { to: "/consents", label: t("nav.consents"), icon: ShieldCheck },
     { to: "/documents", label: t("nav.documents"), icon: FileCheck2 },
     { to: "/profile", label: t("nav.profile"), icon: User },
