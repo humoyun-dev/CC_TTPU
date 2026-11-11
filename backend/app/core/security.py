@@ -112,7 +112,11 @@ def verify_telegram_init_data(init_data: str, *, max_age_seconds: int = 86400) -
         raise HTTPException(status_code=401, detail="initData formati buzuq") from exc
 
     received_hash = parsed.pop("hash", None)
-    parsed.pop("signature", None)  # uchinchi-tomon Ed25519 imzosi — HMAC tekshiruviga kirmaydi
+    # `signature` (Ed25519, uchinchi tomon tekshiruvi uchun) OLIB TASHLANMAYDI: bot token
+    # bilan HMAC tekshiruvida data-check-string "barcha qabul qilingan maydonlar"dan
+    # (faqat `hash` dan tashqari) tuziladi. Uni chiqarib tashlash yangi Telegram
+    # mijozlarida (initData'da `signature` bor) har bir Mini App kirishini 401 qilardi.
+    # `hash` bilan birga faqat Ed25519 tekshiruvida chiqariladi — bu yerda emas.
     if not received_hash:
         raise HTTPException(status_code=401, detail="initData: hash yo'q")
 

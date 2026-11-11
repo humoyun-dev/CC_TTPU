@@ -79,6 +79,8 @@
   "login.noAccount": "Hisobingiz yo'qmi? Ro'yxatdan o'ting",
   "login.haveAccount": "Hisobingiz bormi? Kirish",
   "login.verifying": "Pochta tasdiqlanmoqda…",
+  "login.telegramSigningIn": "Telegram orqali kirilmoqda…",
+  "login.telegramFailed": "Telegram orqali kirib bo'lmadi. Iltimos, ID va parolingiz bilan kiring yoki ilovani qayta oching.",
   "login.notStudent": "Bu hisob talaba hisobi emas. Mas'ul xodim paneliga /admin/ orqali kiring.",
   "profile.telegram": "Telegram",
   "profile.telegramLinked": "Telegram hisobingiz bog'langan:",

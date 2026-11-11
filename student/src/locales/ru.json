@@ -79,6 +79,8 @@
   "login.noAccount": "Нет аккаунта? Зарегистрируйтесь",
   "login.haveAccount": "Уже есть аккаунт? Войти",
   "login.verifying": "Подтверждение почты…",
+  "login.telegramSigningIn": "Выполняется вход через Telegram…",
+  "login.telegramFailed": "Не удалось войти через Telegram. Пожалуйста, войдите по ID и паролю или откройте приложение заново.",
   "login.notStudent": "Это не студенческий аккаунт. Панель сотрудника — по адресу /admin/.",
   "profile.telegram": "Telegram",
   "profile.telegramLinked": "Ваш Telegram привязан:",

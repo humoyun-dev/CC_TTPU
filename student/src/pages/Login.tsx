@@ -8,6 +8,7 @@ import { ProfileForm, emptyProfile } from "@/components/ProfileForm";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { LoadError } from "@/components/ui/alert";
+import { autoLogin, miniAppInitData } from "@/lib/telegram";
 
 /**
  * `register` — profil formasi (POCHTA SO'RALMAYDI, 0017).
@@ -20,6 +21,7 @@ type Mode =
   | "register"
   | "waitBot"
   | "verifying"
+  | "telegram"
   | "reset"
   | "resetSent"
   | "setPassword";
@@ -45,6 +47,8 @@ export function Login() {
   const [mode, setMode] = useState<Mode>(() => {
     if (tokenFromHash()) return "verifying";
     if (setPasswordTokenFromHash()) return "setPassword";
+    // Mini App: forma bir lahza ham ko'rinmasin — kirish natijasini kutamiz.
+    if (miniAppInitData() && !autoLogin.disabled()) return "telegram";
     return "login";
   });
   const [pwToken, setPwToken] = useState<string | null>(() => setPasswordTokenFromHash());
@@ -72,16 +76,25 @@ export function Login() {
     }
   }, [programs]);
 
-  // Telegram Mini App — initData bo'lsa parolsiz kirish
+  // Telegram Mini App — initData bo'lsa parolsiz kirish.
+  //
+  // Xato ILGARI jim yutilardi (`.catch(() => {})`): talaba sababsiz login
+  // formasida qolardi va masalan "Telegram profilga bog'lanmagan" (404) degan,
+  // nima qilishni aytadigan server xabarini hech qachon ko'rmasdi. Endi xabar
+  // forma ostida chiqadi. StrictMode effektni ikki marta ishga tushiradi —
+  // ref bilan bir martaga qulflanadi.
+  const tgStarted = useRef(false);
   useEffect(() => {
-    const tg = (window as { Telegram?: { WebApp?: { initData?: string } } }).Telegram?.WebApp;
-    if (tg?.initData) {
-      void api
-        .telegramLogin(tg.initData)
-        .then((r) => setToken(r.access_token))
-        .catch(() => {});
-    }
-  }, [setToken]);
+    if (mode !== "telegram" || tgStarted.current) return;
+    tgStarted.current = true;
+    api
+      .telegramLogin(miniAppInitData())
+      .then((r) => setToken(r.access_token))
+      .catch((e) => {
+        setMode("login");
+        setMsg(e instanceof ApiError ? e.message : t("login.telegramFailed"));
+      });
+  }, [mode, setToken, t]);
 
   // Pochtadagi tasdiqlash havolasi.
   // StrictMode dev'da effektni IKKI marta ishga tushiradi; token esa bir martalik —
@@ -129,6 +142,14 @@ export function Login() {
   });
 
   const doTelegramSignIn = run(async () => {
+    // Mini App ichida imzolangan initData allaqachon bor: botga o'tib tasdiqlash
+    // shart emas (chiqib ketgandan keyin qayta kirish shu tugma orqali).
+    if (miniAppInitData()) {
+      setMsg("");
+      tgStarted.current = false;
+      setMode("telegram");
+      return;
+    }
     const r = await api.telegramSignInStart();
     setWait({ kind: "login", token: r.token, link: r.deep_link });
     setMode("waitBot");
@@ -254,6 +275,12 @@ export function Login() {
           <div className="pt-5">
           {mode === "verifying" && (
             <p className="py-4 text-center text-sm text-muted-foreground">{t("login.verifying")}</p>
+          )}
+
+          {mode === "telegram" && (
+            <p role="status" className="py-4 text-center text-sm text-muted-foreground">
+              {t("login.telegramSigningIn")}
+            </p>
           )}
 
           {mode === "waitBot" && wait && (

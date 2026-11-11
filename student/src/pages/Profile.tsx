@@ -9,6 +9,7 @@ import { toast } from "@/components/ui/sonner";
 import { Input, Label } from "@/components/ui/input";
 import { Badge, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NextSteps } from "@/components/Career";
+import { webApp } from "@/lib/telegram";
 
 export function Profile() {
   const { t, i18n } = useTranslation();
@@ -61,8 +62,7 @@ export function Profile() {
         return;
       }
       setTgLink(r.deep_link);
-      const tg = (window as { Telegram?: { WebApp?: { openTelegramLink?: (u: string) => void } } })
-        .Telegram?.WebApp;
+      const tg = webApp();
       if (r.deep_link && tg?.openTelegramLink) tg.openTelegramLink(r.deep_link);
       await refresh();
     } catch (e) {

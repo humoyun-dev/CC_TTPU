@@ -49,6 +49,11 @@ class Settings(BaseSettings):
     TELEGRAM_CHANNEL_ID: str = ""
     # Web'da olingan bir martalik bog'lash tokeni shuncha yashaydi
     TELEGRAM_LINK_TTL_SECONDS: int = 600
+    # Bot ishga tushganda chat menyu tugmasini Mini App'ga (`PUBLIC_BASE_URL`) o'rnatadi.
+    # Standart O'CHIQ: tugma DARHOL barcha foydalanuvchilarga ko'rinadi, shuning uchun
+    # uni egasi ongli ravishda yoqadi. O'chiq bo'lsa tugmaga TEGILMAYDI (BotFather'da
+    # qo'lda qo'yilgani bosib ketilmaydi). URL https bo'lishi shart — Telegram talabi.
+    TELEGRAM_MINI_APP_MENU: bool = False
     # Bot jarayoni backend API'ga shu manzil orqali murojaat qiladi (compose: api xizmati)
     BACKEND_INTERNAL_URL: str = "http://api:8000"
 
