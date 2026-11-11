@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, token, type Me } from "./api";
+import { autoLogin } from "./telegram";
 
 type AuthCtx = {
   me: Me | null;
@@ -34,12 +35,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const setToken = async (t: string) => {
     token.set(t);
+    autoLogin.enable();
     setLoading(true);
     await refresh();
   };
 
   const logout = () => {
     token.clear();
+    // Ataylab chiqdi — Mini App initData bilan darhol qayta kirib qo'ymasin.
+    autoLogin.disable();
     setMe(null);
   };
 

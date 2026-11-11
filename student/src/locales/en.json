@@ -79,6 +79,8 @@
   "login.noAccount": "No account? Register",
   "login.haveAccount": "Already have an account? Sign in",
   "login.verifying": "Verifying your email…",
+  "login.telegramSigningIn": "Signing you in with Telegram…",
+  "login.telegramFailed": "We couldn't sign you in with Telegram. Please sign in with your ID and password, or reopen the app.",
   "login.notStudent": "This is not a student account. Staff should use /admin/.",
   "profile.telegram": "Telegram",
   "profile.telegramLinked": "Your Telegram is linked:",

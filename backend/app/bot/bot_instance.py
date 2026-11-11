@@ -21,6 +21,7 @@ from aiogram.exceptions import TelegramNetworkError, TelegramRetryAfter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.fsm.storage.redis import RedisStorage
+from aiogram.types import MenuButtonWebApp, WebAppInfo
 
 from app.bot.handlers import actions, auth, practice, registration
 from app.bot.handlers import requests as bot_requests
@@ -139,6 +140,28 @@ def build_dispatcher() -> Dispatcher:
     return dp
 
 
+async def configure_menu_button(bot: Bot) -> bool:
+    """Chat menyu tugmasi → Mini App (kabinet). True — o'rnatildi.
+
+    Xato botni YIQITMAYDI: tugma qulaylik, polling esa asosiy ish. Tugma matni
+    Telegram'da bot uchun bitta (tilga bo'linmaydi), shuning uchun o'zbekcha.
+    """
+    if not settings.TELEGRAM_MINI_APP_MENU:
+        return False
+    url = settings.PUBLIC_BASE_URL.rstrip("/") + "/"
+    if not url.startswith("https://"):
+        logger.warning("Mini App menyu tugmasi o'rnatilmadi: PUBLIC_BASE_URL https emas (%s)", url)
+        return False
+    try:
+        await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(
+            text=tr("menu.webapp", "UZ"), web_app=WebAppInfo(url=url),
+        ))
+    except Exception:  # noqa: BLE001 — tarmoq/Telegram xatosi pollingni to'xtatmasin
+        logger.exception("Mini App menyu tugmasini o'rnatib bo'lmadi")
+        return False
+    return True
+
+
 async def main() -> None:
     # parse_mode SHART: handlerlar <b>…</b> yuboradi, aiogram 3.7+ da standart
     # parse_mode YO'Q — teglar foydalanuvchiga xom matn bo'lib ko'rinardi.
@@ -148,6 +171,7 @@ async def main() -> None:
     )
     bot.session.middleware(RetryTransient())
     dp = build_dispatcher()
+    await configure_menu_button(bot)
     await dp.start_polling(bot)
 
 

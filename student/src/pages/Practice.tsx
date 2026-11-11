@@ -175,14 +175,21 @@ function Body({ data }: { data: PracticeOverview }) {
       <section className="space-y-2">
         <h2 className="text-sm font-medium">{t("practice.recent")}</h2>
         <Register>
-          {[...p.recent_days].reverse().map((d, i) => (
-            <RegisterRow key={d.date} index={i} className="flex justify-between text-sm">
-              <span>{d.date.split("-").reverse().slice(0, 2).join(".")}</span>
-              <span className="tabular-nums text-muted-foreground">
-                {d.minutes ? hm(d.minutes) : "·"}
-              </span>
-            </RegisterRow>
-          ))}
+          {[...p.recent_days].reverse().map((d, i) => {
+            // Bugungi qatorga ochiq sessiya ham qo'shiladi — tepadagi "Bugun" kartasi
+            // shunday hisoblaydi; aks holda bitta kun uchun ikki joyda ikki son
+            // ("1 daq" va "·") chiqardi. Server `recent_days` ni faqat yopilgan
+            // sessiyalardan beradi, oxirgi element — bugun.
+            const minutes = d.minutes + (i === 0 ? open : 0);
+            return (
+              <RegisterRow key={d.date} index={i} className="flex justify-between text-sm">
+                <span>{d.date.split("-").reverse().slice(0, 2).join(".")}</span>
+                <span className="tabular-nums text-muted-foreground">
+                  {minutes ? hm(minutes) : "·"}
+                </span>
+              </RegisterRow>
+            );
+          })}
         </Register>
       </section>
 
