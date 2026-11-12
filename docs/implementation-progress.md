@@ -36,19 +36,32 @@
 | — | Parallel: AI rejimi (bulutli, xarajat cheklovlari), talabalar reestri | ✅ (2026-09-23) |
 | — | Botda ro'yxatdan o'tish anketasi (egasi oqimi), AI yordamchi chegarasi | ✅ (2026-09-24, 0022) |
 
----|---|---|
-| 0 | Joriy tizim auditi | ✅ **bajarildi** (2026-09-18) |
-| 1 | Ma'lumotlar modeli, rollar, audit | ✅ **bajarildi** (2026-09-18) |
-| 2 | Profil, so'rovnoma, ariza | ✅ **bajarildi** (2026-09-18) |
-| 3 | Korxonalar va yopiq vakansiyalar | 🟡 **davom etmoqda** — backend + admin UI (2026-09-18) |
-| 4 | Nomzodlar ro'yxati va rozilik | ⬜ |
-| 5 | Xabarnoma + qo'lda natija — **Reliz 1** | ⬜ |
-| 6 | Korxona uchun maxsus havola | ⬜ |
-| 7 | Avtomatik kuzatuv va xodim vazifalari | ⬜ |
-| 8 | Hisobotlar va eksport | ⬜ |
-| 9 | AI va operatsion mustahkamlash | ⬜ |
-
 ---
+
+## Telegram Mini App kirishi — PR #47 (2026-11-11)
+
+Migratsiya yo'q. Staging'da haqiqiy Telegram (web.telegram.org/a, @ttpu_career_center_bot)
+orqali topildi va shu yerda tasdiqlandi.
+
+| Qism | Qilingani |
+|---|---|
+| Nuqson | `core/security.verify_telegram_init_data` `signature` maydonini data-check-string'dan olib tashlardi; bot token HMAC'ida faqat `hash` chiqariladi (`signature` — faqat Ed25519 uchun). Yangi mijozlar `signature` yuboradi → Mini App'da har kirish 401, talaba jim login formasida qolardi |
+| Veb | `lib/telegram.ts`; Mini App'da forma o'rniga "Telegram orqali kirilmoqda…", xato server matni bilan ko'rinadi; chiqqandan keyin initData bilan qayta kirib qolmaydi (sessionStorage); `ready()/expand()` |
+| Bot | `TELEGRAM_MINI_APP_MENU=true` bo'lsa ishga tushganda global "Kabinet" menyu tugmasi (`PUBLIC_BASE_URL`, faqat https; xato botni to'xtatmaydi). Standart o'chiq |
+| Testlar | `test_m66` (8): `signature` bilan haqiqiy mijoz holati (eski kodda yiqiladi), `signature` siz, `signature` hash qamrovida, begona token; menyu tugmasi 4 holat |
+| Tekshiruv | Staging: `signature` li initData bilan `/auth/telegram` → 200, Mini App ichida kabinet ochildi. 2026-11-12: serverda `TELEGRAM_MINI_APP_MENU=true`, `getChatMenuButton` → `web_app "Kabinet"` |
+
+## Majburiy amaliyot — talabaga progress — PR #46 (2026-11-10)
+
+Migratsiya yo'q. Spec: `docs/majburiy-amaliyot.md` §3.1.
+
+| Qism | Qilingani |
+|---|---|
+| Bot | hududga kirganda bitta progress xabari, o'zi yangilanadi (5 daq throttle), sessiya yopilganda "Sessiya yopildi"; menyuda oxirgi 5 kun, qolgan vaqt/kun, "kuniga qancha kerak" va limitdan oshsa ogohlantirish. Xato soat hisobiga ta'sir qilmaydi |
+| API | `GET /my-practice` — talaba JWT, faqat o'qish; "qolgan" ochiq sessiyani ham hisobga oladi |
+| Veb | "Majburiy amaliyot" sahifasi (faqat norma belgilangan talabaga menyuda); "0 soat 47 daq" o'rniga "47 daq"; bugungi qator ochiq sessiyani ham ko'rsatadi (PR #47) |
+| Testlar | `test_m65` ga 5 test |
+| Tekshiruv | Staging'da demo talabalar (DM249xx) bilan veb va bot ko'rinishi tekshirildi; demo ma'lumot 2026-11-12 da o'chirildi (oldidan `pg_dump`) |
 
 ## Majburiy amaliyot — qaror LO (2026-10-30)
 
@@ -68,7 +81,8 @@ Eski `ttpu_crm` dagi `practice` modulidan ko'chirildi. Spec: `docs/majburiy-amal
 | Testlar | `test_m65` (28): radius chegarasi, 59/60 daqiqa, grace qaytish, signal uzilishi, 4 soatda kesish va minimumni kutish, ertasi kun, bajarildi, rad etishlar, yarim tun, ish vaqti, belgilar soatga ta'sir qilmaydi, sweep + outbox, failed; JWT bilan ping 403, to'liq bot oqimi, kesh/limit, admin ruxsatlari va eksport, bot matnlari 3 tilda |
 
 Ochiq (F0): KYB provayder tanlanmagan (`null`), geocoder o'chiq, live location chastotasi
-haqiqiy telefonlarda o'lchanmagan.
+haqiqiy telefonlarda o'lchanmagan, radius chegarasida tebranish (chiqish buferi) hal
+qilinmagan, staging'da haqiqiy norma hali yaratilmagan.
 
 ## Claude — Gemini zaxirasi — qaror LI (2026-10-15)
 
