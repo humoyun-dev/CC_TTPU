@@ -5,7 +5,8 @@ import {
   api,
   catalogLabel,
   REQUEST_STATUSES,
-  REQUEST_TYPES,
+  REQUEST_SCOPE_TYPES,
+  type RequestScope,
   type StaffRequest,
   errorText,
 } from "@/lib/api";
@@ -40,7 +41,7 @@ import { Badge, Card, CardContent, Register, RegisterRow } from "@/components/ui
  * (backend alohida sxema ishlatadi), shuning uchun uni xodim ekranida
  * ko'rsatish xavfsiz.
  */
-export function Requests() {
+export function Requests({ scope = "employment" }: { scope?: RequestScope }) {
   const { t, i18n } = useTranslation();
   // Ish joyidan kelgan havola: `?mine=1` — filtr saqlanadi, `?id=` — o'sha
   // ariza darhol ochiladi. Ilgari "Ochish" filtrsiz ro'yxatga tashlardi va
@@ -56,9 +57,14 @@ export function Requests() {
     const id = setTimeout(() => setQ(search), 300);
     return () => clearTimeout(id);
   }, [search]);
+  // Bo'lim turlari. `?id=` bilan kelgan havola (ish joyi) boshqa bo'limdagi arizani ham
+  // topishi kerak — shuning uchun id bor paytda bo'lim cheklovi yo'q.
+  const scopeTypes = REQUEST_SCOPE_TYPES[scope];
+  const focusIdNow = params.get("id");
+  const types = focusIdNow ? undefined : scopeTypes;
   const { data, loading, error, reload } = useApi(
-    () => api.requests({ status: status || undefined, type: type || undefined, mine, q }),
-    [status, type, mine, q],
+    () => api.requests({ status: status || undefined, type: type || undefined, types, mine, q }),
+    [status, type, scope, focusIdNow, mine, q],
   );
   const [open, setOpen] = useState<StaffRequest | null>(null);
   const focusId = params.get("id");
@@ -82,7 +88,7 @@ export function Requests() {
   const exportXlsx = async () => {
     setExporting(true);
     try {
-      await api.exportRequests({ status: status || undefined, type: type || undefined, mine, q });
+      await api.exportRequests({ status: status || undefined, type: type || undefined, types: scopeTypes, mine, q });
     } catch (e) {
       toast.error(errorText(e));
     } finally {
@@ -92,7 +98,7 @@ export function Requests() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title={t("requests.title")} />
+      <PageHeader title={t(scope === "practice" ? "requests.titlePractice" : "requests.title")} />
 
       <Card>
         <CardContent className="flex flex-wrap items-end gap-3">
@@ -120,7 +126,7 @@ export function Requests() {
               onValueChange={(v) => setType(v === "ALL" ? "" : v)}
               options={[
                 { value: "ALL", label: t("requests.allTypes") },
-                ...REQUEST_TYPES.map((x) => ({ value: x, label: t(`requests.type_${x}`) })),
+                ...scopeTypes.map((x) => ({ value: x, label: t(`requests.type_${x}`) })),
               ]}
             />
           </div>

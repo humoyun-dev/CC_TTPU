@@ -43,6 +43,9 @@ class RequirementIn(BaseModel):
     course_year: int = Field(ge=1, le=5)
     program_id: uuid.UUID | None = None   # NULL = hamma yo'nalish
     required_hours: int = Field(ge=1, le=2000)
+    # Norma necha kreditga teng (dekan varag'i: "2 / 10 kredit"). Talabaning krediti
+    # soat progressidan HISOBLANADI, qo'lda yozilmaydi.
+    credits: int = Field(default=10, ge=1, le=100)
     min_session_minutes: int = Field(default=60, ge=1, le=1440)
     max_daily_hours: int = Field(default=4, ge=1, le=24)
     window_start: time | None = None

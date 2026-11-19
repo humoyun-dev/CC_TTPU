@@ -44,6 +44,7 @@ import {
 } from "@/components/ui/chart";
 import { cn, localIsoDate } from "@/lib/utils";
 import { RequestsCoverage } from "@/components/RequestsCoverage";
+import { CourseOverview } from "@/components/CourseOverview";
 
 /**
  * Bosh sahifa — koordinator va rahbar uchun YAGONA panel.
@@ -193,6 +194,8 @@ export function Workbench() {
           </Button>
         }
       />
+
+      {canReport && <CourseOverview refresh={refresh} />}
 
       {canReport && <RequestsCoverage refresh={refresh} />}
 

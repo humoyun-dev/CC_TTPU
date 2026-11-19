@@ -83,6 +83,9 @@ class Student(UUIDMixin, TimestampMixin, Base):
     # bekor qilindi: ilgari NULL talabani har ro'yxatdan jimgina chiqarardi).
     current_gpa: Mapped[float | None] = mapped_column(Numeric(4, 2))
     graduation_year: Mapped[int | None] = mapped_column(Integer)
+    # Bitirganning ta'lim darajasi: BACHELOR | MASTER | PHD | DSC (0031). Bot "Bitirganman"
+    # deganlardan o'quv yilidan keyin so'raydi; bitirmaganda NULL.
+    degree_level: Mapped[str | None] = mapped_column(String(8))
     # 1-kursni boshlagan O'QUV YILI (0023). Kurs SAQLANMAYDI — `course_year`
     # undan hisoblanadi va har 1-sentabrda o'zi oshadi (`app/core/academic.py`).
     cohort_year: Mapped[int | None] = mapped_column(SmallInteger)
@@ -290,3 +293,28 @@ class StudentProject(UUIDMixin, TimestampMixin, Base):
     skills: Mapped[list[str]] = mapped_column(ARRAY(String), nullable=False, server_default="{}")
 
     student: Mapped["Student"] = relationship(back_populates="projects")
+
+
+class AlumniProfile(TimestampMixin, Base):
+    """Bitiruvchi (alumni) haqida xodim yuritadigan ma'lumot (migratsiya 0030).
+
+    Bu talabaning o'zi aytgan ma'lumot EMAS — xodim bitiruvchi bilan bog'lanib
+    yozadi (ish joyi, magistr/PhD, izoh), shuning uchun alohida jadval:
+    talaba profiliga aralashmaydi va AI/korxona ko'rinishiga chiqmaydi.
+    """
+
+    __tablename__ = "alumni_profiles"
+
+    student_id: Mapped[uuid.UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("students.id", ondelete="CASCADE"), primary_key=True
+    )
+    workplace: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    position: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    contact: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    study_place: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    # "Dostup belgilab": bitiruvchi platformadan foydalanishga ruxsat berilganmi.
+    access_granted: Mapped[bool] = mapped_column(nullable=False, default=False)
+    comment: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )

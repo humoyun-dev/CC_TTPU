@@ -413,7 +413,9 @@ async def staff_search(
     q: str | None = None,
     program_id=None,
     graduation_year: int | None = None,
+    degree_level: str | None = None,
     course_year: int | None = None,
+    graduated: bool | None = None,
     employment_status=None,
     language_level=None,
     min_gpa: float | None = None,
@@ -467,8 +469,16 @@ async def staff_search(
         stmt = stmt.where(Student.region_id == region_id)
     if graduation_year is not None:
         stmt = stmt.where(Student.graduation_year == graduation_year)
+    if degree_level:
+        stmt = stmt.where(Student.degree_level == degree_level)
     if course_year is not None:
         stmt = stmt.where(Student.course_year == course_year)
+    if graduated is True:
+        stmt = stmt.where(Student.course_year == academic.GRADUATED)
+    elif graduated is False:
+        # Bitirmaganlar: kursi noma'lum (cohort yo'q) talaba ham shu yerda — "bitirgan" deb
+        # tasdiqlanmagan, alumni ro'yxatiga tushmasligi kerak.
+        stmt = stmt.where(or_(Student.cohort_year.is_(None), Student.course_year < academic.GRADUATED))
     if language_level is not None:
         # CEFR — TARTIBLI enum: "B2 va yuqori" ma'nosini beradi. Tenglik
         # bo'lsa C1 talaba B2 talab qilingan qidiruvdan tushib qolardi.
@@ -528,6 +538,21 @@ async def latest_statuses(db: AsyncSession, student_ids: list) -> dict:
         .order_by(EmploymentSurvey.student_id, EmploymentSurvey.created_at.desc())
     )
     return {sid: status.value for sid, status in rows.all()}
+
+
+async def group_names(db: AsyncSession, students: list) -> dict:
+    """Talaba ID -> guruh (reestrdan). Reestr bilan bog'lanmagan talabada guruh yo'q."""
+    from app.models.registry import StudentRegistryEntry
+
+    entry_of = {s.id: s.registry_entry_id for s in students if s.registry_entry_id}
+    if not entry_of:
+        return {}
+    rows = await db.execute(
+        select(StudentRegistryEntry.id, StudentRegistryEntry.group_name)
+        .where(StudentRegistryEntry.id.in_(set(entry_of.values())))
+    )
+    by_entry = {eid: g for eid, g in rows.all() if g}
+    return {sid: by_entry[eid] for sid, eid in entry_of.items() if eid in by_entry}
 
 
 async def staff_profile(db: AsyncSession, student_id) -> dict:

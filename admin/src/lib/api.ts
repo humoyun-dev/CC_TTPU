@@ -384,6 +384,11 @@ export const api = {
       `/admin/reports/pilot/records?${p}`,
     );
   },
+  // Bosh sahifa: kurs kesimida bandlik / amaliyot / alumni (dekan varag'i).
+  courseOverview: () => req<CourseOverview>("/admin/reports/overview"),
+  alumniProfile: (studentId: string) => req<AlumniProfile>(`/admin/students/${studentId}/alumni`),
+  saveAlumniProfile: (studentId: string, body: Omit<AlumniProfile, "updated_at">) =>
+    req<AlumniProfile>(`/admin/students/${studentId}/alumni`, { method: "PUT", body: JSON.stringify(body) }),
   // Bosh sahifa: arizalar qamrovi (reestr / ro'yxatdan o'tgan / ariza bergan).
   requestsCoverage: (year?: number) =>
     req<Coverage>(`/admin/reports/requests-coverage${year ? `?year=${year}` : ""}`),
@@ -550,10 +555,13 @@ export const api = {
     return downloadFile(`/admin/students/export.xlsx${qs ? `?${qs}` : ""}`, "ttpu_talabalar.xlsx");
   },
   /** Arizalar — Excel: bir ariza = bir qator (talaba + ariza + anketa). Filtr navbat bilan bir xil. */
-  exportRequests: (q: { status?: string; type?: string; mine?: boolean; q?: string } = {}) => {
+  exportRequests: (
+    q: { status?: string; type?: string; types?: readonly string[]; mine?: boolean; q?: string } = {},
+  ) => {
     const p = new URLSearchParams();
     if (q.status) p.set("status", q.status);
     if (q.type) p.set("type", q.type);
+    q.types?.forEach((x) => p.append("types", x));
     if (q.mine) p.set("mine", "true");
     if (q.q) p.set("q", q.q);
     const qs = p.toString();
@@ -561,10 +569,13 @@ export const api = {
   },
 
   // Ariza navbati
-  requests: (q: { status?: string; type?: string; mine?: boolean; q?: string } = {}) => {
+  requests: (
+    q: { status?: string; type?: string; types?: readonly string[]; mine?: boolean; q?: string } = {},
+  ) => {
     const p = new URLSearchParams();
     if (q.status) p.set("status", q.status);
     if (q.type) p.set("type", q.type);
+    q.types?.forEach((x) => p.append("types", x));
     if (q.mine) p.set("mine", "true");
     if (q.q?.trim()) p.set("q", q.q.trim());
     p.set("limit", String(LIST_LIMIT));
@@ -795,6 +806,7 @@ export type StudentRow = {
   program: CatalogRef | null;
   current_gpa: number | null;
   graduation_year: number | null;
+  degree_level?: DegreeLevel | null;
   course_year: number | null;
   language_level: string | null;
   verified_skills: string[];
@@ -806,6 +818,45 @@ export type StudentRow = {
   region?: CatalogRef | null;
   employment_status?: string | null;
   created_at?: string | null;
+  /** Guruh — reestrdan (reestr bilan bog'lanmagan talabada yo'q). */
+  group_name?: string | null;
+  /** Faqat bitirganlarda: xodim kiritgan ma'lumot (0030). */
+  alumni?: AlumniProfile | null;
+};
+/** Bitirganning ta'lim darajasi (bot so'raydi, 0031). */
+export const DEGREE_LEVELS = ["BACHELOR", "MASTER", "PHD", "DSC"] as const;
+export type DegreeLevel = (typeof DEGREE_LEVELS)[number];
+export type AlumniProfile = {
+  workplace: string;
+  position: string;
+  contact: string;
+  study_place: string;
+  access_granted: boolean;
+  comment: string;
+  /** Oxirgi ta'lim darajasi: odatda botdan keladi, xodim tuzatishi mumkin. */
+  degree_level: DegreeLevel | null;
+  updated_at?: string | null;
+};
+/** Bosh sahifa: kurs kesimidagi umumiy ko'rinish (`/admin/reports/overview`). */
+export type CourseOverview = {
+  courses: OverviewCourse[];
+  graduated: OverviewCourse;
+  alumni: { total: number; filled: number; access: number };
+};
+export type OverviewCourse = {
+  course: number;
+  students: number;
+  employed: number;
+  seeking: number;
+  employment_rate_pct: number;
+  practice: {
+    started: number;
+    active: number;
+    completed: number;
+    failed: number;
+    needs_location: number;
+    not_started: number;
+  };
 };
 export type StaffStudentProfile = {
   id: string;
@@ -1170,8 +1221,15 @@ export type Company = {
   owner_id: string | null;
   archived_at: string | null;
   contacts: CompanyContact[];
+  /** Soliq to'lovchi raqami (9 ta raqam) va kvotalar (0030). */
+  stir: string | null;
+  practice_quota: number;
+  job_quota: number;
 };
 export type CompanyBody = {
+  stir?: string | null;
+  practice_quota?: number;
+  job_quota?: number;
   name: string;
   legal_name?: string | null;
   industry_id?: string | null;
@@ -1286,6 +1344,12 @@ export type StaffRequest = {
   preferred_region?: CatalogRef | null;
 };
 export const REQUEST_TYPES = ["JOB", "INTERNSHIP", "TRAINEESHIP"] as const;
+/** Arizalar bo'limi: bandlik (ish + stajirovka) va amaliyot — bir ro'yxatning ikki ko'rinishi. */
+export type RequestScope = "employment" | "practice";
+export const REQUEST_SCOPE_TYPES: Record<RequestScope, readonly (typeof REQUEST_TYPES)[number][]> = {
+  employment: ["JOB", "TRAINEESHIP"],
+  practice: ["INTERNSHIP"],
+};
 /** Amal rahbar tasdig'ini kutmoqda — ariza/ro'yxat qatoridagi qisqa belgi (0025). */
 export type PendingApproval = {
   id: string;

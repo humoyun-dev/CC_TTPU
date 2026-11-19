@@ -28,6 +28,7 @@
   "profile.course": "Year {{n}}",
   "profile.graduated": "Graduate",
   "profile.graduates": "graduates {{year}}",
+  "profile.graduatedIn": "Graduated in {{year}}",
   "profile.skills": "Skills",
   "profile.addSkill": "Add skill",
   "profile.skillAdded": "Skill added",

@@ -86,7 +86,9 @@ async def list_companies(
     if query:
         # Nom va yuridik nom bo'yicha qidiruv — registrga sezgir emas.
         pattern = f"%{query.strip()}%"
-        q = q.where(or_(Company.name.ilike(pattern), Company.legal_name.ilike(pattern)))
+        q = q.where(or_(
+            Company.name.ilike(pattern), Company.legal_name.ilike(pattern), Company.stir == query.strip(),
+        ))
     q = q.order_by(Company.name).limit(limit).offset(offset)
     return list((await db.execute(q)).scalars())
 

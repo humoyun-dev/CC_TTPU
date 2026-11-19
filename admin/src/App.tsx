@@ -15,18 +15,26 @@ import { Button } from "@/components/ui/button";
  * faylda edi — login sahifasi ham diagramma kutubxonasini yuklardi. Kirish
  * va parol o'rnatish sahifalari darhol (tizimga kirmagan odam ko'radi).
  */
-const page = <K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) =>
+const page = <K extends string, P = object>(load: () => Promise<Record<K, ComponentType<P>>>, name: K) =>
   lazy(() => load().then((m) => ({ default: m[name] })));
-const Jobs = page(() => import("@/pages/Jobs"), "Jobs");
+const Employers = page<"Employers", { tab: "jobs" | "companies" }>(
+  () => import("@/pages/Employers"),
+  "Employers",
+);
 const Workbench = page(() => import("@/pages/Workbench"), "Workbench");
 const Candidates = page(() => import("@/pages/Candidates"), "Candidates");
 const Review = page(() => import("@/pages/Review"), "Review");
-const Requests = page(() => import("@/pages/Requests"), "Requests");
-const Companies = page(() => import("@/pages/Companies"), "Companies");
+const Requests = page<"Requests", { scope?: "employment" | "practice" }>(
+  () => import("@/pages/Requests"),
+  "Requests",
+);
 const Catalog = page(() => import("@/pages/Catalog"), "Catalog");
 const Lists = page(() => import("@/pages/Lists"), "Lists");
 const Registrations = page(() => import("@/pages/Registrations"), "Registrations");
-const Students = page(() => import("@/pages/Students"), "Students");
+const Students = page<"Students", { scope?: "active" | "alumni" }>(
+  () => import("@/pages/Students"),
+  "Students",
+);
 const StudentProfile = page(() => import("@/pages/StudentProfile"), "StudentProfile");
 const Reports = page(() => import("@/pages/Reports"), "Reports");
 const Followups = page(() => import("@/pages/Followups"), "Followups");
@@ -90,18 +98,20 @@ function Shell() {
       <Suspense fallback={<SkeletonRows rows={6} />}>
       <Routes>
         <Route path="/workbench" element={<Workbench />} />
-        <Route path="/jobs" element={<Jobs />} />
+        <Route path="/jobs" element={<Employers tab="jobs" />} />
         <Route path="/jobs/:jobId/candidates" element={<Candidates />} />
-        <Route path="/companies" element={<Companies />} />
+        <Route path="/companies" element={<Employers tab="companies" />} />
         <Route path="/lists" element={<Lists />} />
         <Route path="/reports" element={<Reports />} />
         <Route path="/followups" element={<Followups />} />
         <Route path="/ops" element={<Ops />} />
         <Route path="/notifications" element={<Notifications />} />
         <Route path="/catalog" element={<Catalog />} />
-        <Route path="/requests" element={<Requests />} />
+        <Route path="/requests" element={<Requests key="employment" scope="employment" />} />
+        <Route path="/practice-requests" element={<Requests key="practice" scope="practice" />} />
         <Route path="/registrations" element={<Registrations />} />
-        <Route path="/students" element={<Students />} />
+        <Route path="/students" element={<Students key="active" scope="active" />} />
+        <Route path="/alumni" element={<Students key="alumni" scope="alumni" />} />
         <Route path="/students/:studentId" element={<StudentProfile />} />
         <Route path="/registry" element={<Registry />} />
         <Route path="/practice" element={<Practice />} />

@@ -186,6 +186,12 @@ async def pilot_records(
     return await pilot_service.records(db, metric, date_from=date_from, date_to=date_to)
 
 
+@router.get("/overview")
+async def course_overview(officer: ReportReader, db: DB) -> dict:
+    """Bosh sahifa: kurs kesimida bandlik, amaliyot va alumni (dekan varag'i)."""
+    return await report_service.course_overview(db)
+
+
 @router.get("/students")
 async def students_report(
     officer: ReportReader,

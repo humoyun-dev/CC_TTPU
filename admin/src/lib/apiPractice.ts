@@ -11,6 +11,8 @@ export type RequirementBody = {
   course_year: number;
   program_id: string | null;
   required_hours: number;
+  /** Norma necha kreditga teng; talabaning krediti soat progressidan hisoblanadi. */
+  credits: number;
   min_session_minutes: number;
   max_daily_hours: number;
   window_start: string | null;
@@ -37,6 +39,12 @@ export type PracticeRow = {
   company_source: CompanySource;
   counted_minutes: number;
   required_minutes: number;
+  credits_total: number;
+  credits_earned: number;
+  student_course: number | null;
+  site_lat: number | null;
+  site_lng: number | null;
+  site_radius_m: number;
   status: PracticeStatus;
   flags: string[];
   session_flags: string[];
@@ -66,6 +74,23 @@ export type PracticeCompany = {
   source: CompanySource;
   practices_count: number;
 };
+/** Xarita nuqtasi — talaba yuborgan ofis (radius markazi). */
+export type PracticeMapPoint = {
+  id: string;
+  student_id: string;
+  student_name: string;
+  student_id_number: string;
+  company_name: string;
+  lat: number;
+  lng: number;
+  radius_m: number;
+  status: PracticeStatus;
+  counted_minutes: number;
+  required_minutes: number;
+  credits_total: number;
+  credits_earned: number;
+};
+export type PracticeMap = { items: PracticeMapPoint[]; without_site: number; truncated: boolean };
 export type Paged<T> = { items: T[]; total: number };
 export type StudentFilter = { requirement_id?: string; status?: string; q?: string };
 
@@ -89,6 +114,7 @@ export const practiceApi = {
   summary: (requirement_id?: string) => req<PracticeSummary>(`${BASE}/summary${qs({ requirement_id })}`),
   students: (f: StudentFilter & { limit: number; offset: number }) =>
     req<Paged<PracticeRow>>(`${BASE}/students${qs(f)}`),
+  map: (f: { requirement_id?: string; status?: string }) => req<PracticeMap>(`${BASE}/map${qs(f)}`),
   sessions: (practiceId: string) => req<PracticeSession[]>(`${BASE}/students/${practiceId}/sessions`),
   companies: (f: { q?: string; source?: string; limit: number; offset: number }) =>
     req<Paged<PracticeCompany>>(`${BASE}/companies${qs(f)}`),

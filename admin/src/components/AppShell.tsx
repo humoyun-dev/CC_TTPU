@@ -4,12 +4,14 @@ import { useTranslation } from "react-i18next";
 import type { LucideIcon } from "lucide-react";
 import {
   Activity,
+  Award,
   BarChart3,
   Bell,
   BellRing,
   BookOpen,
   Briefcase,
-  Building2,
+  ChevronDown,
+  ClipboardList,
   FileSpreadsheet,
   LayoutDashboard,
   GraduationCap,
@@ -43,8 +45,11 @@ import {
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 
-/** Yon ustun guruhi: kundalik ish, rahbariyat boshqaruvi, tizim. */
-export type NavGroup = "work" | "manage" | "system";
+/**
+ * Yon ustun bo'limi. `home` — bosh sahifa (bo'limsiz, doim ko'rinadi); qolganlari
+ * ochiladigan/yopiladigan guruhlar: bandlik, alumni, amaliyot, boshqaruv, tizim.
+ */
+export type NavGroup = "home" | "employment" | "alumni" | "practice" | "manage" | "system";
 
 export type NavItem = {
   to: string;
@@ -53,6 +58,8 @@ export type NavItem = {
   /** Bo'sh — ruxsat talab qilmaydi; ro'yxat — BIRORTASI yetarli. */
   perm: string | string[];
   group: NavGroup;
+  /** Shu bandga tegishli qo'shimcha manzillar (bitta bo'limning boshqa tabi): bandni "faol" qiladi. */
+  also?: string[];
 };
 
 /** Bo'lim yonidagi son: `n` — ochiq ishlar, `late` — shulardan muddati o'tgani. */
@@ -74,32 +81,42 @@ export function useNavItems(): NavItem[] {
     // BIRINCHI: `home` shu ro'yxatning birinchi elementidan olinadi. Bosh
     // sahifa — ruxsat TALAB QILMAYDI: ichidagi har bo'lim o'z ruxsatini
     // tekshiradi (diagrammalar `REPORT_READ`, tizim holati `AUDIT_READ`).
-    { to: "/workbench", label: t("nav.dashboard"), icon: LayoutDashboard, perm: "", group: "work" },
+    { to: "/workbench", label: t("nav.dashboard"), icon: LayoutDashboard, perm: "", group: "home" },
     // GET /admin/jobs -> CANDIDATE_READ (yozish JOB_WRITE, forma ichida)
-    { to: "/jobs", label: t("nav.jobs"), icon: Briefcase, perm: "CANDIDATE_READ", group: "work" },
+    { to: "/jobs", label: t("nav.employers"), icon: Briefcase, perm: "CANDIDATE_READ", group: "employment", also: ["/companies"] },
     // GET /admin/requests -> REQUEST_REVIEW YOKI STAFF_TASK_ASSIGN (backend `require_any_perm`)
     {
       to: "/requests",
       label: t("nav.requests"),
       icon: Inbox,
       perm: ["REQUEST_REVIEW", "STAFF_TASK_ASSIGN"],
-      group: "work",
+      group: "employment",
     },
     // GET /admin/students -> CANDIDATE_READ (ro'yxat va profil, 0022)
-    { to: "/students", label: t("nav.students"), icon: GraduationCap, perm: "CANDIDATE_READ", group: "work" },
+    { to: "/students", label: t("nav.students"), icon: GraduationCap, perm: "CANDIDATE_READ", group: "employment" },
+    // Bitiruvchilar (alumni): o'sha `/admin/students`, `graduated=true` (kurs = bitirgan).
+    // Hozircha alohida backend yo'q — faqat ko'rinish; kengaytma "bitiruvchilar tarmog'i" (reja).
+    { to: "/alumni", label: t("nav.alumni"), icon: Award, perm: "CANDIDATE_READ", group: "alumni" },
     // GET /admin/registrations -> PROFILE_VERIFY (chala anketalar + qo'lda tasdiq, 0022)
-    { to: "/registrations", label: t("nav.registrations"), icon: UserCheck, perm: "PROFILE_VERIFY", group: "work" },
+    { to: "/registrations", label: t("nav.registrations"), icon: UserCheck, perm: "PROFILE_VERIFY", group: "employment" },
     // /admin/registry -> REGISTRY_IMPORT (barcha xodimlar; qaror LH, LJ)
-    { to: "/registry", label: t("nav.registry"), icon: FileSpreadsheet, perm: "REGISTRY_IMPORT", group: "work" },
-    { to: "/companies", label: t("nav.companies"), icon: Building2, perm: "CANDIDATE_READ", group: "work" },
+    { to: "/registry", label: t("nav.registry"), icon: FileSpreadsheet, perm: "REGISTRY_IMPORT", group: "manage" },
     // /admin/practice -> PRACTICE_READ (normani yozish PRACTICE_MANAGE, sahifa ichida; qaror LO)
-    { to: "/practice", label: t("nav.practice"), icon: MapPin, perm: "PRACTICE_READ", group: "work" },
+    { to: "/practice", label: t("nav.practice"), icon: MapPin, perm: "PRACTICE_READ", group: "practice" },
+    // Amaliyot arizalari (INTERNSHIP): `/admin/requests?types=INTERNSHIP` — navbat bilan bir xil ruxsat.
+    {
+      to: "/practice-requests",
+      label: t("nav.practiceRequests"),
+      icon: ClipboardList,
+      perm: ["REQUEST_REVIEW", "STAFF_TASK_ASSIGN"],
+      group: "practice",
+    },
     // GET /lists -> LIST_MANAGE (taqdim etish alohida: LIST_SHARE)
-    { to: "/lists", label: t("nav.lists"), icon: Users, perm: "LIST_MANAGE", group: "work" },
+    { to: "/lists", label: t("nav.lists"), icon: Users, perm: "LIST_MANAGE", group: "employment" },
     // GET /admin/followups -> REQUEST_REVIEW (kuzatuv navbati, reja §11)
-    { to: "/followups", label: t("nav.followups"), icon: BellRing, perm: "REQUEST_REVIEW", group: "work" },
+    { to: "/followups", label: t("nav.followups"), icon: BellRing, perm: "REQUEST_REVIEW", group: "employment" },
     // GET /admin/documents/review-queue -> DOCUMENT_REVIEW
-    { to: "/review", label: t("nav.review"), icon: ShieldCheck, perm: "DOCUMENT_REVIEW", group: "work" },
+    { to: "/review", label: t("nav.review"), icon: ShieldCheck, perm: "DOCUMENT_REVIEW", group: "employment" },
     // ── Boshqaruv (0025) ─────────────────────────────────────────────────
     // Rahbar tasdig'i navbati -> CLOSURE_APPROVE (bo'lim rahbari)
     { to: "/approvals", label: t("nav.approvals"), icon: Stamp, perm: "CLOSURE_APPROVE", group: "manage" },
@@ -117,7 +134,7 @@ export function useNavItems(): NavItem[] {
     { to: "/audit", label: t("nav.audit"), icon: History, perm: "AUDIT_READ", group: "manage" },
     // ── Tizim ────────────────────────────────────────────────────────────
     // /admin/knowledge -> KNOWLEDGE_MANAGE yoki KNOWLEDGE_ASK (koordinator + rahbar)
-    { to: "/knowledge", label: t("nav.knowledge"), icon: BookOpen, perm: ["KNOWLEDGE_MANAGE", "KNOWLEDGE_ASK"], group: "work" },
+    { to: "/knowledge", label: t("nav.knowledge"), icon: BookOpen, perm: ["KNOWLEDGE_MANAGE", "KNOWLEDGE_ASK"], group: "system" },
     // Katalog -> CATALOG_WRITE (rahbar + texnik admin)
     { to: "/catalog", label: t("nav.catalog"), icon: ListTree, perm: "CATALOG_WRITE", group: "system" },
     // GET /admin/ops/health -> AUDIT_READ (rahbar + texnik admin)
@@ -215,19 +232,37 @@ function useNavCounts(): Record<string, NavCount> {
     out["/followups"] = { n: w.kuzatuv.jami, late: 0 };
     out["/review"] = { n: w.hujjatlar.jami, late: 0 };
     out["/lists"] = { n: w.korxona_javobi_kutilmoqda.jami, late: 0 };
-    out["/companies"] = { n: w.korxona_qadamlari.jami, late: w.korxona_qadamlari.kechikkan };
   }
-  if (jobs.data?.jami) {
-    out["/jobs"] = { n: jobs.data.jami, late: jobs.data.kechikkan };
+  // Korxonalar va vakansiyalar — bitta band: ikkalasining ochiq ishlari qo'shiladi.
+  const steps = w?.korxona_qadamlari;
+  const jobsN = jobs.data?.jami ?? 0;
+  const n = jobsN + (steps?.jami ?? 0);
+  if (n > 0) {
+    out["/jobs"] = { n, late: (jobs.data?.kechikkan ?? 0) + (steps?.kechikkan ?? 0) };
   }
   return out;
 }
 
+const OPEN_KEY = "ttpu.admin.nav.open";
+
+/** Bo'limlarning ochiq/yopiq holati brauzerda eslab qolinadi (xato bo'lsa — jimgina e'tiborsiz). */
+function loadOpen(): Partial<Record<NavGroup, boolean>> {
+  try {
+    const raw = localStorage.getItem(OPEN_KEY);
+    return raw ? (JSON.parse(raw) as Partial<Record<NavGroup, boolean>>) : {};
+  } catch {
+    return {};
+  }
+}
+
 /**
- * Guruhlangan navigatsiya — kundalik ish, boshqaruv, tizim. O'n beshtagacha
- * band bitta ro'yxatda turganda "qayerda nima" ni topish qiyin edi; guruh
- * sarlavhasi faqat ichida band bo'lsa chiziladi (koordinatorda "Boshqaruv"
- * da faqat hisobotlar, texnik adminda "Ish" deyarli bo'sh).
+ * Ochiladigan navigatsiya — bandlik, alumni, amaliyot, boshqaruv, tizim.
+ *
+ * Sarlavha — tugma (`aria-expanded`): bosilsa bo'lim ochiladi/yopiladi, holat eslab qolinadi.
+ * Yopiq bo'limda ichidagi sonlar YO'QOLMAYDI: sarlavha yonida yig'indi turadi va muddati
+ * o'tgan/o'qilmagan ish bo'lsa u "baland ovozli" rangda — yopib qo'yilgan bo'limda
+ * kechikkan ish ko'rinmay qolmasin. Joriy sahifa yopiq bo'limda bo'lsa, u o'zi ochiladi.
+ * Ichida band bo'lmagan bo'lim chizilmaydi (koordinatorda "Boshqaruv" da faqat hisobotlar).
  */
 function NavGroups({
   items,
@@ -241,29 +276,106 @@ function NavGroups({
   keySuffix?: string;
 }) {
   const { t } = useTranslation();
-  const groups: { id: NavGroup; label: string }[] = [
-    { id: "work", label: t("nav.groupWork") },
+  const { pathname } = useLocation();
+  const [open, setOpen] = useState<Partial<Record<NavGroup, boolean>>>(loadOpen);
+  const sections: { id: Exclude<NavGroup, "home">; label: string }[] = [
+    { id: "employment", label: t("nav.groupEmployment") },
+    { id: "alumni", label: t("nav.groupAlumni") },
+    { id: "practice", label: t("nav.groupPractice") },
     { id: "manage", label: t("nav.groupManage") },
     { id: "system", label: t("nav.groupSystem") },
   ];
+  const save = (next: Partial<Record<NavGroup, boolean>>) => {
+    setOpen(next);
+    try {
+      localStorage.setItem(OPEN_KEY, JSON.stringify(next));
+    } catch {
+      /* private rejim — holat shu sessiyada qoladi */
+    }
+  };
+  // Joriy sahifa yopiq bo'limda — ochamiz (aks holda "men qayerdaman?" ko'rinmaydi).
+  const activeGroup = items.find(
+    (i) =>
+      i.group !== "home" &&
+      [i.to, ...(i.also ?? [])].some((to) => pathname === to || pathname.startsWith(`${to}/`)),
+  )?.group;
+  useEffect(() => {
+    if (activeGroup && open[activeGroup] === false) save({ ...open, [activeGroup]: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- faqat sahifa o'zgarganda
+  }, [activeGroup, pathname]);
+
+  const home = items.filter((i) => i.group === "home");
   return (
     <>
-      {groups.map(({ id, label }) => {
+      {home.length > 0 && (
+        <div className="flex flex-col gap-0.5 pb-2">
+          {home.map((item) => (
+            <NavRow
+              key={`${item.to}${keySuffix}`}
+              item={item}
+              count={counts[item.to]}
+              onNavigate={onNavigate}
+            />
+          ))}
+        </div>
+      )}
+      {sections.map(({ id, label }) => {
         const rows = items.filter((i) => i.group === id);
         if (!rows.length) return null;
+        const isOpen = open[id] ?? true;
+        const bodyId = `nav-section-${id}${keySuffix.replace(/[^a-z0-9]/gi, "")}`;
+        // Yopiq paytda ichidagi sonlarning yig'indisi.
+        const sum = rows.reduce(
+          (a, r) => {
+            const c = counts[r.to];
+            return c
+              ? {
+                  n: a.n + c.n,
+                  loud: a.loud || !!(c.unread || c.decide || c.late > 0),
+                }
+              : a;
+          },
+          { n: 0, loud: false },
+        );
         return (
-          <div key={id} className="flex flex-col gap-0.5 pb-3 last:pb-0">
-            <p className="px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-sidebar-foreground/60">
-              {label}
-            </p>
-            {rows.map((item) => (
-              <NavRow
-                key={`${item.to}${keySuffix}`}
-                item={item}
-                count={counts[item.to]}
-                onNavigate={onNavigate}
+          <div key={id} className="flex flex-col gap-0.5 pb-1.5 last:pb-0">
+            <button
+              type="button"
+              aria-expanded={isOpen}
+              aria-controls={bodyId}
+              onClick={() => save({ ...open, [id]: !isOpen })}
+              className="group flex w-full items-center gap-1.5 rounded-md px-2.5 py-1.5 text-left text-[11px] font-medium uppercase tracking-wide text-sidebar-foreground/70 transition-colors hover:bg-sidebar-accent/60 hover:text-sidebar-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-sidebar-ring"
+            >
+              <ChevronDown
+                aria-hidden
+                className={cn("size-3.5 shrink-0 transition-transform duration-200", !isOpen && "-rotate-90")}
+                strokeWidth={2}
               />
-            ))}
+              <span className="truncate">{label}</span>
+              {!isOpen && sum.n > 0 && (
+                <Badge
+                  variant={sum.loud ? "signal" : "default"}
+                  className={cn(
+                    "ml-auto tabular-nums normal-case",
+                    !sum.loud && "border-white/15 bg-white/10 text-white",
+                  )}
+                >
+                  {sum.n}
+                </Badge>
+              )}
+            </button>
+            {isOpen && (
+              <div id={bodyId} className="flex flex-col gap-0.5">
+                {rows.map((item) => (
+                  <NavRow
+                    key={`${item.to}${keySuffix}`}
+                    item={item}
+                    count={counts[item.to]}
+                    onNavigate={onNavigate}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         );
       })}
@@ -301,6 +413,9 @@ function NavRow({
 }) {
   const { t } = useTranslation();
   const { to, label, icon: Icon } = item;
+  const { pathname } = useLocation();
+  // Bitta bo'limning boshqa tabi (masalan /companies) ham shu bandni faol qiladi.
+  const alsoActive = (item.also ?? []).some((p) => pathname === p || pathname.startsWith(`${p}/`));
   // Ovoz faqat "hozir amal qiling" da (One Loud Voice): muddati o'tgan ish
   // yoki o'qilmagan xabar — to'q sariq; oddiy ochiq ishlar soni — sokin.
   const loud = !!count && (count.unread || count.decide || count.late > 0);
@@ -320,18 +435,18 @@ function NavRow({
       className={({ isActive }) =>
         cn(
           "group flex items-center gap-2.5 rounded-md px-2.5 py-2 text-[13px] font-medium transition-colors",
-          isActive
+          isActive || alsoActive
             ? "bg-sidebar-primary text-sidebar-primary-foreground"
             : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
         )
       }
     >
-      {({ isActive }) => (
+      {({ isActive: active }) => (
         <>
           <Icon
             className={cn(
               "size-4 shrink-0 transition-transform duration-200",
-              !isActive && "group-hover:scale-110",
+              !(active || alsoActive) && "group-hover:scale-110",
             )}
             strokeWidth={1.75}
           />

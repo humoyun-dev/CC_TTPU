@@ -11,7 +11,7 @@ import {
   errorText,
 } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
-import { PageHeader } from "@/components/AppShell";
+import { InlineEdit } from "@/components/InlineEdit";
 import { Button } from "@/components/ui/button";
 import { SkeletonRows } from "@/components/ui/skeleton";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -25,9 +25,18 @@ import { fmtDate, fmtDateTime } from "@/lib/utils";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ListCapNote } from "@/components/ui/empty";
 
+/** Kvota maydonlari: bitta ro'yxatdan chiziladi (amaliyot va ish uchun alohida). */
+const QUOTAS = [
+  { field: "practice_quota", label: "companies.practiceQuota" },
+  { field: "job_quota", label: "companies.jobQuota" },
+] as const;
+
 const empty: CompanyBody = {
   name: "",
   partnership_status: "PROSPECT",
+  stir: "",
+  practice_quota: 0,
+  job_quota: 0,
 };
 
 /**
@@ -68,8 +77,6 @@ export function Companies() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title={t("companies.title")} />
-
       <Card>
         <CardHeader>
           <CardTitle>{t("companies.newTitle")}</CardTitle>
@@ -130,6 +137,38 @@ export function Companies() {
               value={form.website ?? ""}
               onChange={(e) => set({ website: e.target.value })}
             />
+          </div>
+          <div>
+            <Label>{t("companies.stir")}</Label>
+            <Input
+              inputMode="numeric"
+              maxLength={9}
+              placeholder="123456789"
+              value={form.stir ?? ""}
+              onChange={(e) => set({ stir: e.target.value.replace(/\D/g, "") })}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label>{t("companies.practiceQuota")}</Label>
+              <Input
+                type="number"
+                min={0}
+                max={10000}
+                value={String(form.practice_quota ?? 0)}
+                onChange={(e) => set({ practice_quota: Number(e.target.value) })}
+              />
+            </div>
+            <div>
+              <Label>{t("companies.jobQuota")}</Label>
+              <Input
+                type="number"
+                min={0}
+                max={10000}
+                value={String(form.job_quota ?? 0)}
+                onChange={(e) => set({ job_quota: Number(e.target.value) })}
+              />
+            </div>
           </div>
           <div className="col-span-2">
             <Label>{t("companies.internal")}</Label>
@@ -223,6 +262,26 @@ function CompanyCard({ company, onChange }: { company: Company; onChange: () => 
       </CardHeader>
       <CardContent className="space-y-2 text-sm">
         {company.website && <p className="text-muted-foreground">{company.website}</p>}
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted-foreground">
+          <span>
+            {t("companies.stir")}: <span className="tabular-nums text-foreground">{company.stir ?? "—"}</span>
+          </span>
+          {QUOTAS.map((q) => (
+            <span key={q.field} className="inline-flex items-center gap-1.5">
+              {t(q.label)}:{" "}
+              <InlineEdit
+                label={t(q.label)}
+                value={String(company[q.field])}
+                kind={{ type: "number" }}
+                display={<span className="tabular-nums text-foreground">{company[q.field]}</span>}
+                onSave={async (v) => {
+                  await api.updateCompany(company.id, { [q.field]: Number(v) });
+                  onChange();
+                }}
+              />
+            </span>
+          ))}
+        </div>
         {company.internal_notes && (
           <p className="rounded bg-muted p-2 text-xs text-muted-foreground">
             🔒 {company.internal_notes}

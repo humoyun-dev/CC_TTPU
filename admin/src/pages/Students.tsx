@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Download,
   MoreHorizontal,
+  Pencil,
   RefreshCw,
   Search,
   Send,
@@ -13,11 +14,11 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { api, catalogLabel, type StudentRow, errorText } from "@/lib/api";
+import { api, catalogLabel, DEGREE_LEVELS, type StudentRow, errorText } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
 import { cn, fmtDate } from "@/lib/utils";
-import { courseLabel } from "@/lib/course";
+import { academicYearLabel, courseLabel, graduationYearOptions } from "@/lib/course";
 import { InfoTip } from "@/components/ui/tooltip";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,8 @@ import { toast } from "@/components/ui/sonner";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { StudentMessageForm as MessageForm } from "@/components/StudentMessageForm";
+import { AlumniForm } from "@/components/AlumniForm";
+import { Badge } from "@/components/ui/badge";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -55,13 +58,15 @@ const ACTION = "h-8 text-brand-700 hover:bg-brand-100 hover:text-brand-800";
  * Qator balandligi doim bir xil (panel almashganda jadval sakramaydi).
  * Tanlov faqat ko'rinib turgan qatorlardan — filtr/sahifa o'zgarsa tozalanadi.
  */
-export function Students() {
+export function Students({ scope = "active" }: { scope?: "active" | "alumni" }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { me } = useAuth();
   const perms = me?.permissions ?? [];
   const canVerify = perms.includes("PROFILE_VERIFY");
   const canMessage = perms.includes("STUDENT_MESSAGE");
+  const canEdit = perms.includes("STUDENT_EDIT");
+  const alumni = scope === "alumni";
 
   const [q, setQ] = useState("");
   const [search, setSearch] = useState("");
@@ -74,6 +79,9 @@ export function Students() {
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [messageTo, setMessageTo] = useState<StudentRow[] | null>(null);
+  const [alumniOf, setAlumniOf] = useState<StudentRow | null>(null);
+  const [gradYear, setGradYear] = useState("");
+  const [degree, setDegree] = useState("");
   const [busy, setBusy] = useState(false);
 
   const programs = useApi(() => api.programs(), []);
@@ -88,16 +96,19 @@ export function Students() {
         registry_verified: verified || undefined,
         employment_status: employment || undefined,
         course_year: course || undefined,
+        graduation_year: gradYear || undefined,
+        degree_level: degree || undefined,
+        graduated: String(scope === "alumni"),
         limit: String(pageSize),
         offset: String(page * pageSize),
       }),
-    [search, programId, regionId, verified, employment, course, pageSize, page],
+    [scope, search, programId, regionId, verified, employment, course, gradYear, degree, pageSize, page],
   );
 
   const rows = data ?? [];
   const picked = rows.filter((r) => selected.has(r.student_id));
   const allPicked = rows.length > 0 && picked.length === rows.length;
-  const filtered = Boolean(search || programId || regionId || verified || employment || course);
+  const filtered = Boolean(search || programId || regionId || verified || employment || course || gradYear || degree);
 
   // Filtr yoki sahifa o'zgarsa — birinchi sahifa va toza tanlov.
   const filter = (set: (v: string) => void) => (v: string) => {
@@ -113,6 +124,8 @@ export function Students() {
     setVerified("");
     setEmployment("");
     setCourse("");
+    setGradYear("");
+    setDegree("");
     setPage(0);
     setSelected(new Set());
   };
@@ -155,6 +168,9 @@ export function Students() {
         registry_verified: verified || undefined,
         employment_status: employment || undefined,
         course_year: course || undefined,
+        graduation_year: gradYear || undefined,
+        degree_level: degree || undefined,
+        graduated: String(scope === "alumni"),
       }),
     );
 
@@ -164,7 +180,10 @@ export function Students() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title={t("students.title")} subtitle={t("students.subtitle")} />
+      <PageHeader
+        title={t(scope === "alumni" ? "alumni.title" : "students.title")}
+        subtitle={t(scope === "alumni" ? "alumni.subtitle" : "students.subtitle")}
+      />
 
       <Card className="gap-0 overflow-hidden py-0">
         {/* Asboblar qatori — filtrlar YOKI tanlov amallari, balandligi bir xil. */}
@@ -264,16 +283,42 @@ export function Students() {
                   ...EMPLOYMENT.map((e) => ({ value: e, label: t(`students.emp.${e}`) })),
                 ]}
               />
-              <SelectField
-                size="sm"
-                className="w-32"
-                value={course || "ALL"}
-                onValueChange={filter(setCourse)}
-                options={[
-                  { value: "ALL", label: t("students.anyCourse") },
-                  ...["1", "2", "3", "4", "5"].map((c) => ({ value: c, label: courseLabel(t, c) })),
-                ]}
-              />
+              {scope === "active" && (
+                <SelectField
+                  size="sm"
+                  className="w-32"
+                  value={course || "ALL"}
+                  onValueChange={filter(setCourse)}
+                  options={[
+                    { value: "ALL", label: t("students.anyCourse") },
+                    ...["1", "2", "3", "4"].map((c) => ({ value: c, label: courseLabel(t, c) })),
+                  ]}
+                />
+              )}
+              {alumni && (
+                <SelectField
+                  size="sm"
+                  className="w-44"
+                  value={gradYear || "ALL"}
+                  onValueChange={filter(setGradYear)}
+                  options={[
+                    { value: "ALL", label: t("alumni.anyYear") },
+                    ...graduationYearOptions(),
+                  ]}
+                />
+              )}
+              {alumni && (
+                <SelectField
+                  size="sm"
+                  className="w-40"
+                  value={degree || "ALL"}
+                  onValueChange={filter(setDegree)}
+                  options={[
+                    { value: "ALL", label: t("alumni.anyDegree") },
+                    ...DEGREE_LEVELS.map((d) => ({ value: d, label: t(`alumni.degree.${d}`) })),
+                  ]}
+                />
+              )}
               {filtered && (
                 <Button size="sm" variant="ghost" className="h-8 text-muted-foreground" onClick={resetFilters}>
                   <X />
@@ -318,16 +363,27 @@ export function Students() {
               </TableHead>
               <TableHead>{t("students.student")}</TableHead>
               <TableHead>{t("students.program")}</TableHead>
-              <TableHead>
-                <span className="inline-flex items-center gap-1">
-                  {t("students.course")}
-                  <InfoTip>{t("students.courseRule")}</InfoTip>
-                </span>
-              </TableHead>
-              <TableHead>{t("students.phone")}</TableHead>
-              <TableHead>{t("students.employment")}</TableHead>
-              <TableHead>{t("students.verification")}</TableHead>
-              <TableHead className="text-right">{t("students.registered")}</TableHead>
+              {alumni ? (
+                <>
+                  <TableHead>{t("alumni.col.workplace")}</TableHead>
+                  <TableHead>{t("alumni.col.study")}</TableHead>
+                  <TableHead>{t("alumni.col.contact")}</TableHead>
+                  <TableHead>{t("students.employment")}</TableHead>
+                </>
+              ) : (
+                <>
+                  <TableHead>
+                    <span className="inline-flex items-center gap-1">
+                      {t("students.course")}
+                      <InfoTip>{t("students.courseRule")}</InfoTip>
+                    </span>
+                  </TableHead>
+                  <TableHead>{t("students.phone")}</TableHead>
+                  <TableHead>{t("students.employment")}</TableHead>
+                  <TableHead>{t("students.verification")}</TableHead>
+                  <TableHead className="text-right">{t("students.registered")}</TableHead>
+                </>
+              )}
               <TableHead className="w-10" />
             </TableRow>
           </TableHeader>
@@ -335,7 +391,7 @@ export function Students() {
             {loading &&
               Array.from({ length: 5 }).map((_, i) => (
                 <TableRow key={`s${i}`} className="hover:bg-transparent">
-                  <TableCell colSpan={9} className="px-4">
+                  <TableCell colSpan={alumni ? 8 : 9} className="px-4">
                     <Skeleton className="h-8 w-full" />
                   </TableCell>
                 </TableRow>
@@ -359,7 +415,15 @@ export function Students() {
                         </span>
                         <span className="min-w-0">
                           <span className="block font-medium text-foreground group-hover:underline">{s.student_name}</span>
-                          <span className="block text-xs text-muted-foreground">{s.student_id_number}</span>
+                          <span className="block text-xs text-muted-foreground">
+                            {s.student_id_number}
+                            {s.group_name ? ` · ${s.group_name}` : ""}
+                          </span>
+                          {alumni && s.graduation_year ? (
+                            <span className="block text-xs text-muted-foreground">
+                              {t("alumni.graduatedIn", { year: academicYearLabel(s.graduation_year - 1) })}
+                            </span>
+                          ) : null}
                         </span>
                       </Link>
                     </TableCell>
@@ -371,6 +435,38 @@ export function Students() {
                         {s.region ? catalogLabel(s.region, i18n.language) : t("students.noRegion")}
                       </span>
                     </TableCell>
+                    {alumni ? (
+                      <>
+                        <TableCell className="max-w-48">
+                          <span className="block truncate">{s.alumni?.workplace || "—"}</span>
+                          {s.alumni?.position ? (
+                            <span className="block truncate text-xs text-muted-foreground">{s.alumni.position}</span>
+                          ) : null}
+                        </TableCell>
+                        <TableCell className="max-w-44">
+                          <span className="block truncate font-medium">
+                            {s.degree_level ? t(`alumni.degree.${s.degree_level}`) : "—"}
+                          </span>
+                          {s.alumni?.study_place ? (
+                            <span className="block truncate text-xs text-muted-foreground">{s.alumni.study_place}</span>
+                          ) : null}
+                        </TableCell>
+                        <TableCell className="max-w-44 text-muted-foreground">
+                          <span className="block truncate tabular-nums">{s.alumni?.contact || s.phone_number || "—"}</span>
+                        </TableCell>
+                        <TableCell>
+                          <span className="block">
+                            {s.employment_status ? t(`students.emp.${s.employment_status}`) : "—"}
+                          </span>
+                          {s.alumni?.access_granted ? (
+                            <Badge variant="success" className="mt-0.5">
+                              {t("alumni.accessOn")}
+                            </Badge>
+                          ) : null}
+                        </TableCell>
+                      </>
+                    ) : (
+                      <>
                     <TableCell>
                       <span className={cn("block", !s.course_year && "text-muted-foreground")}>
                         {courseLabel(t, s.course_year)}
@@ -391,6 +487,8 @@ export function Students() {
                     <TableCell className="text-right tabular-nums text-muted-foreground">
                       {fmtDate(s.created_at, i18n.language) || "—"}
                     </TableCell>
+                      </>
+                    )}
                     <TableCell className="pr-3">
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
@@ -407,6 +505,12 @@ export function Students() {
                             <DropdownMenuItem onSelect={() => verify([s])}>
                               <ShieldCheck />
                               {t("regs.verify")}
+                            </DropdownMenuItem>
+                          )}
+                          {alumni && canEdit && (
+                            <DropdownMenuItem onSelect={() => setAlumniOf(s)}>
+                              <Pencil />
+                              {t("alumni.edit")}
                             </DropdownMenuItem>
                           )}
                           {canMessage && (
@@ -427,7 +531,7 @@ export function Students() {
               })}
             {!loading && !rows.length && (
               <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={9} className="py-14 text-center">
+                <TableCell colSpan={alumni ? 8 : 9} className="py-14 text-center">
                   <Users className="mx-auto mb-2 size-8 text-muted-foreground/60" />
                   <p className="text-sm font-medium">{error || t("students.empty")}</p>
                   {filtered && (
@@ -477,6 +581,23 @@ export function Students() {
           </Button>
         </div>
       </Card>
+
+      <Dialog open={alumniOf !== null} onOpenChange={(v) => !v && setAlumniOf(null)}>
+        <DialogContent className="max-w-xl">
+          {alumniOf && (
+            <AlumniForm
+              studentId={alumniOf.student_id}
+              name={alumniOf.student_name}
+              init={alumniOf.alumni}
+              degree={alumniOf.degree_level}
+              onDone={(saved) => {
+                setAlumniOf(null);
+                if (saved) void reload();
+              }}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={messageTo !== null} onOpenChange={(v) => !v && setMessageTo(null)}>
         <DialogContent className="max-w-lg">

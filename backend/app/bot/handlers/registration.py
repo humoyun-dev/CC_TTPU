@@ -37,6 +37,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.bot import api_client as api
 from app.bot.texts import MENU, clear_prompt, close_buttons, remember_prompt, tr
+from app.core import academic
 from app.core.config import settings
 
 logger = logging.getLogger("ttpu.bot.registration")
@@ -53,9 +54,12 @@ _TEXT_STEPS = frozenset({
 _CHOICES = {
     "gender": ("MALE", "FEMALE"),
     "course": ("1", "2", "3", "4", "GRADUATED"),
+    "degree_level": academic.DEGREE_LEVELS,
     "employment": ("EMPLOYED", "SELF_EMPLOYED", "STUDYING", "UNEMPLOYED", "OTHER"),
 }
-_CHOICE_LABELS = {"gender": "rf.gender.", "course": "rf.course.", "employment": "rf.emp."}
+_CHOICE_LABELS = {
+    "gender": "rf.gender.", "course": "rf.course.", "degree_level": "rf.degree.", "employment": "rf.emp.",
+}
 _YES_NO = frozenset({"wants_help", "share_with_employers", "confirm", "identity_confirm"})
 _FILE_STEPS = {
     "employment_proof": "EMPLOYMENT_PROOF",
@@ -194,6 +198,13 @@ def _summary(a: dict, lang: str, names: dict[str, str]) -> str:
     if a.get("region_id") in names:
         rows.append(f"📍 {names[a['region_id']]}")
     course = tr(f"rf.course.{a['course']}", lang) if a.get("course") else ""
+    # O'quv yili: 1–4 kursda joriy yil (avtomatik), bitirganda — talaba tanlagan yil.
+    if a.get("course") == "GRADUATED" and a.get("graduation_year"):
+        course += f" · {academic.year_label(int(a['graduation_year']))}"
+        if a.get("degree_level"):
+            course += f" · {tr('rf.degree.' + a['degree_level'], lang)}"
+    elif a.get("course"):
+        course += f" · {academic.year_label(academic.academic_year())}"
     rows.append(f"🏫 {names.get(a.get('program_id'), '')} · {course}")
     emp = a.get("employment")
     rows.append("💼 " + tr(f"rf.emp.{emp}", lang))
@@ -233,6 +244,13 @@ async def _ask(target: Message, state: FSMContext, st: dict, lang: str) -> None:
             resize_keyboard=True, one_time_keyboard=True,
         )
         sent = await target.answer(text, reply_markup=kb)
+    elif step == "graduation_year":
+        # O'quv yillari 2025 - 2026 dan 2009 - 2010 gacha (yangisi tepada); qiymat — boshlanish yili.
+        kb = InlineKeyboardBuilder()
+        for start in academic.graduation_years():
+            kb.button(text=academic.year_label(start), callback_data=f"rf:v:{step}:{start}")
+        kb.adjust(2)
+        sent = await target.answer(text, reply_markup=kb.as_markup())
     elif step in _CHOICES:
         kb = InlineKeyboardBuilder()
         for value in _CHOICES[step]:

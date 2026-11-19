@@ -87,6 +87,7 @@ class PracticeRequirement(UUIDMixin, TimestampMixin, Base):
         PGUUID(as_uuid=True), ForeignKey("catalog_items.id", ondelete="RESTRICT")
     )
     required_hours: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    credits: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=10)  # 0030
     min_session_minutes: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=60)
     max_daily_hours: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=4)  # 0.5 shtat
     # Ish vaqti oynasi (Asia/Tashkent); ikkalasi NULL = cheklovsiz.

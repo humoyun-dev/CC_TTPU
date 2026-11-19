@@ -68,7 +68,7 @@ IDENTITY_STEPS = ("first_name", "last_name", "birth_date", "student_id_number")
 # yilida kurs o'zi oshadi, talaba qayta so'ralmaydi.
 COURSES = ("1", "2", "3", "4", "GRADUATED")
 # Profil yaratilgandan keyin ham tuzatib bo'ladigan qadamlar (qolgani qulflanadi).
-_EDITABLE_AFTER_PROFILE = frozenset({"program_id", "course"})
+_EDITABLE_AFTER_PROFILE = frozenset({"program_id", "course", "graduation_year", "degree_level"})
 _EMPLOYED_STEPS = ("company", "position", "employment_proof", "suggestion", "confirm")
 _HELP_STEPS = ("share_with_employers", "cv", "certificates", "suggestion", "confirm")
 _NO_HELP_STEPS = ("suggestion",)
@@ -90,7 +90,7 @@ _FILE_STEPS = {
 }
 _BOOL_STEPS = frozenset({"wants_help", "share_with_employers", "confirm", "identity_confirm"})
 ALL_STEPS = (
-    *PROFILE_STEPS, "employment", "other_note", "wants_help",
+    *PROFILE_STEPS, "graduation_year", "degree_level", "employment", "other_note", "wants_help",
     *dict.fromkeys(_EMPLOYED_STEPS + _HELP_STEPS),
 )
 
@@ -100,6 +100,14 @@ def next_step(answers: dict[str, Any]) -> str | None:
     for key in PROFILE_STEPS:
         if key not in answers:
             return key
+    # Bitirganman — qaysi o'quv yilida bitirgani so'raladi. 1–4 kursda o'quv yili so'ralmaydi:
+    # u joriy o'quv yili (2026 - 2027), tizim o'zi biladi.
+    if answers.get("course") == "GRADUATED":
+        if "graduation_year" not in answers:
+            return "graduation_year"
+        # ...va qaysi ta'lim darajasida: bakalavr, magistr, PhD yoki DSc.
+        if "degree_level" not in answers:
+            return "degree_level"
     if "employment" not in answers:
         return "employment"
     if answers["employment"] in WORKING:
@@ -219,6 +227,16 @@ async def _validate(
         return value
     if step == "course":
         if str(value) not in COURSES:
+            raise _bad(lang, step)
+        return str(value)
+    if step == "graduation_year":
+        # Qiymat — o'quv yilining BOSHLANISH yili ("2009" = 2009 - 2010).
+        raw = str(value).strip()
+        if not (raw.isascii() and raw.isdigit()) or int(raw) not in academic.graduation_years():
+            raise _bad(lang, step)
+        return raw
+    if step == "degree_level":
+        if str(value) not in academic.DEGREE_LEVELS:
             raise _bad(lang, step)
         return str(value)
     if step in ("region_id", "program_id"):
@@ -368,7 +386,7 @@ async def save_answer(
         if step == "wants_help" and answers.get("wants_help") != stored:
             answers = {
                 k: v for k, v in answers.items()
-                if k in PROFILE_STEPS or k in ("employment", "other_note", "registry_check")
+                if k in PROFILE_STEPS or k in ("graduation_year", "degree_level", "employment", "other_note", "registry_check")
             }
         answers[step] = stored
         if step in IDENTITY_STEPS and actor is None and "identity_confirm" in answers:
@@ -396,6 +414,14 @@ async def save_answer(
         student.program_id = uuid.UUID(stored)
     elif step == "course" and student is not None:
         _apply_course(student, stored)
+        if stored == "GRADUATED" and answers.get("graduation_year"):
+            _apply_graduation(student, answers["graduation_year"])
+        if stored == "GRADUATED" and answers.get("degree_level"):
+            student.degree_level = answers["degree_level"]
+    elif step == "graduation_year" and student is not None:
+        _apply_graduation(student, stored)
+    elif step == "degree_level" and student is not None:
+        student.degree_level = stored
 
     draft.answers = answers
     draft.step = next_step(answers)
@@ -475,6 +501,10 @@ async def _create_student(db: AsyncSession, user: User, a: dict[str, Any]) -> St
     )
     student.skills = []
     _apply_course(student, a["course"])
+    if a["course"] == "GRADUATED" and a.get("graduation_year"):
+        _apply_graduation(student, a["graduation_year"])
+    if a["course"] == "GRADUATED" and a.get("degree_level"):
+        student.degree_level = a["degree_level"]
     student_service.apply_registry_match(student, await _registry_check(db, a))
     db.add(student)
     await student_service.assign_login(db, user, student.student_id_number)
@@ -490,11 +520,24 @@ def _apply_course(student: Student, answer: str) -> None:
     course = academic.GRADUATED if answer == "GRADUATED" else int(answer)
     student.cohort_year = academic.cohort_from_course(course)
     if course != academic.GRADUATED:
+        student.degree_level = None   # daraja faqat bitirganlarda
+    if course != academic.GRADUATED:
         student.graduation_year = academic.graduation_year(student.cohort_year)
     elif (student.graduation_year or 0) > academic.academic_year():
         # Kurs "bitirgan" ga TO'G'RILANDI: oldingi javobdan qolgan kelajakdagi
         # yil bitirgan talabaga to'g'ri kelmaydi. O'tgan (haqiqiy) yil qoladi.
         student.graduation_year = None
+
+
+def _apply_graduation(student: Student, start_year: str | int) -> None:
+    """"2009 - 2010 o'quv yilida bitirgan" -> bitiruv yili 2010, cohort 2006 (4 yil: 2006..2009).
+
+    `academic.graduation_years()` joriy yildan oldingisigacha cheklaydi, shuning uchun cohort har doim
+    `academic_year() - 4` dan oshmaydi va kurs hisobi "bitirgan" (5) bo'lib qoladi.
+    """
+    start = int(start_year)
+    student.graduation_year = start + 1
+    student.cohort_year = start - (academic.PROGRAM_YEARS - 1)
 
 
 async def _complete(

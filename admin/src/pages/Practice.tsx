@@ -25,6 +25,8 @@ import {
   type RequirementBody,
 } from "@/lib/apiPractice";
 import { useApi } from "@/lib/useApi";
+import { CreditBar } from "@/components/CreditBar";
+import { PracticeMap } from "@/components/PracticeMap";
 import { useAuth } from "@/lib/auth";
 import { fmtDate, fmtDateTime } from "@/lib/utils";
 import { PageHeader } from "@/components/AppShell";
@@ -41,7 +43,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input, Label } from "@/components/ui/input";
-import { Progress } from "@/components/ui/progress";
 import { SelectField } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/sonner";
@@ -76,11 +77,15 @@ export function Practice() {
       <Tabs defaultValue="progress">
         <TabsList>
           <TabsTrigger value="progress">{t("practice.tabProgress")}</TabsTrigger>
+          <TabsTrigger value="map">{t("practice.tabMap")}</TabsTrigger>
           <TabsTrigger value="norms">{t("practice.tabNorms")}</TabsTrigger>
           <TabsTrigger value="companies">{t("practice.tabCompanies")}</TabsTrigger>
         </TabsList>
         <TabsContent value="progress" className="mt-4">
           <ProgressTab />
+        </TabsContent>
+        <TabsContent value="map" className="mt-4">
+          <MapTab />
         </TabsContent>
         <TabsContent value="norms" className="mt-4">
           <NormsTab />
@@ -232,7 +237,7 @@ function ProgressTab() {
             <TableRow className="hover:bg-transparent">
               <TableHead>{t("practice.col.student")}</TableHead>
               <TableHead>{t("practice.col.company")}</TableHead>
-              <TableHead className="w-56">{t("practice.col.hours")}</TableHead>
+              <TableHead className="w-60">{t("practice.col.hours")}</TableHead>
               <TableHead>{t("practice.col.status")}</TableHead>
               <TableHead>{t("practice.col.flags")}</TableHead>
               <TableHead className="text-right">{t("practice.col.lastPing")}</TableHead>
@@ -261,14 +266,13 @@ function ProgressTab() {
                       </span>
                     </TableCell>
                     <TableCell>
-                      <Progress value={pct} className="h-1.5" />
-                      <span className="mt-1 block text-xs tabular-nums text-muted-foreground">
+                      <span className="mb-1 block text-xs tabular-nums text-muted-foreground">
                         {t("practice.hours", {
                           done: hm(p.counted_minutes),
                           need: hm(p.required_minutes),
-                        })}{" "}
-                        · {pct}%
+                        })}
                       </span>
+                      <CreditBar pct={pct} creditsEarned={p.credits_earned} creditsTotal={p.credits_total} />
                     </TableCell>
                     <TableCell>
                       <Badge variant={STATUS_VARIANT[p.status]}>{t(`practice.status.${p.status}`)}</Badge>
@@ -326,6 +330,13 @@ function Sessions({ row }: { row: PracticeRow }) {
           })}
         </DialogDescription>
       </DialogHeader>
+
+      <CreditBar
+        labels
+        pct={Math.min(100, Math.round((row.counted_minutes / Math.max(1, row.required_minutes)) * 100))}
+        creditsEarned={row.credits_earned}
+        creditsTotal={row.credits_total}
+      />
 
       {flags.length > 0 && (
         <div className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm">
@@ -389,6 +400,79 @@ function Sessions({ row }: { row: PracticeRow }) {
   );
 }
 
+function MapTab() {
+  const { t } = useTranslation();
+  const reqs = useApi(() => practiceApi.requirements(), []);
+  const [reqId, setReqId] = useState("");
+  const [status, setStatus] = useState("");
+  const { data, loading, error, reload } = useApi(
+    () => practiceApi.map({ requirement_id: reqId || undefined, status: status || undefined }),
+    [reqId, status],
+  );
+  const points = data?.items ?? [];
+
+  return (
+    <Card className="gap-0 overflow-hidden py-0">
+      <div className={TOOLBAR}>
+        <SelectField
+          size="sm"
+          className="w-56"
+          value={reqId || "ALL"}
+          onValueChange={(v) => setReqId(v === "ALL" ? "" : v)}
+          options={[
+            { value: "ALL", label: t("practice.allNorms") },
+            ...(reqs.data ?? []).map((r) => ({ value: r.id, label: r.title })),
+          ]}
+        />
+        <SelectField
+          size="sm"
+          className="w-48"
+          value={status || "ALL"}
+          onValueChange={(v) => setStatus(v === "ALL" ? "" : v)}
+          options={[
+            { value: "ALL", label: t("practice.allStatuses") },
+            ...PRACTICE_STATUSES.map((s) => ({ value: s, label: t(`practice.status.${s}`) })),
+          ]}
+        />
+        <span className="ml-auto text-xs text-muted-foreground">
+          {t("practice.map.count", { n: points.length })}
+          {data && data.without_site > 0 && ` · ${t("practice.map.withoutSite", { n: data.without_site })}`}
+        </span>
+        <Button
+          size="icon"
+          variant="ghost"
+          className="size-8 text-muted-foreground"
+          aria-label={t("common.refresh")}
+          title={t("common.refresh")}
+          onClick={() => void reload()}
+        >
+          <RefreshCw />
+        </Button>
+      </div>
+      <div className="space-y-2 p-3">
+        {error && <p className="text-sm text-destructive">{error}</p>}
+        {data?.truncated && <p className="text-xs text-warning">{t("practice.map.truncated")}</p>}
+        <PracticeMap points={points} />
+        {!loading && !error && !points.length && (
+          <p className="text-sm text-muted-foreground">{t("practice.map.empty")}</p>
+        )}
+        <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-label={t("practice.map.legend")}>
+          {PRACTICE_STATUSES.map((s) => (
+            <li key={s} className="flex items-center gap-1.5">
+              <span
+                aria-hidden
+                className="inline-block size-2.5 rounded-full"
+                style={{ background: { active: "#16a34a", completed: "#2563eb", failed: "#dc2626", needs_location: "#9ca3af" }[s] }}
+              />
+              {t(`practice.status.${s}`)}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Card>
+  );
+}
+
 function NormsTab() {
   const { t, i18n } = useTranslation();
   const { me } = useAuth();
@@ -414,7 +498,7 @@ function NormsTab() {
     }
   };
 
-  const cols = canManage ? 7 : 6;
+  const cols = canManage ? 8 : 7;
   return (
     <div className="space-y-4">
       {canManage && (
@@ -433,6 +517,7 @@ function NormsTab() {
               <TableHead>{t("practice.norm.col.title")}</TableHead>
               <TableHead>{t("practice.norm.col.target")}</TableHead>
               <TableHead>{t("practice.norm.col.hours")}</TableHead>
+              <TableHead>{t("practice.norm.col.credits")}</TableHead>
               <TableHead>{t("practice.norm.col.rules")}</TableHead>
               <TableHead>{t("practice.norm.col.period")}</TableHead>
               <TableHead className="text-right">{t("practice.norm.col.count")}</TableHead>
@@ -457,6 +542,7 @@ function NormsTab() {
                     </span>
                   </TableCell>
                   <TableCell className="tabular-nums">{r.required_hours}</TableCell>
+                  <TableCell className="tabular-nums">{r.credits}</TableCell>
                   <TableCell className="text-xs text-muted-foreground">
                     <span className="block">{t("practice.norm.ruleMin", { n: r.min_session_minutes })}</span>
                     <span className="block">{t("practice.norm.ruleDaily", { n: r.max_daily_hours })}</span>
@@ -532,6 +618,7 @@ const EMPTY_NORM: RequirementBody = {
   course_year: 1,
   program_id: null,
   required_hours: 20,
+  credits: 10,
   min_session_minutes: 60,
   max_daily_hours: 4,
   window_start: null,
@@ -564,7 +651,7 @@ function NormForm({ init, onDone }: { init: Requirement | null; onDone: () => vo
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<RequirementBody>) => setF((cur) => ({ ...cur, ...patch }));
-  const num = (k: "required_hours" | "min_session_minutes" | "max_daily_hours") => ({
+  const num = (k: "required_hours" | "credits" | "min_session_minutes" | "max_daily_hours") => ({
     type: "number",
     value: String(f[k]),
     onChange: (e: React.ChangeEvent<HTMLInputElement>) => set({ [k]: Number(e.target.value) }),
@@ -625,6 +712,10 @@ function NormForm({ init, onDone }: { init: Requirement | null; onDone: () => vo
         <div>
           <Label>{t("practice.norm.f.required")}</Label>
           <Input {...num("required_hours")} min={1} max={2000} />
+        </div>
+        <div>
+          <Label>{t("practice.norm.f.credits")}</Label>
+          <Input {...num("credits")} min={1} max={100} />
         </div>
         <div>
           <Label>{t("practice.norm.f.daily")}</Label>

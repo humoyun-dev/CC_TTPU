@@ -15,6 +15,7 @@ from app.models.enums import (
     Visibility,
     WorkMode,
 )
+from app.schemas.alumni import AlumniProfileOut
 from app.schemas.assessment import ExplanationOut
 from app.schemas.hiring import FeedbackOut, InterviewOut
 from app.schemas.catalog import CatalogRef
@@ -296,6 +297,7 @@ class StudentSearchRow(BaseModel):
     program: CatalogRef | None = None
     current_gpa: float | None = None
     graduation_year: int | None = None
+    degree_level: str | None = None
     course_year: int | None = None
     language_level: CEFRLevel | None = None
     verified_skills: list[str] = []
@@ -305,6 +307,9 @@ class StudentSearchRow(BaseModel):
     region: CatalogRef | None = None
     employment_status: str | None = None
     created_at: datetime | None = None
+    # Dekan varag'i: ro'yxatda guruh (reestrdan) va bitiruvchining xodim kiritgan ma'lumoti (0030).
+    group_name: str | None = None
+    alumni: AlumniProfileOut | None = None
     # Universitet ro'yxatida topildimi (0016). Xodim uchun MUHIM: korxonaga
     # taqdim etiladigan ro'yxatga tasdiqlanmagan talabani qo'shish oldidan
     # buni ko'rishi kerak.

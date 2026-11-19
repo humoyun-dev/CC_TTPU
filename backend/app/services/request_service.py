@@ -20,6 +20,7 @@ from __future__ import annotations
 import logging
 import uuid
 from datetime import UTC, date, datetime
+from collections.abc import Sequence
 from typing import Any
 
 from fastapi import HTTPException
@@ -747,6 +748,7 @@ async def staff_queue(
     status: RequestStatus | None = None,
     assigned_to: uuid.UUID | None = None,
     req_type: RequestType | None = None,
+    req_types: Sequence[RequestType] | None = None,
     search: str | None = None,
     limit: int = 50,
     offset: int = 0,
@@ -768,6 +770,8 @@ async def staff_queue(
         q = q.where(EmploymentRequest.assigned_to == assigned_to)
     if req_type is not None:
         q = q.where(EmploymentRequest.type == req_type)
+    if req_types:
+        q = q.where(EmploymentRequest.type.in_(req_types))
     if search and search.strip():
         term = search.strip()
         q = q.join(Student, Student.id == EmploymentRequest.student_id).where(
@@ -803,6 +807,7 @@ async def export_rows(
     status: RequestStatus | None = None,
     assigned_to: uuid.UUID | None = None,
     req_type: RequestType | None = None,
+    req_types: Sequence[RequestType] | None = None,
     search: str | None = None,
     actor: User,
     lang: str = "uz",
@@ -814,7 +819,8 @@ async def export_rows(
     from app.services import student_service
 
     reqs = await staff_queue(
-        db, status=status, assigned_to=assigned_to, req_type=req_type, search=search,
+        db, status=status, assigned_to=assigned_to, req_type=req_type, req_types=req_types,
+        search=search,
         limit=EXPORT_CAP, offset=0,
     )
     student_ids = list({r.student_id for r in reqs})
@@ -896,7 +902,7 @@ async def export_rows(
         meta={
             "count": len(out), "format": "xlsx",
             "filters": [k for k, v in (("status", status), ("assigned_to", assigned_to),
-                                       ("type", req_type), ("q", search)) if v],
+                                       ("type", req_type), ("types", req_types), ("q", search)) if v],
         },
     )
     return out
