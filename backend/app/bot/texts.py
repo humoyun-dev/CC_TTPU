@@ -56,24 +56,18 @@ def menu_label(key: str, lang: str) -> str:
 
 def MENU(lang: str = "UZ") -> ReplyKeyboardMarkup:  # noqa: N802 — klaviatura fabrikasi
     """Asosiy menyu — foydalanuvchi tilida."""
+    # Dekan varag'i (IMG_3945): menyu ikki bo'limga qisqartirildi — Bandlik arizasi
+    # va Amaliyot. Qolgan tugmalar (vakansiyalar, arizalar, rozilik, hujjat, maslahat,
+    # kuzatuv, keyingi qadamlar) menyudan olindi; handlerlari qoladi, shunda ekranda
+    # eski klaviatura qolgan talabaning tugmasi jim turib qolmaydi.
     rows = [
         [KeyboardButton(text=menu_label("menu.request", lang)),
-         KeyboardButton(text=menu_label("menu.my_requests", lang))],
-        [KeyboardButton(text=menu_label("menu.jobs", lang)),
-         KeyboardButton(text=menu_label("menu.applications", lang))],
-        [KeyboardButton(text=menu_label("menu.followups", lang)),
-         KeyboardButton(text=menu_label("menu.consents", lang))],
-        [KeyboardButton(text=menu_label("menu.documents", lang)),
-         KeyboardButton(text=menu_label("menu.upload", lang))],
-        [KeyboardButton(text=menu_label("menu.assistant", lang)),
-         KeyboardButton(text=menu_label("menu.language", lang))],
+         KeyboardButton(text=menu_label("menu.practice", lang))],
         # Web'ga kirish uchun parol. Botdan ro'yxatdan o'tgan talabada pochta
         # YO'Q (0017), ya'ni `/auth/password/reset` (pochta bilan ishlaydi)
         # unga yaramaydi — bu tugma uning yagona yo'li.
-        [KeyboardButton(text=menu_label("menu.next_steps", lang)),
+        [KeyboardButton(text=menu_label("menu.language", lang)),
          KeyboardButton(text=menu_label("menu.web_password", lang))],
-        # Majburiy amaliyot (qaror LO) — soat jonli joylashuv bo'yicha.
-        [KeyboardButton(text=menu_label("menu.practice", lang))],
     ]
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
 
