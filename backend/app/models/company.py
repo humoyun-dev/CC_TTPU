@@ -19,6 +19,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    SmallInteger,
     String,
     Text,
     func,
@@ -49,6 +50,10 @@ class Company(UUIDMixin, TimestampMixin, Base):
     website: Mapped[str | None] = mapped_column(String(255))
     address: Mapped[str | None] = mapped_column(String(500))
     description: Mapped[str | None] = mapped_column(Text)
+    # Soliq to'lovchi raqami (9 ta raqam) va kvotalar (migratsiya 0030).
+    stir: Mapped[str | None] = mapped_column(String(9))
+    practice_quota: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default="0")
+    job_quota: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default="0")
 
     partnership_status: Mapped[PartnershipStatus] = mapped_column(
         pg_enum(PartnershipStatus, "partnership_status_enum"),

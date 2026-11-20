@@ -216,6 +216,10 @@ def _student_row(p: StudentPractice, s: Student, session_flags: list[str]) -> di
         "company_name": p.company.name, "company_stir": p.company.stir,
         "company_source": p.company.source,
         "counted_minutes": p.counted_minutes, "required_minutes": p.requirement.required_hours * 60,
+        "credits_total": p.requirement.credits,
+        "credits_earned": svc.earned_credits(
+            p.counted_minutes, p.requirement.required_hours, p.requirement.credits),
+        "student_course": s.course_year,
         "status": p.status, "flags": p.flags, "session_flags": session_flags,
         "site_lat": float(p.site_lat) if p.site_lat is not None else None,
         "site_lng": float(p.site_lng) if p.site_lng is not None else None,
@@ -264,6 +268,39 @@ async def student_sessions(practice_id: uuid.UUID, _: Reader, db: DB) -> list[di
         "end_reason": s.end_reason, "raw_minutes": s.raw_minutes,
         "credited_minutes": s.credited_minutes, "flags": s.flags,
     } for s in rows]
+
+
+MAP_CAP = 5000
+
+
+@admin_router.get("/map")
+async def map_points(
+    _: Reader, db: DB, requirement_id: uuid.UUID | None = None, status: str | None = None,
+) -> dict:
+    """Amaliyot joylari xaritasi (dekan varag'i: "location, places of practice").
+
+    Nuqta — talaba yuborgan OFIS nuqtasi (radius markazi), yuridik manzil emas.
+    Joyi hali yuborilmagan amaliyot (`needs_location`) xaritada yo'q, lekin
+    `without_site` bilan sanaladi: xodim nechtasi xaritaga tushmaganini bilsin.
+    """
+    base = _students_query(requirement_id, status, None)
+    total = await db.scalar(select(func.count()).select_from(base.subquery()))
+    with_site = base.where(StudentPractice.site_lat.is_not(None), StudentPractice.site_lng.is_not(None))
+    placed = await db.scalar(select(func.count()).select_from(with_site.subquery()))
+    rows = (await db.execute(
+        with_site.order_by(StudentPractice.created_at.desc()).limit(MAP_CAP)
+    )).all()
+    items = [{
+        "id": str(p.id), "student_id": str(s.id), "student_name": f"{s.first_name} {s.last_name}".strip(),
+        "student_id_number": s.student_id_number, "company_name": p.company.name,
+        "lat": float(p.site_lat), "lng": float(p.site_lng), "radius_m": p.site_radius_m,
+        "status": p.status, "counted_minutes": p.counted_minutes,
+        "required_minutes": p.requirement.required_hours * 60,
+        "credits_total": p.requirement.credits,
+        "credits_earned": svc.earned_credits(
+            p.counted_minutes, p.requirement.required_hours, p.requirement.credits),
+    } for p, s in rows]
+    return {"items": items, "without_site": max(0, (total or 0) - (placed or 0)), "truncated": (placed or 0) > MAP_CAP}
 
 
 @admin_router.get("/companies")

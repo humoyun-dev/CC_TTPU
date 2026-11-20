@@ -13,7 +13,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.models.enums import InteractionKind, PartnershipStatus
 from app.schemas.catalog import CatalogRef
@@ -74,6 +74,19 @@ class CompanyInteractionOut(BaseModel):
     created_at: datetime
 
 
+
+def _clean_stir(value: str | None) -> str | None:
+    """STIR — 9 ta raqam. Bo'sh qator = yo'q (formada maydon bo'sh qoldirilgan)."""
+    if value is None:
+        return None
+    digits = value.strip().replace(" ", "")
+    if not digits:
+        return None
+    if not (digits.isascii() and digits.isdigit() and len(digits) == 9):
+        raise ValueError("STIR 9 ta raqamdan iborat bo'lishi kerak")
+    return digits
+
+
 class CompanyIn(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     legal_name: str | None = Field(default=None, max_length=255)
@@ -86,6 +99,12 @@ class CompanyIn(BaseModel):
     mou_signed_on: date | None = None
     internal_notes: str | None = None
     owner_id: uuid.UUID | None = None
+    stir: str | None = None
+    # Dekan varag'i: kompaniyaga amaliyot va ish uchun kvota qo'shish mumkin.
+    practice_quota: int = Field(default=0, ge=0, le=10000)
+    job_quota: int = Field(default=0, ge=0, le=10000)
+
+    _stir = field_validator("stir")(_clean_stir)
 
 
 class CompanyUpdate(BaseModel):
@@ -103,6 +122,11 @@ class CompanyUpdate(BaseModel):
     mou_signed_on: date | None = None
     internal_notes: str | None = None
     owner_id: uuid.UUID | None = None
+    stir: str | None = None
+    practice_quota: int | None = Field(default=None, ge=0, le=10000)
+    job_quota: int | None = Field(default=None, ge=0, le=10000)
+
+    _stir = field_validator("stir")(_clean_stir)
 
 
 class CompanyOut(ORMModel):
@@ -120,6 +144,9 @@ class CompanyOut(ORMModel):
     mou_signed_on: date | None = None
     internal_notes: str | None = None
     owner_id: uuid.UUID | None = None
+    stir: str | None = None
+    practice_quota: int = 0
+    job_quota: int = 0
     archived_at: datetime | None = None
     contacts: list[CompanyContactOut] = []
     created_at: datetime

@@ -110,7 +110,10 @@ export function Profile() {
             GPA {p.current_gpa ?? "—"}
             {p.course_year != null &&
               ` · ${p.course_year === 5 ? t("profile.graduated") : t("profile.course", { n: p.course_year })}`}
-            {p.graduation_year != null && ` · ${t("profile.graduates", { year: p.graduation_year })}`}
+            {p.graduation_year != null &&
+              (p.course_year === 5
+                ? ` · ${t("profile.graduatedIn", { year: `${p.graduation_year - 1} - ${p.graduation_year}` })}`
+                : ` · ${t("profile.graduates", { year: p.graduation_year })}`)}
           </div>
           <div className="text-muted-foreground">
             {t("profile.languageLevel")}: {p.language_level ?? "—"}

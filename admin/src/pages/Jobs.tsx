@@ -13,7 +13,6 @@ import {
   type JobBody,
 } from "@/lib/api";
 import { useApi } from "@/lib/useApi";
-import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Plus } from "lucide-react";
 import { Input, Label, Textarea } from "@/components/ui/input";
@@ -172,9 +171,8 @@ export function Jobs() {
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        title={t("nav.jobs")}
-        actions={
+      <div className="flex justify-end">
+        {
           <Dialog open={formOpen} onOpenChange={setFormOpen}>
             <DialogTrigger asChild>
               <Button>
@@ -321,7 +319,7 @@ export function Jobs() {
             </DialogContent>
           </Dialog>
         }
-      />
+      </div>
 
       <Card>
         <CardContent className="grid grid-cols-3 items-end gap-3 pt-6">

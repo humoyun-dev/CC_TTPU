@@ -18,7 +18,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from app.core import audit
+from app.core import academic, audit
 from app.core.audit import ClientIP
 from app.core.database import get_db
 from app.core.academic import TZ
@@ -39,6 +39,7 @@ from app.models.job import Job
 from app.models.placement import FollowUpTask
 from app.models.student import Student
 from app.models.user import User
+from app.schemas.alumni import AlumniProfileIn, AlumniProfileOut
 from app.schemas.assessment import AssessmentIn, DecisionEventOut, ExplanationOut
 from app.schemas.audit import AuditRow
 from app.schemas.registration import AnswerIn, OpenRegistrationRow, RegistrationState
@@ -64,6 +65,7 @@ from app.schemas.job import (
     StudentSearchRow,
 )
 from app.services import (
+    alumni_service,
     approval_service,
     assessment_service,
     registration_service,
@@ -99,6 +101,7 @@ TaskAssigner = Annotated[User, Depends(require_perm(Perm.STAFF_TASK_ASSIGN))]
 AuditReader = Annotated[User, Depends(require_perm(Perm.AUDIT_READ))]
 OutcomeRecorder = Annotated[User, Depends(require_perm(Perm.CANDIDACY_OUTCOME))]
 ProfileVerifier = Annotated[User, Depends(require_perm(Perm.PROFILE_VERIFY))]
+StudentEditor = Annotated[User, Depends(require_perm(Perm.STUDENT_EDIT))]
 StudentMessenger = Annotated[User, Depends(require_perm(Perm.STUDENT_MESSAGE))]
 DB = Annotated[AsyncSession, Depends(get_db)]
 
@@ -453,7 +456,11 @@ def _student_filters(
     q: Annotated[str | None, Query(description="ism yoki talaba ID")] = None,
     program_id: Annotated[uuid.UUID | None, Query()] = None,
     graduation_year: Annotated[int | None, Query()] = None,
+    degree_level: Annotated[str | None, Query(pattern="^(BACHELOR|MASTER|PHD|DSC)$")] = None,
     course_year: Annotated[int | None, Query()] = None,
+    graduated: Annotated[
+        bool | None, Query(description="true — faqat bitirganlar (alumni), false — bitirmaganlar")
+    ] = None,
     employment_status: Annotated[EmploymentStatus | None, Query()] = None,
     language_level: Annotated[CEFRLevel | None, Query(description="shu daraja VA YUQORI")] = None,
     min_gpa: Annotated[float | None, Query(ge=0, le=5)] = None,
@@ -466,8 +473,9 @@ def _student_filters(
 ) -> dict:
     """Talaba qidiruvi filtrlari — ro'yxat va "butun ro'yxatni eksport" BIR XIL (qaror LN)."""
     return {
-        "q": q, "program_id": program_id, "graduation_year": graduation_year,
-        "course_year": course_year, "employment_status": employment_status,
+        "q": q, "program_id": program_id, "graduation_year": graduation_year, "degree_level": degree_level,
+        "course_year": course_year, "graduated": graduated,
+        "employment_status": employment_status,
         "language_level": language_level, "min_gpa": min_gpa, "skill": skill,
         "verified_skills_only": verified_skills_only, "registry_verified": registry_verified,
         "region_id": region_id,
@@ -497,6 +505,10 @@ async def search_students(
         db, **f, newest_first=newest_first, limit=pg.limit, offset=pg.offset,
     )
     statuses = await student_service.latest_statuses(db, [s.id for s in rows])
+    groups = await student_service.group_names(db, rows)
+    alumni = await alumni_service.profiles_for(
+        db, [s.id for s in rows if s.course_year == academic.GRADUATED]
+    )
     return [
         StudentSearchRow(
             student_id=s.id,
@@ -505,6 +517,7 @@ async def search_students(
             program=s.program,
             current_gpa=float(s.current_gpa) if s.current_gpa is not None else None,
             graduation_year=s.graduation_year,
+            degree_level=s.degree_level,
             course_year=s.course_year,
             language_level=s.language_level,
             verified_skills=[k.skill_name for k in s.skills if k.is_verified],
@@ -514,9 +527,24 @@ async def search_students(
             region=s.region,
             employment_status=statuses.get(s.id),
             created_at=s.created_at,
+            group_name=groups.get(s.id),
+            alumni=alumni.get(s.id),
         )
         for s in rows
     ]
+
+
+@router.get("/students/{student_id}/alumni", response_model=AlumniProfileOut)
+async def get_alumni_profile(student_id: uuid.UUID, officer: CandidateReader, db: DB) -> AlumniProfileOut:
+    """Bitiruvchining xodim kiritgan ma'lumoti (ish joyi, magistr/PhD, izoh, dostup)."""
+    return await alumni_service.get(db, student_id, officer)
+
+
+@router.put("/students/{student_id}/alumni", response_model=AlumniProfileOut)
+async def save_alumni_profile(
+    student_id: uuid.UUID, payload: AlumniProfileIn, officer: StudentEditor, db: DB, ip: ClientIP,
+) -> AlumniProfileOut:
+    return await alumni_service.save(db, student_id, payload, actor=officer, ip=ip)
 
 
 def _students_xlsx(rows: list[dict], lang: str) -> Response:
@@ -790,6 +818,10 @@ async def request_queue(
     status: Annotated[RequestStatus | None, Query()] = None,
     assigned_to: Annotated[uuid.UUID | None, Query()] = None,
     type: Annotated[RequestType | None, Query()] = None,
+    types: Annotated[
+        list[RequestType] | None,
+        Query(description="shu turlardan BIRORTASI (bo'lim ko'rinishi: bandlik / amaliyot)"),
+    ] = None,
     mine: Annotated[bool, Query(description="faqat menga biriktirilganlar")] = False,
     q: Annotated[str | None, Query(max_length=100, description="ism yoki talaba ID")] = None,
 ) -> list[RequestStaffOut]:
@@ -799,6 +831,7 @@ async def request_queue(
         status=status,
         assigned_to=officer.id if mine else assigned_to,
         req_type=type,
+        req_types=types,
         search=q,
         limit=pg.limit,
         offset=pg.offset,
@@ -817,6 +850,10 @@ async def export_requests(
     status: Annotated[RequestStatus | None, Query()] = None,
     assigned_to: Annotated[uuid.UUID | None, Query()] = None,
     type: Annotated[RequestType | None, Query()] = None,
+    types: Annotated[
+        list[RequestType] | None,
+        Query(description="shu turlardan BIRORTASI (bo'lim ko'rinishi: bandlik / amaliyot)"),
+    ] = None,
     mine: Annotated[bool, Query(description="faqat menga biriktirilganlar")] = False,
     q: Annotated[str | None, Query(max_length=100, description="ism yoki talaba ID")] = None,
 ) -> Response:
@@ -828,7 +865,7 @@ async def export_requests(
     lang = request_language_or(officer.language).value
     rows = await request_service.export_rows(
         db, status=status, assigned_to=officer.id if mine else assigned_to, req_type=type,
-        search=q, actor=officer, lang=lang,
+        req_types=types, search=q, actor=officer, lang=lang,
     )
     columns = request_service.EXPORT_COLUMNS
     body = export_service.xlsx_bytes(

@@ -36,7 +36,7 @@ from sqlalchemy import Select, String, and_, case, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from app.core.academic import TZ
+from app.core.academic import GRADUATED, TZ
 from app.core.i18n import request_language_or, t
 
 from app.models.ai_cache import AIScoreCache
@@ -67,7 +67,8 @@ from app.models.placement import (
     EmploymentRequest,
     EmploymentSurvey,
 )
-from app.models.student import Student
+from app.models.practice import StudentPractice
+from app.models.student import AlumniProfile, Student
 from app.models.user import User
 
 # Markaz TASDIQLAGAN joylashish manbai. Qolganlari — talabaning O'ZI
@@ -532,6 +533,83 @@ async def students_report(db: AsyncSession, *, group_by: str = "program") -> dic
         # employed_confirmed — `SurveySource.PLACEMENT`; qolgani o'zi bildirgan.
         "source_split": t("report.students_source_split"),
         "rows": rows,
+    }
+
+
+# ── Bosh sahifa: Bandlik / Alumni / Amaliyot (dekan varag'i) ─────────────────
+
+async def course_overview(db: AsyncSession) -> dict:
+    """Kurs kesimidagi umumiy ko'rinish: 1–4 kurs, bitirganlar, alumni, amaliyot.
+
+    Bandlik sonlari `students_report(course_year)` bilan BIR XIL manbadan
+    (bitta ta'rif: kim "band" — `WORKING`), shuning uchun hisobot sahifasi va
+    bosh sahifa bir-biriga zid chiqmaydi. Amaliyot — talabaning ENG so'nggi
+    amaliyoti emas, HAR amaliyot qatori: bir talabada bir nechta norma bo'lishi
+    mumkin, lekin kurs doirasida bitta talaba bir marta sanaladi (distinct).
+    """
+    emp = await students_report(db, group_by="course_year")
+    by_course = {r["label"]: r for r in emp["rows"]}
+
+    practice: dict[int, dict] = {}
+    # Bitta ifoda obyekti: `Student.course_year` har safar yangi bind-parametr beradi va
+    # SELECT bilan GROUP BY "turli" ifoda bo'lib qolardi (GroupingError).
+    course_expr = Student.course_year
+    rows = (await db.execute(
+        select(course_expr, StudentPractice.status, func.count(func.distinct(Student.id)))
+        .join(StudentPractice, StudentPractice.student_id == Student.id)
+        .where(Student.archived_at.is_(None))
+        .group_by(course_expr, StudentPractice.status)
+    )).all()
+    for course, status, n in rows:
+        if course is not None:
+            practice.setdefault(int(course), {})[status] = n
+
+    def pick(course: int) -> dict:
+        r = by_course.get(str(course), {})
+        pr = practice.get(course, {})
+        total = r.get("students", 0)
+        started = sum(pr.values())
+        return {
+            "course": course,
+            "students": total,
+            "employed": r.get("employed", 0),
+            "seeking": r.get("seeking", 0),
+            "employment_rate_pct": r.get("employment_rate_pct", 0),
+            "practice": {
+                "started": started,
+                "active": pr.get("active", 0),
+                "completed": pr.get("completed", 0),
+                "failed": pr.get("failed", 0),
+                "needs_location": pr.get("needs_location", 0),
+                "not_started": max(0, total - started),
+            },
+        }
+
+    alumni_total = by_course.get(str(GRADUATED), {}).get("students", 0)
+    filled = await db.scalar(
+        select(func.count())
+        .select_from(AlumniProfile)
+        .join(Student, Student.id == AlumniProfile.student_id)
+        .where(
+            Student.archived_at.is_(None),
+            Student.course_year == GRADUATED,
+            AlumniProfile.workplace != "",
+        )
+    )
+    access = await db.scalar(
+        select(func.count())
+        .select_from(AlumniProfile)
+        .join(Student, Student.id == AlumniProfile.student_id)
+        .where(
+            Student.archived_at.is_(None),
+            Student.course_year == GRADUATED,
+            AlumniProfile.access_granted.is_(True),
+        )
+    )
+    return {
+        "courses": [pick(c) for c in (1, 2, 3, 4)],
+        "graduated": pick(GRADUATED),
+        "alumni": {"total": alumni_total, "filled": filled or 0, "access": access or 0},
     }
 
 

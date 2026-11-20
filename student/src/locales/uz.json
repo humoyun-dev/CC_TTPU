@@ -28,6 +28,7 @@
   "profile.course": "{{n}}-kurs",
   "profile.graduated": "Bitirgan",
   "profile.graduates": "{{year}}-yilda bitiradi",
+  "profile.graduatedIn": "{{year}} o'quv yilida bitirgan",
   "profile.skills": "Ko'nikmalar",
   "profile.addSkill": "Ko'nikma qo'shish",
   "profile.skillAdded": "Ko'nikma qo'shildi",

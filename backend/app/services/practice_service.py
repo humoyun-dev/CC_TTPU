@@ -308,11 +308,23 @@ def company_view(c: PracticeCompany | None) -> dict | None:
             "director": c.director, "oked": c.oked, "source": c.source, "status": c.status}
 
 
+def earned_credits(counted_minutes: int, required_hours: int, credits: int) -> int:
+    """Hisoblangan daqiqadan olingan kredit: BUTUN songa PASTGA yaxlitlanadi.
+
+    Pastga ataylab: 99% bajargan talabaga to'liq kredit yozilmasin — oxirgi kredit
+    norma tugagandagina to'ladi. Hisob faqat soat progressidan; qo'lda yo'l yo'q.
+    """
+    if required_hours <= 0 or credits <= 0:
+        return 0
+    share = min(1.0, max(0, counted_minutes) / (required_hours * 60))
+    return int(credits * share)
+
+
 def requirement_view(r: PracticeRequirement | None) -> dict | None:
     if r is None:
         return None
     return {
-        "id": str(r.id), "title": r.title, "required_hours": r.required_hours,
+        "id": str(r.id), "title": r.title, "required_hours": r.required_hours, "credits": r.credits,
         "min_session_minutes": r.min_session_minutes, "max_daily_hours": r.max_daily_hours,
         "window_start": r.window_start.strftime("%H:%M") if r.window_start else None,
         "window_end": r.window_end.strftime("%H:%M") if r.window_end else None,
@@ -335,6 +347,9 @@ async def practice_view(db: AsyncSession, p: StudentPractice) -> dict:
         "site_changes_left": max(0, MAX_SITE_CHANGES - p.site_changes),
         "counted_minutes": p.counted_minutes,
         "required_minutes": p.requirement.required_hours * 60,
+        "credits_total": p.requirement.credits,
+        "credits_earned": earned_credits(
+            p.counted_minutes, p.requirement.required_hours, p.requirement.credits),
         "today_minutes": await engine.credited_on(db, p.id, engine.local_date(datetime.now(UTC))),
         "max_daily_minutes": p.requirement.max_daily_hours * 60,
         "min_session_minutes": p.requirement.min_session_minutes,

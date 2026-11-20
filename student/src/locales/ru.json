@@ -28,6 +28,7 @@
   "profile.course": "{{n}} курс",
   "profile.graduated": "Выпускник",
   "profile.graduates": "выпуск {{year}}",
+  "profile.graduatedIn": "Выпуск: {{year}} учебный год",
   "profile.skills": "Навыки",
   "profile.addSkill": "Добавить навык",
   "profile.skillAdded": "Навык добавлен",
