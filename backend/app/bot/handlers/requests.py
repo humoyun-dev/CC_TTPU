@@ -39,7 +39,6 @@ router = Router(name="requests")
 _TYPES = (
     ("JOB", "req.type_job"),
     ("INTERNSHIP", "req.type_internship"),
-    ("TRAINEESHIP", "req.type_traineeship"),
 )
 _WORK_MODES = (
     ("ONSITE", "req.mode_onsite"),
