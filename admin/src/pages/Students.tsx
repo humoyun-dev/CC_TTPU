@@ -18,7 +18,7 @@ import { api, catalogLabel, DEGREE_LEVELS, type StudentRow, errorText } from "@/
 import { useApi } from "@/lib/useApi";
 import { useAuth } from "@/lib/auth";
 import { cn, fmtDate } from "@/lib/utils";
-import { academicYearLabel, courseLabel, graduationYearOptions } from "@/lib/course";
+import { academicYearLabel, academicYearStart, courseLabel, graduationYearOptions } from "@/lib/course";
 import { InfoTip } from "@/components/ui/tooltip";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
@@ -365,6 +365,7 @@ export function Students({ scope = "active" }: { scope?: "active" | "alumni" }) 
               <TableHead>{t("students.program")}</TableHead>
               {alumni ? (
                 <>
+                  <TableHead>{t("alumni.col.year")}</TableHead>
                   <TableHead>{t("alumni.col.workplace")}</TableHead>
                   <TableHead>{t("alumni.col.study")}</TableHead>
                   <TableHead>{t("alumni.col.contact")}</TableHead>
@@ -391,7 +392,7 @@ export function Students({ scope = "active" }: { scope?: "active" | "alumni" }) 
             {loading &&
               Array.from({ length: 5 }).map((_, i) => (
                 <TableRow key={`s${i}`} className="hover:bg-transparent">
-                  <TableCell colSpan={alumni ? 8 : 9} className="px-4">
+                  <TableCell colSpan={9} className="px-4">
                     <Skeleton className="h-8 w-full" />
                   </TableCell>
                 </TableRow>
@@ -419,11 +420,6 @@ export function Students({ scope = "active" }: { scope?: "active" | "alumni" }) 
                             {s.student_id_number}
                             {s.group_name ? ` · ${s.group_name}` : ""}
                           </span>
-                          {alumni && s.graduation_year ? (
-                            <span className="block text-xs text-muted-foreground">
-                              {t("alumni.graduatedIn", { year: academicYearLabel(s.graduation_year - 1) })}
-                            </span>
-                          ) : null}
                         </span>
                       </Link>
                     </TableCell>
@@ -437,6 +433,9 @@ export function Students({ scope = "active" }: { scope?: "active" | "alumni" }) 
                     </TableCell>
                     {alumni ? (
                       <>
+                        <TableCell className="whitespace-nowrap tabular-nums">
+                          {s.graduation_year ? academicYearLabel(s.graduation_year - 1) : "—"}
+                        </TableCell>
                         <TableCell className="max-w-48">
                           <span className="block truncate">{s.alumni?.workplace || "—"}</span>
                           {s.alumni?.position ? (
@@ -471,6 +470,11 @@ export function Students({ scope = "active" }: { scope?: "active" | "alumni" }) 
                       <span className={cn("block", !s.course_year && "text-muted-foreground")}>
                         {courseLabel(t, s.course_year)}
                       </span>
+                      {s.course_year && s.course_year < 5 ? (
+                        <span className="block text-xs text-muted-foreground tabular-nums">
+                          {t("students.academicYear", { year: academicYearLabel(academicYearStart()) })}
+                        </span>
+                      ) : null}
                       {s.course_year && s.course_year < 5 && s.graduation_year ? (
                         <span className="block text-xs text-muted-foreground">
                           {t("students.graduatesIn", { year: s.graduation_year })}
@@ -531,7 +535,7 @@ export function Students({ scope = "active" }: { scope?: "active" | "alumni" }) 
               })}
             {!loading && !rows.length && (
               <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={alumni ? 8 : 9} className="py-14 text-center">
+                <TableCell colSpan={9} className="py-14 text-center">
                   <Users className="mx-auto mb-2 size-8 text-muted-foreground/60" />
                   <p className="text-sm font-medium">{error || t("students.empty")}</p>
                   {filtered && (

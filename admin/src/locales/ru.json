@@ -1363,6 +1363,8 @@
   "alumni.saved": "Данные выпускника сохранены",
   "alumni.accessOn": "Доступ есть",
   "alumni.col.workplace": "Место работы",
+  "alumni.col.year": "Год выпуска",
+  "students.academicYear": "{{year}} учебный год",
   "alumni.col.contact": "Контакт",
   "alumni.col.access": "Доступ",
   "alumni.formTitle": "Выпускник: {{name}}",

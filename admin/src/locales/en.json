@@ -1363,6 +1363,8 @@
   "alumni.saved": "Alumni details saved",
   "alumni.accessOn": "Has access",
   "alumni.col.workplace": "Workplace",
+  "alumni.col.year": "Graduation year",
+  "students.academicYear": "{{year}} academic year",
   "alumni.col.contact": "Contact",
   "alumni.col.access": "Access",
   "alumni.formTitle": "Alumnus: {{name}}",

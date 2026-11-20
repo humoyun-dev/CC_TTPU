@@ -1363,6 +1363,8 @@
   "alumni.saved": "Bitiruvchi ma'lumoti saqlandi",
   "alumni.accessOn": "Dostup bor",
   "alumni.col.workplace": "Ish joyi",
+  "alumni.col.year": "Bitirgan yili",
+  "students.academicYear": "{{year}} o'quv yili",
   "alumni.col.contact": "Kontakt",
   "alumni.col.access": "Dostup",
   "alumni.formTitle": "Bitiruvchi: {{name}}",
